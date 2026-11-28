@@ -91,7 +91,6 @@ class WhatsAppApiClient
 
         $response = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
 
         $data = $response !== false ? (json_decode($response, true) ?: []) : [];
 
@@ -289,7 +288,6 @@ class WhatsAppApiClient
         $response  = curl_exec($ch);
         $httpCode  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         if ($response === false) {
             return ['ok' => false, 'media_id' => null, 'http_status' => 0, 'error_code' => null, 'error_message' => 'cURL: ' . $curlError, 'transient' => true];
@@ -525,7 +523,6 @@ class WhatsAppApiClient
         $response  = curl_exec($ch);
         $httpCode  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         if ($response === false) {
             return ['ok' => false, 'body' => null, 'http_status' => 0, 'error_code' => null, 'error_message' => 'cURL: ' . $curlError, 'transient' => true];
@@ -592,7 +589,6 @@ class WhatsAppApiClient
         $response  = curl_exec($ch);
         $httpCode  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         if ($response === false) {
             return ['ok' => false, 'body' => null, 'http_status' => 0, 'error_code' => null, 'error_message' => 'cURL: ' . $curlError, 'transient' => true];
@@ -648,7 +644,6 @@ class WhatsAppApiClient
         $response  = curl_exec($ch);
         $httpCode  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         if ($response === false) {
             return [
@@ -676,7 +671,7 @@ class WhatsAppApiClient
                 'wamid'         => $wamid,
                 'http_status'   => $httpCode,
                 'error_code'    => null,
-                'error_message' => $wamid ? null : 'Resposta 2xx sense wamid',
+                'error_message' => $wamid ? null : '2xx response without a wamid',
                 'transient'     => false,
             ];
         }

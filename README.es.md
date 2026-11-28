@@ -91,6 +91,10 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.1.1
+
+- **Corrección**: en PHP 8.5 el módulo no enviaba nada. `curl_close()` está desaprobada en esa versión, FreeScout convierte una desaprobación en excepción, y la llamada estaba después de la petición, así que Meta ya había aceptado el mensaje cuando el trabajo fallaba. La fila que registra un envío no se escribía nunca, así que la comprobación que evita enviar dos veces no podía saltar y cada uno de los tres intentos volvía a enviar el mensaje: quien lo recibía podía recibirlo tres veces mientras el agente leía que la respuesta había fallado. Reportado con la traza completa por [@szucher](https://github.com/szucher) (#69). Las instalaciones con PHP 8.4 o anterior nunca se vieron afectadas.
+
 ## Novedades en la v3.1.0
 
 - **Las notas automáticas del módulo ahora avisan a los agentes que lo habían pedido** (#64). Una respuesta rechazada, un mensaje que Meta dice que no se ha entregado, un envío que falla: la nota aparecía en la conversación y no avisaba a nadie, ni siquiera a un agente suscrito a las notas. También se avisa al agente cuya respuesta ha fallado, que es el aviso que más importa aquí. Reportado con todo el mecanismo por [@MarkoD](https://github.com/MarkoD).
@@ -120,15 +124,6 @@ Queda fuera de alcance:
 - Un cliente que crea el módulo se nombra ahora con su número de teléfono, o con su identificador de ámbito de negocio, y nunca con el nombre de perfil de Meta.
 
 La mayor parte de esta versión sale de 41 tickets que abrió [@MarkoD](https://github.com/MarkoD) después de leer el código. La lista completa está en el [CHANGELOG](CHANGELOG.md).
-
-## Novedades en la v2.4.0
-
-- **El nombre del buzón en la barra lateral ahora lleva debajo el número de teléfono del canal**, donde un buzón de WhatsApp no mostraba nada (#45). El módulo ocultaba la dirección técnica con CSS, y eso encogía la cabecera 27px, lo que dejaba medio tapado el icono del módulo oficial Mailbox Icons al pasar el ratón. Reportado con capturas de antes y después por [@MarkoD](https://github.com/MarkoD).
-- **Corrección**: las notas automáticas llevaban el nombre equivocado a la derecha, el mismo en todas sin importar de quién fuera el mensaje fallido (#43). Esa columna es el asignado de la conversación reflejado en el hilo, que es lo que escribe ahí el propio FreeScout.
-- **Corrección**: la sección de instalación decía que el módulo crea dos tablas y listaba dos. Crea tres (#47).
-- **El inicio rápido y la página de ajustes ahora dicen qué campos de webhook necesita Meta** antes de que el panel de eventos de la cuenta pueda llenarse (#47). Sin `message_template_status_update` y `template_category_update` activados en Meta, ese interruptor no hace nada y antes tampoco lo decía.
-- El cambio de precios de octubre está escrito como historia y no como aviso, en su propia sección junto a la ventana de 24 horas. La nota del método de pago se queda arriba, más corta: una cuenta sin él deja de tener los mensajes entregados, y ese fallo es silencioso.
-- CONTRIBUTING ahora dice qué significan los números de versión.
 
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

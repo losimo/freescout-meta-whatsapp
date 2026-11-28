@@ -91,6 +91,10 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.1.1
+
+- **Fix**: on PHP 8.5 the module sent nothing. `curl_close()` is deprecated in that version, FreeScout raises a deprecation as an exception, and the call sat after the request, so Meta had already accepted the message when the job failed. The row that records a send was never written, so the check against sending twice could not fire and each of the three attempts sent the message again: a recipient could receive it three times while the agent read that the reply had failed. Reported with a full stack trace by [@szucher](https://github.com/szucher) (#69). Installations on PHP 8.4 or older were never affected.
+
 ## What's new in v3.1.0
 
 - **The module's automatic notes now notify the agents who asked to be told** (#64). A refused reply, a message Meta reported as undelivered, a send that failed: the note appeared in the conversation and nothing told anyone it was there, not even an agent subscribed to notes. The agent whose reply failed is told too, which is the notification that matters most here. Reported with the whole mechanism by [@MarkoD](https://github.com/MarkoD).
@@ -120,15 +124,6 @@ Out of scope:
 - A customer the module creates is now named after their phone number, or their business-scoped ID, and never after Meta's profile name.
 
 Most of this release comes from 41 tickets opened by [@MarkoD](https://github.com/MarkoD) after reading the code. The full list is in the [CHANGELOG](CHANGELOG.md).
-
-## What's new in v2.4.0
-
-- **The mailbox name in the sidebar now carries the channel's phone number** underneath, where a WhatsApp mailbox used to show nothing (#45). The module had been hiding the technical address with CSS, and that collapsed the header by 27px, which left the official Mailbox Icons module's hover icon partly covered. Reported with before and after screenshots by [@MarkoD](https://github.com/MarkoD).
-- **Fix**: the automatic notes carried the wrong name on the right, the same one on every note no matter whose message had failed (#43). That column is the conversation's assignee mirrored onto the thread, which is what FreeScout itself writes there.
-- **Fix**: the install section said the module creates two tables and listed two. It creates three (#47).
-- **The quick start and the settings page now say which webhook fields Meta needs** before the account events panel can fill (#47). Without `message_template_status_update` and `template_category_update` enabled at Meta, that switch does nothing and used to say nothing either.
-- The October pricing change is written as history rather than as a warning, in its own section beside the 24-hour window. The payment-method note stays at the top, shorter: an account without one stops having messages delivered, and that failure is a quiet one.
-- CONTRIBUTING now says what the version numbers mean.
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

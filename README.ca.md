@@ -90,6 +90,10 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.1.1
+
+- **Correcció**: a PHP 8.5 el mòdul no enviava res. El `curl_close()` hi està desaprovat, el FreeScout converteix una desaprovació en excepció, i la crida era després de la petició, o sigui que Meta ja havia acceptat el missatge quan la tasca fallava. La fila que registra un enviament no s'escrivia mai, així que la comprovació que evita enviar dues vegades no podia saltar i cadascun dels tres intents tornava a enviar el missatge: qui el rebia podia rebre'l tres vegades mentre l'agent llegia que la resposta havia fallat. Reportat amb la traça sencera per [@szucher](https://github.com/szucher) (#69). Les instal·lacions amb PHP 8.4 o anterior no n'han estat afectades mai.
+
 ## Novetats a la v3.1.0
 
 - **Les notes automàtiques del mòdul ara avisen els agents que ho havien demanat** (#64). Una resposta refusada, un missatge que Meta diu que no s'ha lliurat, un enviament que falla: la nota apareixia a la conversa i no avisava ningú, ni tan sols un agent subscrit a les notes. També s'avisa l'agent de qui ha fallat la resposta, que és l'avís que més importa aquí. Reportat amb tot el mecanisme per [@MarkoD](https://github.com/MarkoD).
@@ -119,15 +123,6 @@ Queda fora d'abast:
 - Un client que crea el mòdul s'anomena ara amb el seu número de telèfon, o amb el seu identificador d'àmbit de negoci, i mai amb el nom de perfil de Meta.
 
 La major part d'aquesta versió surt de 41 tiquets que va obrir [@MarkoD](https://github.com/MarkoD) després de llegir el codi. La llista completa és al [CHANGELOG](CHANGELOG.md).
-
-## Novetats a la v2.4.0
-
-- **El nom de la bústia a la barra lateral ara porta a sota el número de telèfon del canal**, on una bústia de WhatsApp no ensenyava res (#45). El mòdul amagava l'adreça tècnica amb CSS, i això encongia la capçalera 27px, cosa que deixava mig tapada la icona del mòdul oficial Mailbox Icons en passar-hi el ratolí. Reportat amb captures d'abans i després per [@MarkoD](https://github.com/MarkoD).
-- **Correcció**: les notes automàtiques portaven el nom equivocat a la dreta, el mateix a totes sense que importés de qui fos el missatge fallit (#43). Aquella columna és l'assignat de la conversa reflectit al fil, que és el que hi escriu el mateix FreeScout.
-- **Correcció**: la secció d'instal·lació deia que el mòdul crea dues taules i en llistava dues. En crea tres (#47).
-- **L'inici ràpid i la pàgina d'ajustos ara diuen quins camps de webhook necessita Meta** abans que el panell d'esdeveniments del compte es pugui omplir (#47). Sense `message_template_status_update` i `template_category_update` activats a Meta, aquell interruptor no fa res i abans tampoc ho deia.
-- El canvi de preus d'octubre està escrit com a història i no com a avís, a la seva pròpia secció al costat de la finestra de 24 hores. La nota del mètode de pagament es queda a dalt, més curta: un compte sense ell deixa de tenir els missatges entregats, i aquella fallada és silenciosa.
-- El CONTRIBUTING ara diu què volen dir els números de versió.
 
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

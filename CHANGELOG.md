@@ -4,6 +4,15 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.1.1 (2026-11-28)
+
+One fix, for installations running PHP 8.5. Nothing else changes, and the
+FreeScout floor stays at 1.8.234.
+
+- **Fix**: on PHP 8.5 every outbound message threw after it had already been sent (#69, reported by [@szucher](https://github.com/szucher)). `curl_close()` is deprecated in that version because a cURL handle frees itself, and FreeScout raises a deprecation as an exception, so the call failed. Where it sat is what made it expensive rather than cosmetic: after the request, so Meta had accepted the message before anything went wrong. The row that records a send is written once the API client returns, so it never was, and the job's own check against sending twice reads exactly that row. Each of the three attempts sent the message again, so a recipient could receive it three times while the agent read that the reply had failed. The five calls are gone and nothing replaces them. The call was never required on any supported version: before PHP 8.0 a cURL handle is a reference-counted resource freed when the last reference goes out of scope, which here is the return of the method that opened it. Measured on PHP 7.1, 7.3 and 7.4: 500 calls through the same shape leave zero live handles.
+- The module was checked against the entire deprecation list in php-src's PHP 8.5 `UPGRADING` file rather than only the line in the report, and `curl_close()` is the only entry from it that appears anywhere in the module. Our own test environment runs PHP 8.2, so that is a statement about the list and not about a run on 8.5.
+- Two internal guards were widened by what this issue showed. One forbids the call across the whole module, because the reason a sixth cURL call site would close a handle is the reason there were five. The other checks Catalan text that reaches a log line: it only looked at literals written at the logging call itself, so the message this release translates had sat in English-only log output since the outbound path was written in July 2026, which is every release the module has had.
+
 ## 3.1.0 (2026-11-27)
 
 The second digit moves because of what an agent notices: the module's
