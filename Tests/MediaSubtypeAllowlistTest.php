@@ -88,7 +88,7 @@ class MediaSubtypeAllowlistTest extends TestCase
         );
         $client->shouldReceive('sendMedia')
             ->once()
-            ->with('+34611222333', 'document', 'm1', \Mockery::any(), 'note.webm')
+            ->with('+34611222333', 'document', 'm1', \Mockery::any(), 'note.webm', \Mockery::pattern('/^sending-thread-\d+-att-\d+$/'))
             ->andReturn(['ok' => true, 'wamid' => 'wamid.doc', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false]);
         $client->shouldReceive('markAsRead')->andReturn(['ok' => true, 'http_status' => 200]);
 

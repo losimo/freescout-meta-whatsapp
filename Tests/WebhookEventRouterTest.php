@@ -650,4 +650,62 @@ class WebhookEventRouterTest extends TestCase
 
         return ['field' => 'message_template_status_update', 'value' => $value];
     }
+
+    /**
+     * #66. The two events Meta's dated page documents on this field are good
+     * news; anything else on it is not something to file as information.
+     * Meta's own solution-provider page still shows FLAGGED here, and
+     * integrators document DOWNGRADE, which is a lowered messaging limit. The
+     * other three families already default an unknown event to a warning.
+     */
+    public function test_a_throughput_event_nobody_documented_is_a_warning()
+    {
+        \Option::set('metawhatsapp.account_events', '1');
+        $account = $this->createTestAccount(['waba_id' => 'waba-throughput', 'phone_number' => '+34600111501']);
+
+        $severityOf = function (string $event) use ($account) {
+            AccountEvent::where('account_id', $account->id)->delete();
+            WebhookEventRouter::route($account, ['field' => 'phone_number_quality_update', 'value' => [
+                'display_phone_number' => ltrim($account->phone_number, '+'),
+                'event'                => $event,
+                'current_limit'        => 'TIER_250',
+            ]]);
+
+            return AccountEvent::where('account_id', $account->id)->value('severity');
+        };
+
+        $this->assertEquals('info', $severityOf('ONBOARDING'));
+        $this->assertEquals('info', $severityOf('THROUGHPUT_UPGRADE'));
+        $this->assertEquals('warning', $severityOf('DOWNGRADE'), 'a lowered messaging limit was filed as information');
+        $this->assertEquals('warning', $severityOf('FLAGGED'));
+        $this->assertEquals('info', $severityOf(' THROUGHPUT_UPGRADE '), 'a stray space turned good news into a warning');
+        $this->assertEquals('THROUGHPUT_UPGRADE', json_decode(AccountEvent::where('account_id', $account->id)->value('details'), true)['event'], 'the row kept the stray spaces');
+        // The older good news integrators still document on this field.
+        $this->assertEquals('info', $severityOf('UPGRADE'), 'a raised messaging limit was filed as a warning');
+        $this->assertEquals('info', $severityOf('UNFLAGGED'));
+        // No event at all: only the limit, as before this change.
+        $this->assertEquals('info', $severityOf(''));
+    }
+
+    /**
+     * The other families trim what they read before mapping it; account
+     * alerts did not, so a stray space demoted a critical alert to the
+     * unknown-value warning.
+     */
+    public function test_an_alert_severity_is_read_without_stray_spaces()
+    {
+        \Option::set('metawhatsapp.account_events', '1');
+        $account = $this->createTestAccount(['waba_id' => 'waba-alert-spaces']);
+
+        WebhookEventRouter::route($account, ['field' => 'account_alerts', 'value' => [
+            'entity_type' => 'BUSINESS',
+            'alert_info'  => [
+                'alert_severity' => ' CRITICAL ',
+                'alert_status'   => 'ACTIVE',
+                'alert_type'     => 'INCREASED_CAPABILITIES_ELIGIBILITY_FAILED',
+            ],
+        ]]);
+
+        $this->assertEquals('error', AccountEvent::where('account_id', $account->id)->value('severity'));
+    }
 }

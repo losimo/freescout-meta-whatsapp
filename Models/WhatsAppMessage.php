@@ -14,6 +14,10 @@ class WhatsAppMessage extends Model
     const STATUS_DELIVERED = 'delivered';
     const STATUS_READ      = 'read';
     const STATUS_FAILED    = 'failed';
+    // Written before a send and settled once Meta answers (#77). A row that
+    // stays here is a send nobody could confirm: the agent was told, and it
+    // is not sent again on its own.
+    const STATUS_SENDING   = 'sending';
 
     // Meta's billing categories. From 1 October 2026 the monthly free
     // allowance covers service messages only, so the record has to tell

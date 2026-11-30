@@ -350,13 +350,13 @@ class ConversationIdentityTest extends TestCase
     }
 
     /**
-     * An agent correcting the customer of a conversation, which the core does
-     * without touching this column (`Conversation::changeCustomer()`, read on
-     * 1.8.253). Left alone, the conversation goes on telling the core it is
-     * held with the previous customer's number, and a reply resolved through
-     * the core's own API would go to a person who is not in it.
+     * An agent correcting the customer of a conversation (#76, reading 1):
+     * the number that wrote is still the one it is held with, so the column
+     * keeps it and the core agrees with this module's reply path. It used to
+     * be cleared, which handed other modules the new customer's latest number
+     * while our replies went to the number that wrote.
      */
-    public function test_changing_the_customer_forgets_the_number()
+    public function test_changing_the_customer_keeps_the_number_that_wrote()
     {
         $this->requireColumn();
 
@@ -371,12 +371,12 @@ class ConversationIdentityTest extends TestCase
         $other->last_name  = 'Else';
         $other->save();
 
-        $conversation->changeCustomer('', $other);
+        $conversation->changeCustomer('', $other, $this->agent());
 
-        $this->assertNull(
-            $conversation->fresh()->channel_id,
-            'the conversation still says it is held with the number of the customer it no'
-                . ' longer belongs to'
+        $this->assertSame(
+            '+34611222333',
+            (string) $conversation->fresh()->channel_id,
+            'the column no longer says the number our replies go to'
         );
     }
 
@@ -458,13 +458,13 @@ class ConversationIdentityTest extends TestCase
         $this->assertSame('theirs', (string) $other->channel_id);
     }
 
-    public function test_forget_leaves_another_channels_conversation_alone()
+    public function test_hold_leaves_another_channels_conversation_alone()
     {
         $this->requireColumn();
         $account = $this->createTestAccount();
         $other   = $this->otherModulesConversation($account, '+34611222333');
 
-        $this->assertFalse(ConversationIdentity::forget($other));
+        $this->assertFalse(ConversationIdentity::hold($other, '+34655444555'));
         $this->assertSame('+34611222333', (string) $other->fresh()->channel_id);
     }
 
@@ -479,5 +479,52 @@ class ConversationIdentityTest extends TestCase
         ConversationIdentity::clear(['+34611222333']);
 
         $this->assertSame('+34611222333', (string) $other->fresh()->channel_id);
+    }
+
+    /**
+     * Two spellings of one number are one number here too, by the same rule
+     * the inbound match uses. A strict comparison would read a conversation
+     * held with '+34611222333' as held with another number when the reply
+     * path asks with '34611222333', and refuse a reply that is fine
+     * (whole-release review of 3.2.0, by mutation).
+     */
+    public function test_another_spelling_of_the_same_number_is_not_another_number()
+    {
+        $this->requireColumn();
+        $conversation = new Conversation();
+        $conversation->channel_id = '+34611222333';
+
+        $this->assertFalse(ConversationIdentity::heldWithAnotherNumber($conversation, '34611222333'));
+        $this->assertFalse(ConversationIdentity::heldWithAnotherNumber($conversation, '0034611222333'));
+        $this->assertTrue(ConversationIdentity::heldWithAnotherNumber($conversation, '+34611222444'));
+    }
+
+    /**
+     * hold() writes the column by id, so the copy the caller is holding has
+     * to follow, or the rest of the request goes on reading a number the
+     * database no longer has. A business-scoped ID is never written: null
+     * stands for it (the rule at the top of ConversationIdentity).
+     */
+    public function test_hold_also_updates_the_copy_in_memory()
+    {
+        $this->requireColumn();
+        $account      = $this->createTestAccount();
+        $conversation = $this->otherModulesConversation($account, '+34611222555');
+        Conversation::where('id', $conversation->id)->update(['channel' => WhatsAppAccount::CHANNEL]);
+        $conversation = Conversation::find($conversation->id);
+
+        $this->assertTrue(ConversationIdentity::hold($conversation, '+34611222666'));
+        $this->assertSame('+34611222666', Conversation::where('id', $conversation->id)->value('channel_id'));
+        $this->assertSame('+34611222666', $conversation->channel_id, 'the caller still holds the old number');
+
+        $this->assertTrue(ConversationIdentity::hold($conversation, null));
+        $this->assertNull(Conversation::where('id', $conversation->id)->value('channel_id'));
+        $this->assertNull($conversation->channel_id);
+    }
+
+    /** The agent who makes a change of customer. */
+    protected function agent(): \App\User
+    {
+        return $this->makeAdminUser();
     }
 }

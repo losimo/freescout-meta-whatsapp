@@ -46,6 +46,13 @@ class DeliveryFailure
      *
      * Callers own de-duplication: this always logs. The asynchronous path
      * guards the whole sequence with failure_noted_at before calling.
+     *
+     * Also where the administrator hears about it (#67): every code that is
+     * not about one recipient goes to the error record, whichever way it
+     * arrived, so the two paths cannot disagree about who is told.
+     *
+     * @param string|null $title Meta's title for the code, the only text of
+     *                           Meta's the error record keeps
      */
     public static function record(
         WhatsAppAccount $account,
@@ -54,13 +61,22 @@ class DeliveryFailure
         ?string $errorCode,
         ?string $errorMessage = null,
         array $context = [],
-        ?WhatsAppMessage $record = null
+        ?WhatsAppMessage $record = null,
+        ?string $title = null
     ): void {
         $errorCode = (string) $errorCode;
 
         if ($record) {
             self::persistErrorCode($record, $errorCode, $account, $source);
         }
+
+        ErrorRecord::recordUnlessOneRecipient(
+            $account,
+            $source === self::SOURCE_SYNC ? ErrorRecord::SOURCE_SEND : ErrorRecord::SOURCE_STATUS,
+            $errorCode,
+            $title,
+            self::conversationOf($context, $record)
+        );
 
         // The caller's context wins nothing and loses nothing: base keys are
         // applied over it with array_merge (a '+' union would silently drop
@@ -72,6 +88,26 @@ class DeliveryFailure
             'error_code' => $errorCode !== '' ? $errorCode : null,
             'error'      => $errorMessage,
         ]));
+    }
+
+    /** The conversation an error showed up in, from whatever the caller had. */
+    protected static function conversationOf(array $context, ?WhatsAppMessage $record): ?int
+    {
+        if ($record && $record->conversation_id) {
+            return (int) $record->conversation_id;
+        }
+
+        if (!empty($context['conversation_id'])) {
+            return (int) $context['conversation_id'];
+        }
+
+        if (!empty($context['thread_id'])) {
+            $conversationId = \App\Thread::where('id', $context['thread_id'])->value('conversation_id');
+
+            return $conversationId ? (int) $conversationId : null;
+        }
+
+        return null;
     }
 
     public static function isWindowExpired(?string $errorCode): bool
@@ -129,8 +165,9 @@ class DeliveryFailure
             Log::error('[MetaWhatsApp] Meta reported a second, different error code for the same message', [
                 'account_id'    => $account->id,
                 'source'        => $source,
-                'wamid'         => $record->wamid,
-                'previous_code' => $previous,
+                'conversation_id'     => $record->conversation_id,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid((string) $record->wamid),
+                'previous_code'       => $previous,
                 'error_code'    => $errorCode,
             ]);
         }

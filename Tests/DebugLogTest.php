@@ -202,6 +202,88 @@ class DebugLogTest extends TestCase
     }
 
     /**
+     * A save sent back for another field must show what the administrator
+     * had chosen, not what is stored. Otherwise they fix the field that was
+     * wrong, save again, and the window they had picked silently never opens,
+     * while the retention they had typed goes back to the old one. Switching
+     * the log on is deliberately not done by the failed save itself; it has
+     * to survive to the next one.
+     */
+    public function test_a_failed_save_keeps_what_was_chosen_on_the_form()
+    {
+        $admin = new \App\User();
+        $admin->first_name = 'Admin';
+        $admin->last_name  = 'Test';
+        $admin->email      = 'admin-' . uniqid() . '@example.com';
+        $admin->password   = bcrypt('secret');
+        $admin->role       = \App\User::ROLE_ADMIN;
+        $admin->save();
+
+        $page = $this->actingAs($admin)
+            ->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class)
+            ->followingRedirects()
+            ->post($this->url('/meta-whatsapp/diagnostics'), [
+                'debug_window'           => '7',
+                'debug_retention'        => 30,
+                'note_author'            => '99999999',
+                'account_events'         => '1',
+                'audit_keep_identifiers' => '1',
+            ]);
+
+        $this->assertFalse(DebugLog::isEnabled(), 'a failed save switched the log on');
+        $this->assertEquals(DebugLog::DEFAULT_RETENTION_DAYS, DebugLog::retentionDays(), 'a failed save stored the retention');
+
+        $html = $page->getContent();
+        $this->assertMatchesRegularExpression('/<option value="7"\s+selected/', $html, 'the window the administrator chose was dropped');
+        $this->assertMatchesRegularExpression('/name="debug_retention"[^>]*value="30"/s', $html, 'the retention the administrator typed was dropped');
+
+        // The two switches: shown as ticked, because that is what was chosen,
+        // and still not stored, because switching on waits for a save that
+        // passes every check.
+        $this->assertMatchesRegularExpression('/name="account_events" value="1"\s+checked/', $html, 'the account events box came back unticked');
+        $this->assertMatchesRegularExpression('/name="audit_keep_identifiers" value="1"\s+checked/', $html, 'the identifiers box came back unticked');
+        $this->assertFalse(\Modules\MetaWhatsApp\Support\AccountEventLog::isEnabled(), 'a failed save switched account events on');
+        $this->assertFalse(\Modules\MetaWhatsApp\Support\IdentityChangeAudit::keepsIdentifiers(), 'a failed save switched the identifiers on');
+    }
+
+    /**
+     * The fifth field on the same form, found by the external review of the
+     * failed-save fix: the note author was drawn from what is stored, so a
+     * save sent back for the retention dropped the author that was picked.
+     */
+    public function test_a_failed_save_keeps_the_note_author_that_was_picked()
+    {
+        $make = function () {
+            $user = new \App\User();
+            $user->first_name = 'Admin';
+            $user->last_name  = 'Test';
+            $user->email      = 'admin-' . uniqid() . '@example.com';
+            $user->password   = bcrypt('secret');
+            $user->role       = \App\User::ROLE_ADMIN;
+            $user->save();
+
+            return $user;
+        };
+        $admin  = $make();
+        $author = $make();
+
+        // validate() sends the form back to the page it came from, which a
+        // browser always names and a test has to.
+        $html = $this->actingAs($admin)
+            ->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class)
+            ->from($this->url('/meta-whatsapp/settings'))
+            ->followingRedirects()
+            ->post($this->url('/meta-whatsapp/diagnostics'), [
+                'debug_window'    => '',
+                'debug_retention' => 400,
+                'note_author'     => (string) $author->id,
+            ])->getContent();
+
+        $this->assertNull(\Modules\MetaWhatsApp\Support\NoteAuthor::configuredUserId(), 'a failed save stored the note author');
+        $this->assertMatchesRegularExpression('/<option value="' . $author->id . '"\s+selected/', $html, 'the author that was picked was dropped');
+    }
+
+    /**
      * The door, not just the class: confirms the controller's own
      * validation actually accepts 0 and the raised 365 ceiling (issue #10),
      * not only that DebugLog itself would store them if asked.

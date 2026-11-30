@@ -42,6 +42,10 @@ class OutboundFailure
      * @param bool     $textWentSeparately the reply's text travelled as its
      *                                     own message, so this failure costs
      *                                     the file and not the whole reply
+     * @param array    $meta               Meta's 'title' and 'details' for a
+     *                                     refusal, which the note carries
+     *                                     because the agent cannot read the
+     *                                     server log (#67)
      */
     public static function record(
         int $accountId,
@@ -49,7 +53,8 @@ class OutboundFailure
         string $errorCode,
         ?string $toPhone,
         ?int $attachmentId = null,
-        bool $textWentSeparately = false
+        bool $textWentSeparately = false,
+        array $meta = []
     ): void {
         // firstOrCreate and not create: the synthetic wamid is UNIQUE and
         // this can be reached twice for the same send, for instance on a
@@ -68,7 +73,21 @@ class OutboundFailure
             $values['attachment_id'] = $attachmentId;
         }
 
-        WhatsAppMessage::firstOrCreate(['wamid' => self::syntheticWamid($thread, $attachmentId)], $values);
+        // The row written before the send (#77) is settled rather than joined
+        // by a second one: one reply, or one file of it, has one row, and the
+        // readers in OutboundRecord count rows.
+        $pending = OutboundRecord::pending($thread->id, $attachmentId);
+        if ($pending) {
+            // Erased while in flight: the phone stays off the row.
+            if (OutboundRecord::wasErased($pending)) {
+                unset($values['contact_phone']);
+            }
+            $pending->fill($values);
+            $pending->wamid = self::syntheticWamid($thread, $attachmentId);
+            $pending->save();
+        } else {
+            WhatsAppMessage::firstOrCreate(['wamid' => self::syntheticWamid($thread, $attachmentId)], $values);
+        }
 
         // The note also reopens the conversation, inside noteRefusal(): an
         // agent who replies and closes in one action is already elsewhere,
@@ -77,7 +96,7 @@ class OutboundFailure
         // outside this class without it.
         $aboutOneFile = $attachmentId !== null && $textWentSeparately;
 
-        [$key, $replace] = self::noteFor($errorCode, $aboutOneFile);
+        [$key, $replace] = self::noteFor($errorCode, $aboutOneFile, $meta);
 
         // Nothing here has to ask whether an earlier note should be
         // overridden: noteRefusal() de-duplicates per reply and per reason,
@@ -116,11 +135,12 @@ class OutboundFailure
      * own" in precisely the case where it had not. The test written with it
      * encoded the same mistake.
      *
-     * @param bool $aboutOneFile only a file was lost, the text went on its own
+     * @param bool  $aboutOneFile only a file was lost, the text went on its own
+     * @param array $meta         Meta's 'title' and 'details', when it gave them
      *
      * @return array [translation key without namespace, replacements]
      */
-    protected static function noteFor(string $errorCode, bool $aboutOneFile = false): array
+    protected static function noteFor(string $errorCode, bool $aboutOneFile = false, array $meta = []): array
     {
         switch ($errorCode) {
             case 'account_inactive':
@@ -146,9 +166,19 @@ class OutboundFailure
             return [$aboutOneFile ? 'not_sent_file_meta_refused' : 'not_sent_meta_refused', []];
         }
 
+        // Meta's code and title, then what kind of problem it is, Meta's own
+        // explanation and what to do about it (#67). The de-duplication in
+        // noteRefusal() keys on the translation key, not on these values, so
+        // a second refusal of the same reply with other words is still one
+        // note.
+        $title = trim((string) ($meta['title'] ?? ''));
+
         return [
             $aboutOneFile ? 'not_sent_file_meta_error' : 'not_sent_meta_error',
-            ['error' => $errorCode],
+            [
+                'error'  => $title !== '' ? $errorCode . ' (' . $title . ')' : $errorCode,
+                'advice' => MetaErrorCodes::noteAdvice($errorCode, $meta['details'] ?? null),
+            ],
         ];
     }
 }

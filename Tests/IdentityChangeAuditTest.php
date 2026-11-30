@@ -179,7 +179,7 @@ class IdentityChangeAuditTest extends TestCase
         IdentityChangeAudit::setKeepsIdentifiers(true);
 
         $bsuid   = 'US.' . str_repeat('3', 40);
-        $tooLong = 'US.' . str_repeat('4', 70);
+        $tooLong = $this->bsuidTooLongForTheCore();
 
         $this->runJob($account, $this->inboundPayload($account, 'wamid.aud60c', '34611222333', 'Hola', [[
             'wa_id'   => '34611222333',
@@ -458,7 +458,7 @@ class IdentityChangeAuditTest extends TestCase
     {
         $account = $this->createTestAccount();
         $bsuid   = 'US.' . str_repeat('1', 40);
-        $tooLong = 'US.' . str_repeat('2', 70);
+        $tooLong = $this->bsuidTooLongForTheCore();
 
         $payload = $this->inboundPayload($account, 'wamid.aud4', '34611222333', 'Hola', [[
             'profile' => ['name' => 'Pau'],

@@ -43,6 +43,9 @@ class AccountEventLog
         'account_alerts'                 => ['entity_type', 'alert_type', 'alert_severity', 'alert_status'],
         'phone_number_quality_update'    => ['event', 'old_limit', 'current_limit', 'max_daily_conversations_per_business'],
         'account_review_update'          => ['decision'],
+        // #62: Meta's code and title, never its details or message, which
+        // are free text.
+        'errors'                         => ['code', 'title'],
     ];
 
     public static function isEnabled(): bool
@@ -52,6 +55,15 @@ class AccountEventLog
 
     public static function record(WhatsAppAccount $account, string $eventType, string $severity, array $details): void
     {
+        // An event rated as an error also goes to the administrator's error
+        // record, whatever this table's switch says, so an administrator can
+        // be e-mailed about a restriction or a ban without keeping the 90-day
+        // table (MarkoD on #67). Not the `errors` family, which writes its
+        // own record with Meta's code and title.
+        if ($severity === 'error' && $eventType !== 'errors') {
+            ErrorRecord::recordAccountEvent($account, $eventType, $details);
+        }
+
         if (!self::isEnabled()) {
             return;
         }

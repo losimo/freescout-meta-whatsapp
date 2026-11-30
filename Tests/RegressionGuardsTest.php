@@ -736,6 +736,65 @@ class RegressionGuardsTest extends TestCase
     }
 
     /**
+     * The other half of #77: every send job writes its row before the call
+     * and settles it through OutboundRecord, so no job goes back to writing
+     * its row after Meta's answer, which is what let a throw in between, or a
+     * killed worker, send a customer the same message again (#69, #74).
+     */
+    public function test_every_send_job_writes_its_row_before_the_call()
+    {
+        foreach (self::JOB_FILES as $file) {
+            $code = $this->sourceWithoutComments(file_get_contents($file));
+            $name = basename($file);
+
+            foreach (['OutboundRecord::begin(', 'OutboundRecord::sent(', 'OutboundRecord::unconfirmed(', 'OutboundRecord::abandon('] as $call) {
+                $this->assertStringContainsString($call, $code, $name . ': does not go through ' . $call . ' (#77)');
+            }
+            $this->assertStringNotContainsString(
+                'WhatsAppMessage::create(',
+                $code,
+                $name . ': writes an outbound row of its own, after the call instead of before it (#77)'
+            );
+            preg_match('/->send(Text|Template|Media)\(/', $code, $call, PREG_OFFSET_CAPTURE);
+            $this->assertNotEmpty($call, $name . ': no call to Meta found, so this check checked nothing');
+            $this->assertTrue(
+                strpos($code, 'OutboundRecord::begin(') < $call[0][1],
+                $name . ': calls Meta before its row exists (#77)'
+            );
+        }
+    }
+
+    /**
+     * One place asks whether a reply, or one of its files, already has its
+     * outbound row (#77). It was written out ten times, in the three send jobs
+     * and in the reply hook, and #77 changes what that row means; a reader
+     * left behind would decide on the old meaning. The guard looks for the
+     * shape all ten had: a query on `thread_id` and the outbound direction
+     * ending in exists(), anywhere but Support/OutboundRecord.php.
+     */
+    public function test_one_place_asks_whether_a_reply_already_has_its_row()
+    {
+        $offenders = [];
+
+        foreach ($this->allModuleSourceFiles() as $file) {
+            if (basename($file) === 'OutboundRecord.php') {
+                continue;
+            }
+            $code = $this->sourceWithoutComments(file_get_contents($file));
+
+            if (preg_match("/where\\(\\s*'thread_id'[^;]*DIRECTION_OUTBOUND[^;]*->exists\\(\\)/s", $code)) {
+                $offenders[] = basename($file);
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'asks on its own whether a reply already has its outbound row, instead of OutboundRecord (#77)'
+        );
+    }
+
+    /**
      * And one rule for which inbound message is the last one.
      *
      * There were three, each defensible alone: the window clock read Meta's
@@ -921,7 +980,7 @@ class RegressionGuardsTest extends TestCase
      *
      * The rule is about reach and not about being a job: a file that can
      * reach a note and has an entry point of its own has to wrap it. The
-     * three writers in Support/ are the exception because they have no entry
+     * writers in Support/ are the exception because they have no entry
      * point: something in this list always calls them.
      */
     public function test_every_place_that_can_write_a_note_sits_inside_a_flush()
@@ -930,12 +989,15 @@ class RegressionGuardsTest extends TestCase
             'ConversationNote::write(',
             'OutboundGuard::noteRefusal(',
             'OutboundFailure::record(',
+            'OutboundRecord::unconfirmed(',
+            'OutboundRecord::noteIfUnconfirmed(',
         ];
 
         $writersWithNoEntryPoint = [
             'ConversationNote.php',
             'OutboundGuard.php',
             'OutboundFailure.php',
+            'OutboundRecord.php',
         ];
 
         $files = array_merge(
@@ -1466,5 +1528,223 @@ class RegressionGuardsTest extends TestCase
             $this->sourceWithoutComments(file_get_contents(__DIR__ . '/../Support/' . $owner)),
             $owner . ' no longer names the column at all, so this guard is watching a rule that moved'
         );
+    }
+
+    /**
+     * customer_channel.channel_id is 64 characters up to FreeScout 1.8.253
+     * and 191 after it, and CoreCompat::customerChannelIdMax() measures which
+     * (#75). The three places that compared against 64 written out would
+     * have gone on refusing every BSUID past it on a widened core, so none
+     * may write a length limit as a number again.
+     */
+    public function test_no_file_writes_the_channel_id_width_as_a_number()
+    {
+        $files = $this->allModuleSourceFiles();
+        $this->assertGreaterThanOrEqual(15, count($files), 'the module files were not found, so this guard checked nothing');
+
+        $offenders = [];
+        foreach ($files as $file) {
+            $source = $this->sourceWithoutComments(file_get_contents($file));
+            if (preg_match('/strlen\([^)]*\)\s*>=?\s*6[45]\b/', $source)) {
+                $offenders[] = basename($file);
+            }
+        }
+
+        $this->assertSame([], $offenders, 'a length is compared against 64 written out; ask CoreCompat::customerChannelIdMax() (#75)');
+    }
+
+    /**
+     * customers.channel_id is gone from the core after 1.8.253
+     * (freescout-help-desk/freescout@c5874d9), and a query that names it
+     * fails there. 3.2.0 named it in two files without asking, and both the
+     * right-of-erasure screen and every customer merge broke on that core
+     * (#78). So a file that names a customer's channel_id must be one of the
+     * two that ask CoreCompat::customersHaveChannelId(), and both must still
+     * ask.
+     *
+     * Customer-shaped names only: `$row->channel_id` and friends are
+     * customer_channel rows, whose column stays.
+     */
+    public function test_only_gated_files_name_the_customers_channel_id_column()
+    {
+        $allowed = ['CustomerMatcher.php', 'PersonalDataErasure.php'];
+        $files   = $this->allModuleSourceFiles();
+
+        $this->assertGreaterThanOrEqual(15, count($files), 'the module files were not found, so this guard checked nothing');
+
+        $patterns = [
+            '/\$(?:customer|survivor|absorbed|keeper|fresh)->channel_id\b/',
+            '/->customer->channel_id\b/',
+            '/Customer::(?:where|whereIn|whereNotIn|find|query|select|pluck|update)[^;]*channel_id/s',
+            '/DB::table\(\s*[\'"]customers[\'"]\s*\)[^;]*channel_id/s',
+        ];
+
+        $offenders = [];
+        $seen      = [];
+        foreach ($files as $file) {
+            $source = $this->sourceWithoutComments(file_get_contents($file));
+            foreach ($patterns as $pattern) {
+                if (preg_match($pattern, $source)) {
+                    $seen[] = basename($file);
+                    if (!in_array(basename($file), $allowed, true)) {
+                        $offenders[] = basename($file);
+                    }
+                    break;
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $offenders,
+            'customers.channel_id is named outside the gated files (' . implode(', ', $offenders)
+                . '). That column does not exist after FreeScout 1.8.253, so the query fails there (#78)'
+        );
+
+        foreach ($allowed as $file) {
+            $this->assertContains($file, $seen, $file . ' no longer names the column, so this guard is watching a rule that moved');
+            $this->assertMatchesRegularExpression(
+                '/CoreCompat::customersHaveChannelId\s*\(/',
+                $this->sourceWithoutComments(file_get_contents(__DIR__ . '/../Support/' . $file)),
+                $file . ' names customers.channel_id without asking whether this core still has it (#78)'
+            );
+        }
+    }
+
+    /**
+     * A database exception's message carries the statement's bindings, which
+     * here are phone numbers, message IDs and text, so no log line writes
+     * `$e->getMessage()` directly (whole-release review of 3.3.0).
+     */
+    public function test_no_log_line_writes_a_raw_exception_message()
+    {
+        $files = $this->allModuleSourceFiles();
+        $this->assertGreaterThanOrEqual(15, count($files), 'the module files were not found, so this guard checked nothing');
+
+        $offenders = [];
+        foreach ($files as $file) {
+            if (preg_match('/=>\\s*\\$e->getMessage\\(\\)/', $this->sourceWithoutComments(file_get_contents($file)))) {
+                $offenders[] = basename($file);
+            }
+        }
+
+        $this->assertSame([], $offenders, 'an exception message is written as it is; use Logger::describe($e)');
+    }
+
+    /**
+     * The argument list of every call that writes FreeScout's log, found by
+     * walking the parentheses rather than by a pattern, because a context
+     * array spans several lines and nests calls of its own. Comments are
+     * stripped first, so a docblock that names a key does not count.
+     *
+     * DeliveryFailure::record() is on the list because it writes its caller's
+     * context to the log as it is: a raw ID handed to it is logged.
+     * AccountEventLog::record() because its details are stored and shown to
+     * administrators, which is a log of another kind. Not covered: text
+     * built into an exception message. A database exception's message
+     * carries its bindings, so every log line that writes an exception goes
+     * through Logger::describe(), which keeps only the class and code for
+     * those, and test_no_log_line_writes_a_raw_exception_message holds that
+     * (whole-release review of 3.3.0). Text the module builds into its own
+     * exceptions is not checked by any pattern.
+     */
+    private function logCallArguments(string $source): array
+    {
+        $code  = $this->sourceWithoutComments($source);
+        $calls = [];
+
+        preg_match_all(
+            '/(?:\\\\?Log::(?:emergency|alert|critical|error|warning|notice|info|debug|log)|(?<![\w>:$])logger|DeliveryFailure::record|AccountEventLog::record)\s*\(/',
+            $code,
+            $matches,
+            PREG_OFFSET_CAPTURE
+        );
+
+        foreach ($matches[0] as [$opening, $offset]) {
+            $i     = $offset + strlen($opening);
+            $start = $i;
+            $depth = 1;
+            while ($depth > 0 && $i < strlen($code)) {
+                $char = $code[$i++];
+                if ($char === '(') {
+                    $depth++;
+                } elseif ($char === ')') {
+                    $depth--;
+                }
+            }
+            $calls[] = [$opening, substr($code, $start, $i - $start - 1)];
+        }
+
+        return $calls;
+    }
+
+    /**
+     * Issue #71. Meta's message ID is base64 with the contact's phone number
+     * inside it, and a WhatsApp ID (BSUID) identifies a person as much as a
+     * number does. FreeScout writes error-level lines on every installation,
+     * keeps them as daily files, and the right-of-erasure screen cannot reach
+     * them. #65 wrote the first line with a fingerprint
+     * (WhatsAppMessage::erasedWamid()), which still tells two failures of one
+     * message from failures of two and matches the row once it is erased;
+     * six error-level lines and two lower ones went on writing the raw ID.
+     *
+     * So no log call passes a message ID, a phone number or a BSUID, under
+     * any key, and no key that names one. The BSUID keys are the ones Meta
+     * sends it under and the module's own column, added before sending to a
+     * BSUID (#75) gives the send path a recipient that is one.
+     *
+     * The one stated exception is Logger::debugData(), the detailed log, which
+     * is not a log call here: it writes the payload as Meta sent it, on
+     * purpose, and Tests/LoggerTest.php holds the other side of this rule.
+     */
+    public function test_no_log_line_carries_a_raw_message_id_phone_number_or_whatsapp_id()
+    {
+        $forbiddenKeys = [
+            'wamid', 'message_id', 'from', 'wa_id', 'recipient_id', 'phone', 'contact_phone', 'to',
+            'user_id', 'from_user_id', 'recipient_user_id', 'parent_user_id', 'from_parent_user_id',
+            'contact_user_id', 'bsuid', 'username',
+        ];
+        // A value that holds one, whatever the key: the variables and
+        // columns that carry them in this module.
+        $forbiddenValues = [
+            '\$wamid\b', '->wamid\b', '\$messageId\b', "\\['id'\\]",
+            '\$from\b', '\$toPhone\b', '\$phone\b', '->contact_phone\b', '->phone\b',
+            '\$fromUserId\b', '\$userId\b', '\$bsuid\b', '->contact_user_id\b', "\\['user_id'\\]",
+            "\\['from_user_id'\\]", "\\['recipient_user_id'\\]", "\\['recipient_id'\\]", "\\['wa_id'\\]",
+        ];
+
+        $files = $this->allModuleSourceFiles();
+        $this->assertGreaterThanOrEqual(15, count($files), 'the module files were not found, so this guard checked nothing');
+
+        $offenders = [];
+        $seen      = 0;
+        foreach ($files as $file) {
+            foreach ($this->logCallArguments(file_get_contents($file)) as [$call, $arguments]) {
+                $seen++;
+                // In an account event, `from` and `to` are a template's old
+                // and new category (template_category_update), not people.
+                $eventCategories = strpos($call, 'AccountEventLog::record') === 0
+                    ? ['from', 'to', '\$from\b']
+                    : [];
+                // The fingerprint is the allowed way to name a message.
+                $arguments = preg_replace('/erasedWamid\((?:[^()]|\([^()]*\))*\)/', 'FINGERPRINT', $arguments);
+
+                foreach (array_diff($forbiddenKeys, $eventCategories) as $key) {
+                    if (preg_match("/['\"]" . $key . "['\"]\s*=>/", $arguments)) {
+                        $offenders[] = basename($file) . ": key '" . $key . "'";
+                    }
+                }
+                foreach (array_diff($forbiddenValues, $eventCategories) as $value) {
+                    if (preg_match('/' . $value . '/', $arguments)) {
+                        $offenders[] = basename($file) . ': value ' . str_replace(['\\b', '\\'], '', $value);
+                    }
+                }
+            }
+        }
+
+        // The module writes about a hundred log lines; far fewer means the
+        // call pattern stopped matching and the guard went blind.
+        $this->assertGreaterThan(50, $seen, 'too few log calls were found, so this guard checked nothing');
+        $this->assertSame([], $offenders, 'a log line writes an identifier in the clear; write WhatsAppMessage::erasedWamid() under message_fingerprint instead, or leave it to Logger::debugData()');
     }
 }

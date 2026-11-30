@@ -152,7 +152,7 @@ class AgentNotifications
                 // this class exists for: a dropped notification leaves a
                 // trace.
                 Log::error('[MetaWhatsApp] A listener threw while being told about a note', array_merge($context, [
-                    'error' => $e->getMessage(),
+                    'error' => \Modules\MetaWhatsApp\Support\Logger::describe($e),
                 ]));
             }
         }
@@ -186,7 +186,7 @@ class AgentNotifications
 
                 Log::error('[MetaWhatsApp] Agent notifications could not be flushed', array_merge($context, [
                     'discarded_entries' => $discarded,
-                    'error'             => $e->getMessage(),
+                    'error'             => \Modules\MetaWhatsApp\Support\Logger::describe($e),
                 ]));
             }
         }
@@ -305,7 +305,7 @@ class AgentNotifications
             '[MetaWhatsApp] Job failed: agent notifications discarded',
             array_merge($context, [
                 'buffered_entries' => $ours,
-                'error'            => $e->getMessage(),
+                'error'            => \Modules\MetaWhatsApp\Support\Logger::describe($e),
             ])
         );
     }

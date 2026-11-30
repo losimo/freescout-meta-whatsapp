@@ -12,10 +12,12 @@ use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
+use Modules\MetaWhatsApp\Support\ErrorRecord;
 use Modules\MetaWhatsApp\Support\AgentNotifications;
 use Modules\MetaWhatsApp\Support\DeliveryFailure;
 use Modules\MetaWhatsApp\Support\OutboundFailure;
 use Modules\MetaWhatsApp\Support\OutboundGuard;
+use Modules\MetaWhatsApp\Support\OutboundRecord;
 use Modules\MetaWhatsApp\Support\ReadReceipt;
 
 class SendWhatsAppMedia implements ShouldQueue
@@ -96,6 +98,18 @@ class SendWhatsAppMedia implements ShouldQueue
     /** The job itself. Everything it writes is flushed by handle(). */
     protected function run()
     {
+        // First of all, before the channel is even looked at (code review of
+        // #77): a reply that already has its row is done, and a run that
+        // reaches the inactive-channel branch below with a row still
+        // `sending` would settle a send Meta may have delivered as failed,
+        // "nothing was sent".
+        // Per file: one reply can send one message per attachment.
+        if (OutboundRecord::attachmentExists($this->threadId, $this->attachmentId)) {
+            // See the text job: still `sending` is a send nobody saw finish (#77).
+            OutboundRecord::noteIfUnconfirmed($this->threadId, $this->attachmentId);
+            return;
+        }
+
         $account = OutboundGuard::accountForSending(
             $this->accountId,
             $this->threadId,
@@ -118,16 +132,6 @@ class SendWhatsAppMedia implements ShouldQueue
                     $this->recordFailure($this->accountId, $thread, 'account_inactive');
                 }
             }
-            return;
-        }
-
-        // Idempotència per adjunt: un mateix thread pot tenir més d'un
-        // missatge de sortida (un per adjunt), a diferència del text pla.
-        if (WhatsAppMessage::where('thread_id', $this->threadId)
-            ->where('attachment_id', $this->attachmentId)
-            ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)
-            ->exists()
-        ) {
             return;
         }
 
@@ -222,32 +226,54 @@ class SendWhatsAppMedia implements ShouldQueue
                 'error_code'    => $upload['error_code'],
                 'error'         => $upload['error_message'],
             ]);
+            // The same rule as a refused send: the administrator hears about
+            // it unless the code is about this one recipient (#67).
+            ErrorRecord::recordUnlessOneRecipient(
+                $account,
+                ErrorRecord::SOURCE_SEND,
+                $upload['error_code'],
+                $upload['error_title'] ?? null,
+                (int) $thread->conversation_id
+            );
             $textWentOnItsOwn = $this->sendTextSeparately($thread, (string) $upload['error_code']);
-            $this->recordFailure($account->id, $thread, (string) $upload['error_code'], $textWentOnItsOwn);
+            $this->recordFailure($account->id, $thread, (string) $upload['error_code'], $textWentOnItsOwn, [
+                'title'   => $upload['error_title'] ?? null,
+                'details' => $upload['error_details'] ?? null,
+            ]);
             return;
         }
 
+        // The row first, then the call (#77). After the upload, which is safe
+        // to repeat: an upload sent twice costs an unused media id on Meta's
+        // side and reaches nobody.
         $filename = $category === 'document' ? $attachment->file_name : null;
-        $result   = $client->sendMedia($this->toPhone, $category, $upload['media_id'], $this->caption, $filename);
+        $row      = OutboundRecord::begin($account->id, $thread, $this->toPhone, WhatsAppMessage::CATEGORY_SERVICE, (int) $attachment->id);
+        // Anything that throws between the row and Meta's answer: the row
+        // stays `sending`, and the worker's retry comes within seconds, well
+        // inside the window in which noteIfUnconfirmed() stays silent, so the
+        // reply would be lost with nobody told (whole-release review of
+        // 3.3.0). Whether the request left cannot be known here, so it is the
+        // unconfirmed case: not sent again, and the agent is told.
+        try {
+            $result = $client->sendMedia($this->toPhone, $category, $upload['media_id'], $this->caption, $filename, $row->wamid);
+        } catch (\Throwable $e) {
+            OutboundRecord::unconfirmed($row, $thread, get_class($e));
+            return;
+        }
 
         if ($result['ok']) {
-            WhatsAppMessage::create([
-                'wamid'           => $result['wamid'],
-                'account_id'      => $account->id,
-                'conversation_id' => $thread->conversation_id,
-                'thread_id'       => $thread->id,
-                'attachment_id'   => $attachment->id,
-                'contact_phone'   => $this->toPhone,
-                'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
-                'category'        => WhatsAppMessage::CATEGORY_SERVICE,
-                'status'          => WhatsAppMessage::STATUS_SENT,
-            ]);
+            OutboundRecord::sent($row, $result['wamid']);
             ReadReceipt::markLastInbound($this->apiClient($account), $thread->conversation_id);
             return;
         }
 
-        // Errors transitoris (5xx, xarxa): reintent via $tries, sense fila.
+        if (!empty($result['ambiguous'])) {
+            OutboundRecord::unconfirmed($row, $thread, (string) $result['error_message']);
+            return;
+        }
+
         if ($result['transient']) {
+            OutboundRecord::abandon($row);
             throw new \RuntimeException(
                 '[MetaWhatsApp] Transient error sending attachment to Meta: ' . $result['error_message']
             );
@@ -264,7 +290,9 @@ class SendWhatsAppMedia implements ShouldQueue
             [
                 'thread_id'     => $thread->id,
                 'attachment_id' => $attachment->id,
-            ]
+            ],
+            null,
+            $result['error_title'] ?? null
         );
 
         // Only a synchronous 190 deactivates, as in the text job.
@@ -277,7 +305,7 @@ class SendWhatsAppMedia implements ShouldQueue
         }
 
         $textWentOnItsOwn = $this->sendTextSeparately($thread, (string) $result['error_code']);
-        $this->recordFailure($account->id, $thread, (string) $result['error_code'], $textWentOnItsOwn);
+        $this->recordFailure($account->id, $thread, (string) $result['error_code'], $textWentOnItsOwn, ['title' => $result['error_title'] ?? null, 'details' => $result['error_details'] ?? null]);
     }
 
     /**
@@ -312,10 +340,7 @@ class SendWhatsAppMedia implements ShouldQueue
             return false;
         }
 
-        $alreadyWent = WhatsAppMessage::where('thread_id', $thread->id)
-            ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)
-            ->whereNull('attachment_id')
-            ->exists();
+        $alreadyWent = OutboundRecord::textExists($thread->id);
 
         if ($alreadyWent) {
             return true;
@@ -419,7 +444,7 @@ class SendWhatsAppMedia implements ShouldQueue
      * @param bool $justDispatchedText this call has just sent the reply's
      *                                 text as a message of its own
      */
-    protected function recordFailure(int $accountId, Thread $thread, string $errorCode, bool $justDispatchedText = false)
+    protected function recordFailure(int $accountId, Thread $thread, string $errorCode, bool $justDispatchedText = false, array $meta = [])
     {
         // Whether the reply's text survived this failure, which decides
         // whether the note speaks about one file or about the whole reply.
@@ -438,7 +463,8 @@ class SendWhatsAppMedia implements ShouldQueue
             $errorCode,
             $this->toPhone,
             $this->attachmentId,
-            $this->caption === null || $justDispatchedText
+            $this->caption === null || $justDispatchedText,
+            $meta
         );
     }
 
@@ -496,14 +522,13 @@ class SendWhatsAppMedia implements ShouldQueue
             'account_id'    => $this->accountId,
             'thread_id'     => $this->threadId,
             'attachment_id' => $this->attachmentId,
-            'error'         => $e->getMessage(),
+            'error'         => \Modules\MetaWhatsApp\Support\Logger::describe($e),
         ]);
 
-        $exists = WhatsAppMessage::where('thread_id', $this->threadId)
-            ->where('attachment_id', $this->attachmentId)
-            ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)
-            ->exists();
-        if (!$exists) {
+        $exists = OutboundRecord::attachmentExists($this->threadId, $this->attachmentId);
+        if ($exists) {
+            OutboundRecord::noteIfUnconfirmed($this->threadId, $this->attachmentId);
+        } else {
             // Same reason as the !$account branch above: a job that
             // exhausted its retries can still land here after an erasure,
             // and recordFailure() would write the phone straight back.

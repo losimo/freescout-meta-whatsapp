@@ -189,7 +189,7 @@ class SendWhatsAppMediaTest extends TestCase
             ->andReturn(['ok' => true, 'media_id' => 'meta-media-1', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false]);
         $fakeClient->shouldReceive('sendMedia')
             ->once()
-            ->with('+34611222333', 'image', 'meta-media-1', 'hola', null)
+            ->with('+34611222333', 'image', 'meta-media-1', 'hola', null, \Mockery::pattern('/^sending-thread-\d+-att-\d+$/'))
             ->andReturn(['ok' => true, 'wamid' => 'wamid.sent-media-1', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false]);
         $fakeClient->shouldReceive('markAsRead')
             ->once()

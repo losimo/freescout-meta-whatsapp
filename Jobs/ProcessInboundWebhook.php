@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
+use Modules\MetaWhatsApp\Support\ErrorRecord;
+use Modules\MetaWhatsApp\Support\MetaErrorCodes;
 use Modules\MetaWhatsApp\Support\AgentNotifications;
 use Modules\MetaWhatsApp\Support\ConversationIdentity;
 use Modules\MetaWhatsApp\Support\ConversationNote;
@@ -28,6 +30,7 @@ use Modules\MetaWhatsApp\Support\InboundStatusRank;
 use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 use Modules\MetaWhatsApp\Support\Logger as MetaWhatsAppLogger;
 use Modules\MetaWhatsApp\Support\NoteAuthor;
+use Modules\MetaWhatsApp\Support\OutboundRecord;
 use Modules\MetaWhatsApp\Support\WebhookEventRouter;
 use Modules\MetaWhatsApp\Support\WhatsAppTextFormatter;
 
@@ -106,6 +109,15 @@ class ProcessInboundWebhook implements ShouldQueue
     protected function run()
     {
         $account = WhatsAppAccount::with('mailbox')->find($this->accountId);
+
+        // Written before the channel check and not after it: a channel
+        // switched off between the delivery and this run still had Meta send
+        // it something, and the detailed log is where an administrator looks
+        // for what that was (#71).
+        if ($account) {
+            MetaWhatsAppLogger::debugData('[MetaWhatsApp] Inbound webhook payload', ['account_id' => $account->id, 'payload' => $this->payload]);
+        }
+
         if (!$account || !$account->is_active) {
             Log::warning('[MetaWhatsApp] ProcessInboundWebhook: account missing or inactive', [
                 'account_id' => $this->accountId,
@@ -118,7 +130,6 @@ class ProcessInboundWebhook implements ShouldQueue
         }
 
         Log::info('[MetaWhatsApp] Processing inbound webhook', ['account_id' => $account->id]);
-        MetaWhatsAppLogger::debugData('[MetaWhatsApp] Inbound webhook payload', ['account_id' => $account->id, 'payload' => $this->payload]);
 
         $this->processPayload($account);
     }
@@ -168,17 +179,10 @@ class ProcessInboundWebhook implements ShouldQueue
                     continue;
                 }
 
-                // A message needs somewhere to be filed; an account level fact
-                // does not, so the mailbox check only guards this path. A
-                // channel whose mailbox has been deleted must still hear
-                // about its own broken templates.
-                if (!$account->mailbox) {
-                    Log::warning('[MetaWhatsApp] Message event discarded: account has no mailbox', [
-                        'account_id' => $account->id,
-                    ]);
-                    continue;
-                }
-
+                // The number checks come first, ahead of the mailbox: they
+                // are what stops a change about another number being filed
+                // on this channel, and the channel errors below need them
+                // and not a mailbox (#62).
                 if ($changePhoneId === null) {
                     Log::warning('[MetaWhatsApp] Message event without phone_number_id, discarded', [
                         'account_id' => $account->id,
@@ -190,6 +194,29 @@ class ProcessInboundWebhook implements ShouldQueue
                     Log::warning('[MetaWhatsApp] Change with phone_number_id not matching the account, discarded', [
                         'account_id' => $account->id,
                     ]);
+                    continue;
+                }
+
+                // Meta's errors for the channel, with no message (#62): a
+                // channel fact, so routed here, ahead of the mailbox check
+                // and of the messages. Ahead of the messages so that one that
+                // keeps throwing cannot keep the error from ever being shown
+                // (code review of #75); and once, so that the retries such a
+                // message causes do not record it again (DeepSeek on lot 3).
+                $channelErrors = $this->payloadList($value, 'errors');
+                if ($channelErrors) {
+                    $this->routeChannelErrorsOnce($account, $channelErrors);
+                }
+
+                // A message needs somewhere to be filed; an account level fact
+                // does not, so the mailbox check only guards this path. A
+                // channel whose mailbox has been deleted must still hear
+                // about its own broken templates.
+                if (!$account->mailbox) {
+                    Log::warning('[MetaWhatsApp] Message event discarded: account has no mailbox', [
+                        'account_id' => $account->id,
+                    ]);
+                    $this->channelHealth($account, $value, $channelErrors);
                     continue;
                 }
 
@@ -228,7 +255,70 @@ class ProcessInboundWebhook implements ShouldQueue
 
                     $this->processStatus($account, $status);
                 }
+
+                $this->channelHealth($account, $value, $channelErrors);
             }
+        }
+    }
+
+    /**
+     * Routes Meta's errors for the channel once per queued delivery: a retry
+     * of this job does not record them again (DeepSeek on lot 3), while the
+     * same error delivered again later is a new delivery and is shown again.
+     * A first version keyed on the errors' content for ten minutes, and since
+     * Meta's error object is constant, it swallowed a rate limit reported
+     * again right after a message had cleared the panel (whole-release review
+     * of 3.3.0).
+     *
+     * Marked after routing, so a throw while routing leaves the retry to do
+     * it. Without a queued job (run inline) there is no retry to tell apart.
+     */
+    protected function routeChannelErrorsOnce(WhatsAppAccount $account, array $channelErrors): void
+    {
+        $jobId = $this->job ? (string) $this->job->getJobId() : '';
+        $key   = 'metawhatsapp:channel-errors:' . $jobId . ':' . sha1(json_encode($channelErrors));
+
+        if ($jobId !== '' && \Cache::has($key)) {
+            return;
+        }
+
+        WebhookEventRouter::routeErrors($account, $channelErrors);
+
+        if ($jobId !== '') {
+            // A day: longer than any retry FreeScout's worker makes.
+            \Cache::put($key, 1, 24 * 60);
+        }
+    }
+
+    /**
+     * What a message in this change says about the channel (#62): it
+     * receives again, so the error the panel shows is cleared, but only one
+     * set before the message was sent. A retried delivery of an old message
+     * must not clear an error Meta reported after it (DeepSeek on lot 3), so
+     * the clear is dated by Meta's own timestamp for the message. That
+     * compares Meta's clock with the time the error was processed, so with
+     * the queue behind, an error can stay on the panel for as long as the
+     * queue is late, until the next message or send: the safer of the two
+     * mistakes. A change carrying an error and a message clears nothing, or
+     * the error would vanish the moment it was set (code review of #67).
+     */
+    protected function channelHealth(WhatsAppAccount $account, array $value, array $channelErrors): void
+    {
+        if ($channelErrors) {
+            return;
+        }
+
+        $latest = null;
+        foreach ($this->payloadList($value, 'messages') as $message) {
+            if (!is_array($message)) {
+                continue;
+            }
+            $at     = $this->metaSentAt($message) ?: now();
+            $latest = $latest === null || $at->gt($latest) ? $at : $latest;
+        }
+
+        if ($latest !== null) {
+            WhatsAppAccount::clearChannelError($account->id, $latest);
         }
     }
 
@@ -245,8 +335,9 @@ class ProcessInboundWebhook implements ShouldQueue
         // person and send any agent reply to them alone instead of to the
         // group. Refused loudly rather than filed as something it is not.
         //
-        // The group id identifies it well enough. The participant's phone stays
-        // out of this line on purpose: a group brings in the numbers of people
+        // The group id identifies it well enough, and Meta's message ID goes in
+        // as a fingerprint because it carries the participant's number (#71).
+        // The participant's phone stays out of this line on purpose: a group brings in the numbers of people
         // who never wrote to us, and the log is the one place deletion cannot
         // reach. Error level because, from the customer's side, a message they
         // sent has vanished.
@@ -255,7 +346,7 @@ class ProcessInboundWebhook implements ShouldQueue
             Log::error('[MetaWhatsApp] Message from a group discarded: this module does not support groups', [
                 'account_id' => $account->id,
                 'group_id'   => $groupId,
-                'wamid'      => $wamid,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
             ]);
             return;
         }
@@ -290,11 +381,13 @@ class ProcessInboundWebhook implements ShouldQueue
         //
         // Error level because, from the customer's side, a message they sent
         // has vanished. Neither identifier goes in the line: there is none to
-        // write, and the wamid is what finds it in Meta's own logs.
+        // write. Meta's message ID goes in as a fingerprint, since it carries
+        // the phone number (#71); detailed logging keeps it raw, and that is
+        // the only place this message can be traced, since it leaves no row.
         if (!$from && !$fromUserId) {
             Log::error('[MetaWhatsApp] Message with no readable sender discarded: neither from nor from_user_id', [
                 'account_id' => $account->id,
-                'wamid'      => $wamid,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
                 'type'       => $type,
             ]);
 
@@ -339,7 +432,7 @@ class ProcessInboundWebhook implements ShouldQueue
         if ($this->isAnnouncement($type, $message)) {
             Log::info('[MetaWhatsApp] Announcement about a message, no conversation entry written', [
                 'account_id' => $account->id,
-                'wamid'      => $wamid,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
                 'type'       => $type,
             ]);
 
@@ -384,7 +477,7 @@ class ProcessInboundWebhook implements ShouldQueue
         if ($unrenderable) {
             Log::warning('[MetaWhatsApp] Message of a type this module cannot render, shown as a note', [
                 'account_id' => $account->id,
-                'wamid'      => $wamid,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
                 'type'       => $type,
             ]);
         }
@@ -479,30 +572,52 @@ class ProcessInboundWebhook implements ShouldQueue
             return;
         }
 
-        // BSUID massa llarg per a customer_channel (VARCHAR 64): sense telèfon
-        // no hi ha cap via de resolució. Es persisteix el missatge (VARCHAR 100)
-        // i es falla de manera controlada, com a la fase 1.
-        if (!$phone && strlen($userId) > 64) {
-            Log::warning('[MetaWhatsApp] BSUID exceeds customer_channel.channel_id length; stored in module message only, not learned as customer channel.', [
-                'account_id' => $account->id,
-            ]);
-            if (!WhatsAppMessage::existsForWamid($wamid)) {
-                try {
-                    WhatsAppMessage::create([
-                        'wamid'           => $wamid,
-                        'account_id'      => $account->id,
-                        'contact_user_id' => $userId,
-                        'direction'       => WhatsAppMessage::DIRECTION_INBOUND,
-                        'status'          => WhatsAppMessage::STATUS_RECEIVED,
-                        'meta_sent_at'    => $this->metaSentAt($message),
-                    ]);
-                } catch (\Illuminate\Database\QueryException $e) {
-                    // Carrera de duplicats: el UNIQUE de wamid ha fet la seva feina.
-                    if ((string) ($e->errorInfo[1] ?? '') !== '1062') {
-                        throw $e;
-                    }
-                }
+        // A sender known only by a BSUID longer than this core's
+        // customer_channel.channel_id: 64 characters up to FreeScout 1.8.253,
+        // 191 after it, measured rather than assumed (#75). With no phone
+        // there is no other way to find or create the customer, so the
+        // message cannot be filed. Its row is kept, which stops a redelivery
+        // repeating this and is reached by the erasure screen; the
+        // conversation is not built some other way, because on a core the
+        // update fixes that would be work for a case nobody has seen (MarkoD
+        // on #75).
+        if (!$phone && strlen($userId) > CoreCompat::customerChannelIdMax()) {
+            if (WhatsAppMessage::existsForWamid($wamid)) {
+                return;
             }
+
+            try {
+                WhatsAppMessage::create([
+                    'wamid'           => $wamid,
+                    'account_id'      => $account->id,
+                    'contact_user_id' => $userId,
+                    'direction'       => WhatsAppMessage::DIRECTION_INBOUND,
+                    'status'          => WhatsAppMessage::STATUS_RECEIVED,
+                    'meta_sent_at'    => $this->metaSentAt($message),
+                ]);
+            } catch (\Illuminate\Database\QueryException $e) {
+                // A duplicate race: the unique wamid index did its job, and
+                // the other run has recorded it.
+                if ((string) ($e->errorInfo[1] ?? '') !== '1062') {
+                    throw $e;
+                }
+
+                return;
+            }
+
+            // Error and not warning: a customer wrote and nobody will read it.
+            // After the insert, so two workers racing on one delivery say it
+            // once (code review of #75). No identifier in the line, the #71
+            // rule: only how long it was.
+            $length = strlen($userId);
+            Log::error('[MetaWhatsApp] Message lost: the sender is known only by a WhatsApp ID longer than this FreeScout can store. Update FreeScout; that fixes only the messages after this one.', [
+                'account_id'    => $account->id,
+                'length'        => $length,
+                'column_length' => CoreCompat::customerChannelIdMax(),
+            ]);
+
+            ErrorRecord::recordUnfiledMessage($account, CoreCompat::customerChannelIdMax());
+
             return;
         }
 
@@ -1149,8 +1264,8 @@ class ProcessInboundWebhook implements ShouldQueue
      */
     protected function learnBsuid(WhatsAppAccount $account, Customer $customer, string $userId): void
     {
-        if (strlen($userId) > 64) {
-            Log::warning('[MetaWhatsApp] BSUID exceeds customer_channel.channel_id length; stored in module message only, not learned as customer channel.', [
+        if (strlen($userId) > CoreCompat::customerChannelIdMax()) {
+            Log::warning('[MetaWhatsApp] BSUID longer than this FreeScout\'s customer_channel.channel_id: kept on the message only, not learned as a channel. Updating FreeScout widens the column.', [
                 'account_id'  => $account->id,
                 'customer_id' => $customer->id,
             ]);
@@ -1332,13 +1447,15 @@ class ProcessInboundWebhook implements ShouldQueue
             // of 2026-11-22). Without this the module would keep a BSUID that
             // will never arrive again, and the next message would add a second
             // one to the same customer.
-            $this->moveBsuid($account, $system);
+            // Neither BSUID on this message is a normal number change on an
+            // account Meta has not given BSUIDs to yet, so not a warning.
+            $this->moveBsuid($account, $system, true);
 
             return;
         }
 
         if ($kind === 'user_changed_user_id') {
-            $this->moveBsuid($account, $system);
+            $this->moveBsuid($account, $system, false);
 
             return;
         }
@@ -1371,14 +1488,15 @@ class ProcessInboundWebhook implements ShouldQueue
      * this module writes only ever hold ids that passed here, so an id that
      * does not can match none of them.
      */
-    protected function moveBsuid(WhatsAppAccount $account, array $system)
+    protected function moveBsuid(WhatsAppAccount $account, array $system, bool $bothMayBeAbsent)
     {
         $this->moveIdentity(
             $account,
             WhatsAppAccount::CHANNEL_BSUID,
             'contact_user_id',
             $this->sanitisedUserId($account, $this->payloadString($system, 'previous_user_id'), 'system.previous_user_id'),
-            $this->sanitisedUserId($account, $this->payloadString($system, 'user_id'), 'system.user_id')
+            $this->sanitisedUserId($account, $this->payloadString($system, 'user_id'), 'system.user_id'),
+            $bothMayBeAbsent
         );
     }
 
@@ -1392,10 +1510,22 @@ class ProcessInboundWebhook implements ShouldQueue
      * every existing conversation into a trap where an agent writes to a
      * number its owner has given up.
      */
-    protected function moveIdentity(WhatsAppAccount $account, int $channel, string $column, ?string $old, ?string $new)
+    protected function moveIdentity(WhatsAppAccount $account, int $channel, string $column, ?string $old, ?string $new, bool $bothMayBeAbsent = false)
     {
-        if (!$old || !$new || $old === $new) {
-            Log::info('[MetaWhatsApp] Identity change with nothing usable to move', [
+        // Cases that used to share one info line (#71). Old and new being the
+        // same is a harmless no-op, and so is a message that carries neither
+        // when it need not: the BSUID half of a number change, before Meta
+        // has given the account BSUIDs. A missing old identifier is
+        // documented too: `previous_user_id` is "omitted when the user's
+        // previous BSUID is unavailable" (system messages reference, copy of
+        // 2026-11-22), so it stays at info. A missing new identifier is not:
+        // the change exists to announce it, so its absence points at a
+        // payload whose shape has changed, and a level an installation
+        // lowered to warning should show it. (A value sanitisedUserId()
+        // refused arrives here as missing, and that one has its own warning
+        // already.)
+        if (!$old && !$new && $bothMayBeAbsent) {
+            Log::info('[MetaWhatsApp] Identity change with nothing to move: neither identifier of this kind is on the message', [
                 'account_id' => $account->id,
                 'channel'    => $channel,
             ]);
@@ -1403,9 +1533,37 @@ class ProcessInboundWebhook implements ShouldQueue
             return;
         }
 
-        // customer_channel.channel_id is varchar(64) in the core and Meta's
-        // business-scoped ids run longer, which this file already guards for
-        // twice. Without the guard, strict MySQL fails the job and a lenient
+        if (!$new) {
+            Log::warning('[MetaWhatsApp] Identity change without the new identifier: the system message may have changed shape', [
+                'account_id' => $account->id,
+                'channel'    => $channel,
+            ]);
+
+            return;
+        }
+
+        if (!$old) {
+            Log::info('[MetaWhatsApp] Identity change with nothing to move: Meta did not have the previous identifier', [
+                'account_id' => $account->id,
+                'channel'    => $channel,
+            ]);
+
+            return;
+        }
+
+        if ($old === $new) {
+            Log::info('[MetaWhatsApp] Identity change with nothing to move: the old and new identifiers are the same', [
+                'account_id' => $account->id,
+                'channel'    => $channel,
+            ]);
+
+            return;
+        }
+
+        // customer_channel.channel_id is 64 characters up to FreeScout
+        // 1.8.253 and 191 after it, measured by CoreCompat (#75), and Meta's
+        // business-scoped ids run past 64, which this file guards for twice
+        // more. Without the guard, strict MySQL fails the job and a lenient
         // one truncates in silence, leaving a row that no incoming message
         // will ever match.
         //
@@ -1421,8 +1579,8 @@ class ProcessInboundWebhook implements ShouldQueue
             return;
         }
 
-        if (strlen($new) > 64) {
-            Log::warning('[MetaWhatsApp] Identity change not applied: the new identifier is longer than customer_channel allows', [
+        if (strlen($new) > CoreCompat::customerChannelIdMax()) {
+            Log::error('[MetaWhatsApp] Identity change not applied: the new identifier is longer than customer_channel allows', [
                 'account_id'  => $account->id,
                 'channel'     => $channel,
                 'customer_id' => $oldRow->customer_id,
@@ -1450,7 +1608,7 @@ class ProcessInboundWebhook implements ShouldQueue
             // Two people are never merged by a webhook. Both records are left
             // exactly as they are, including the old link, because guessing
             // which of them the person is would be worse than doing nothing.
-            Log::warning('[MetaWhatsApp] Identity change refused: the new identifier already belongs to another customer', [
+            Log::error('[MetaWhatsApp] Identity change refused: the new identifier already belongs to another customer', [
                 'account_id'  => $account->id,
                 'channel'     => $channel,
                 'customer_id' => $oldRow->customer_id,
@@ -1612,7 +1770,7 @@ class ProcessInboundWebhook implements ShouldQueue
                 : [];
 
             if (count($owners) !== 1 || (int) $owners[0] !== (int) $holder->customer_id) {
-                Log::warning('[MetaWhatsApp] Identity change refused: no customer holds the old identifier and the new one already belongs to a customer', [
+                Log::error('[MetaWhatsApp] Identity change refused: no customer holds the old identifier and the new one already belongs to a customer', [
                     'account_id' => $account->id,
                     'channel'    => $channel,
                 ]);
@@ -1917,8 +2075,36 @@ class ProcessInboundWebhook implements ShouldQueue
 
     protected function firePostEvents($account, $conversation, $thread, $customer, bool $isNew)
     {
-        // Notificacions, comptadors i realtime del core, sense codi propi.
-        $account->mailbox->updateFoldersCounters();
+        // The core's two filters first, then the save, then the events, in
+        // the order FetchEmails uses for an inbound e-mail
+        // (app/Console/Commands/FetchEmails.php:1648-1666 on 1.8.253), so a
+        // module that adjusts conversations through them reaches WhatsApp
+        // ones too (#56). A filter that hands back something other than a
+        // conversation is a bug of that module, and the conversation stays
+        // the one we have rather than becoming whatever it returned.
+        $filtered = \Eventy::filter(
+            $isNew ? 'conversation.created_by_customer' : 'conversation.customer_replied',
+            $conversation,
+            $thread,
+            $customer
+        );
+        if ($filtered instanceof Conversation) {
+            $conversation = $filtered;
+        } else {
+            // Another module's bug, said where its author can find it
+            // (code review of #56): the core would fail on it outright.
+            Log::warning('[MetaWhatsApp] A conversation filter returned something other than a conversation; ignored', [
+                'filter'   => $isNew ? 'conversation.created_by_customer' : 'conversation.customer_replied',
+                'returned' => is_object($filtered) ? get_class($filtered) : gettype($filtered),
+            ]);
+        }
+        // Writes only what a filter changed, like the core's own call.
+        $conversation->save();
+
+        // The core's counters, on the mailbox the conversation is in after the
+        // filters, which a routing module may have changed (code review of
+        // #56), as FetchEmails does.
+        ($conversation->mailbox ?: $account->mailbox)->updateFoldersCounters();
 
         if ($isNew) {
             event(new CustomerCreatedConversation($conversation, $thread));
@@ -1942,9 +2128,8 @@ class ProcessInboundWebhook implements ShouldQueue
         // one is what the reporter opened #53 about: the reopening showed up
         // attributed to an arbitrary agent.
         //
-        // What the module still owes the core on this path is the other half,
-        // the `conversation.*` filters it fires as actions but does not apply
-        // as filters. That is issue #56.
+        // The other half, the `conversation.*` filters, is applied at the top
+        // of this method (#56).
     }
 
     protected function processStatus(WhatsAppAccount $account, array $status)
@@ -1958,6 +2143,17 @@ class ProcessInboundWebhook implements ShouldQueue
         $record = WhatsAppMessage::where('wamid', $wamid)
             ->where('account_id', $account->id)
             ->first();
+        if (!$record) {
+            // A send nobody could confirm (#77): Meta's id was never learnt,
+            // and the status names the row through the identifier it echoes.
+            // Before the unknown-wamid path below (#65), or the same status
+            // would be logged as unmatched.
+            $record = OutboundRecord::claimForStatus(
+                $account->id,
+                $this->payloadString($status, 'biz_opaque_callback_data'),
+                $wamid
+            );
+        }
         if (!$record) {
             if ($newStatus === 'failed') {
                 // Issue #65, reported by MarkoD on #62. A failure for a
@@ -1978,12 +2174,31 @@ class ProcessInboundWebhook implements ShouldQueue
                 // with the contact's phone number inside it (T02), and
                 // recipient_id is that number in plain. The fingerprint still
                 // tells two failures of one message from failures of two.
+                // Once per message: Meta redelivers webhooks, and a row of
+                // ours would carry failure_noted_at, but here there is no row
+                // (DeepSeek on lot 3). Keyed by the fingerprint, which names
+                // nobody, for as long as Meta retries a delivery.
+                if (!\Cache::add('metawhatsapp:unknown-failure:' . WhatsAppMessage::erasedWamid($wamid) . ':' . (string) ($status['errors'][0]['code'] ?? ''), 1, 7 * 24 * 60)) {
+                    return;
+                }
+
                 Log::error('[MetaWhatsApp] Failed status for an unknown wamid, with no conversation to show it on', [
                     'account_id'          => $account->id,
                     'error_code'          => (string) ($status['errors'][0]['code'] ?? ''),
                     'error_title'         => trim((string) ($status['errors'][0]['title'] ?? '')),
                     'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
                 ]);
+
+                // And to the administrator's error record, whatever the code:
+                // with no conversation there is no agent to tell, so even a
+                // failure about one recipient has nowhere else to go (#67,
+                // MarkoD's rule 3 on #62).
+                ErrorRecord::record(
+                    $account,
+                    ErrorRecord::SOURCE_STATUS,
+                    (string) ($status['errors'][0]['code'] ?? ''),
+                    trim((string) ($status['errors'][0]['title'] ?? ''))
+                );
 
                 return;
             }
@@ -2113,7 +2328,7 @@ class ProcessInboundWebhook implements ShouldQueue
      */
     protected function handleAsyncDeliveryFailure(WhatsAppAccount $account, WhatsAppMessage $record, array $status): void
     {
-        if ($record->direction !== WhatsAppMessage::DIRECTION_OUTBOUND || !$record->conversation_id) {
+        if ($record->direction !== WhatsAppMessage::DIRECTION_OUTBOUND) {
             return;
         }
 
@@ -2135,10 +2350,32 @@ class ProcessInboundWebhook implements ShouldQueue
             [
                 'conversation_id' => $record->conversation_id,
                 'thread_id'       => $record->thread_id,
-                'wamid'           => $record->wamid,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($record->wamid),
             ],
-            $record
+            $record,
+            trim((string) ($error['title'] ?? ''))
         );
+
+        // No conversation to write the note in: a row that never had one, or
+        // one deleted since. Then no agent can be told, so the administrator
+        // is, whatever the code, the rule the unknown-wamid path applies
+        // (code review of #67). DeliveryFailure has already recorded an
+        // account-wide code; this covers the one-recipient ones it skipped.
+        if (!$record->conversation_id || !Conversation::where('id', $record->conversation_id)->exists()) {
+            if (MetaErrorCodes::isOneRecipient((string) ($error['code'] ?? ''))) {
+                ErrorRecord::record(
+                    $account,
+                    ErrorRecord::SOURCE_STATUS,
+                    (string) ($error['code'] ?? ''),
+                    trim((string) ($error['title'] ?? ''))
+                );
+            }
+
+            $record->failure_noted_at = now();
+            $record->save();
+
+            return;
+        }
 
         $this->recordAsyncDeliveryFailureNote($account, $record, $status);
     }
@@ -2203,7 +2440,15 @@ class ProcessInboundWebhook implements ShouldQueue
         ConversationNote::write(
             $conversation,
             '[WhatsApp delivery failed] ' . $identifier . ' '
-                . __('metawhatsapp::metawhatsapp.async_delivery_failed', ['error' => $label ?: '-']),
+                . __('metawhatsapp::metawhatsapp.async_delivery_failed', [
+                    'error'  => $label ?: '-',
+                    // What kind of problem, Meta's own explanation and what
+                    // to do about it, as on a refusal at send time (#67).
+                    'advice' => MetaErrorCodes::noteAdvice(
+                        $errorCode,
+                        $status['errors'][0]['error_data']['details'] ?? null
+                    ),
+                ]),
             $agentId ?: null,
             [],
             true
@@ -2233,7 +2478,7 @@ class ProcessInboundWebhook implements ShouldQueue
     {
         Log::error('[MetaWhatsApp] ProcessInboundWebhook failed permanently', [
             'account_id' => $this->accountId,
-            'error'      => $e->getMessage(),
+            'error'      => \Modules\MetaWhatsApp\Support\Logger::describe($e),
         ]);
     }
 
@@ -2251,7 +2496,7 @@ class ProcessInboundWebhook implements ShouldQueue
         if (!$mediaId) {
             Log::error('[MetaWhatsApp] Media message without media id, attachment not downloaded', [
                 'account_id' => $account->id,
-                'wamid'      => $wamid,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
                 'type'       => $type,
             ]);
             return ['ok' => false, 'caption' => $caption, 'type' => $type];
@@ -2261,7 +2506,7 @@ class ProcessInboundWebhook implements ShouldQueue
         if (!$result['ok']) {
             Log::error('[MetaWhatsApp] Failed to download inbound media, attachment not stored', [
                 'account_id' => $account->id,
-                'wamid'      => $wamid,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
                 'type'       => $type,
                 'error'      => $result['error_message'],
             ]);

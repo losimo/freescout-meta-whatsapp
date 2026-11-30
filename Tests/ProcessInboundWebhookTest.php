@@ -843,7 +843,10 @@ class ProcessInboundWebhookTest extends TestCase
             return strpos($message, '131047') !== false
                 && ($context['source'] ?? null) === 'async'
                 && ($context['error_code'] ?? null) === '131047'
-                && ($context['wamid'] ?? null) === 'wamid.out-log';
+                // By its fingerprint and never the raw ID, which carries the
+                // customer's phone number (#71).
+                && ($context['message_fingerprint'] ?? null) === \Modules\MetaWhatsApp\Models\WhatsAppMessage::erasedWamid('wamid.out-log')
+                && !array_key_exists('wamid', $context);
         })->once();
     }
 
@@ -1803,7 +1806,7 @@ class ProcessInboundWebhookTest extends TestCase
     public function test_bsuid_massa_llarg_amb_telefon_no_sapren_com_a_canal()
     {
         $account = $this->createTestAccount();
-        $bsuid   = str_repeat('9', 70); // > 64: no cap a customer_channel.channel_id
+        $bsuid   = $this->bsuidTooLongForTheCore('');
         $payload = $this->inboundPayload($account, 'wamid.f2g', '34611222333', 'hola', [[
             'wa_id' => '34611222333', 'user_id' => $bsuid,
         ]]);
@@ -1818,13 +1821,13 @@ class ProcessInboundWebhookTest extends TestCase
         $this->assertEquals(0, CustomerChannel::where('channel_id', $bsuid)->count());
         // Sense el guard, MySQL no estricte truncaria el BSUID a 64 caràcters
         // en inserir-lo: tampoc no hi pot haver cap fila amb el prefix truncat.
-        $this->assertEquals(0, CustomerChannel::where('channel_id', substr($bsuid, 0, 64))->count());
+        $this->assertEquals(0, CustomerChannel::where('channel_id', substr($bsuid, 0, \Modules\MetaWhatsApp\Support\CoreCompat::customerChannelIdMax()))->count());
     }
 
     public function test_bsuid_massa_llarg_sense_telefon_persisteix_sense_conversa()
     {
         $account = $this->createTestAccount();
-        $bsuid   = str_repeat('9', 70);
+        $bsuid   = $this->bsuidTooLongForTheCore('');
         $payload = $this->inboundPayload($account, 'wamid.f2h', $bsuid, 'hola', [[
             'user_id' => $bsuid,
         ]]);
@@ -2090,6 +2093,42 @@ class ProcessInboundWebhookTest extends TestCase
         // La fila aliena tampoc no s'ha tocat en el rollback.
         $this->assertEquals(1, DB::table('customer_channel')
             ->where('channel', 100)->where('channel_id', 'telegram-777')->count());
+    }
+
+    /**
+     * The same migration on a core without customers.channel_id (#78): the
+     * customer's flag follows our rows, and another module's customer on
+     * channel 100 keeps its flag. On an older core the column decides, as the
+     * test above holds.
+     */
+    public function test_the_channel_id_migration_moves_the_customer_flag_without_the_column()
+    {
+        if (\Modules\MetaWhatsApp\Support\CoreCompat::customersHaveChannelId()) {
+            $this->markTestSkipped('this core still has customers.channel_id, so the column decides');
+        }
+
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.qw78', '34611222378', 'hola'));
+        $ours = Conversation::first()->customer_id;
+
+        DB::table('customer_channel')->where('customer_id', $ours)->update(['channel' => 100]);
+        DB::table('customers')->where('id', $ours)->update(['channel' => 100]);
+
+        $theirs = new \App\Customer();
+        $theirs->first_name = 'Another module';
+        $theirs->save();
+        DB::table('customer_channel')->insert(['customer_id' => $theirs->id, 'channel' => 100, 'channel_id' => 'telegram-778']);
+        DB::table('customers')->where('id', $theirs->id)->update(['channel' => 100]);
+
+        (new \MigrateMetaWhatsappChannelIds())->up();
+
+        $this->assertEquals(WhatsAppAccount::CHANNEL, DB::table('customers')->where('id', $ours)->value('channel'));
+        $this->assertEquals(100, DB::table('customers')->where('id', $theirs->id)->value('channel'));
+
+        (new \MigrateMetaWhatsappChannelIds())->down();
+
+        $this->assertEquals(100, DB::table('customers')->where('id', $ours)->value('channel'));
+        $this->assertEquals(100, DB::table('customers')->where('id', $theirs->id)->value('channel'));
     }
 
     /**

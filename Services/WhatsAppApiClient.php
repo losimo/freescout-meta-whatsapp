@@ -2,6 +2,7 @@
 
 namespace Modules\MetaWhatsApp\Services;
 
+use Modules\MetaWhatsApp\Support\MetaErrorCodes;
 use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Support\Logger as MetaWhatsAppLogger;
@@ -30,17 +31,22 @@ class WhatsAppApiClient
     }
 
     /**
-     * Envia un missatge de text pla.
+     * Sends a plain text message.
      *
-     * Retorn estructurat:
-     *  ok            bool   — 2xx amb wamid
+     * The result, shared by every send:
+     *  ok            bool, a 2xx with a message id
      *  wamid         string|null
      *  http_status   int
-     *  error_code    string|null — codi d'error de Meta (p. ex. '131047', '190')
+     *  error_code    string|null, Meta's code (for example '131047', '190')
      *  error_message string|null
-     *  transient     bool   — true si té sentit reintentar (5xx/xarxa)
+     *  transient     bool, nothing left this machine, so sending again is safe
+     *  ambiguous     bool, the request left and no clear answer came back (the
+     *                body went up and the connection ended, a 5xx, or a 2xx
+     *                with no message id): Meta may have delivered it, so it
+     *                must not be sent again automatically (#77)
+     * A failure that is neither is a refusal.
      */
-    public function sendText(string $to, string $text): array
+    public function sendText(string $to, string $text, ?string $callbackData = null): array
     {
         return $this->postMessagePayload([
             'messaging_product' => 'whatsapp',
@@ -51,7 +57,7 @@ class WhatsAppApiClient
                 'preview_url' => false,
                 'body'        => $text,
             ],
-        ]);
+        ], $callbackData);
     }
 
     /**
@@ -71,8 +77,7 @@ class WhatsAppApiClient
             . '/' . $this->account->phone_number_id
             . '/messages';
 
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $ch = $this->curlHandle($url, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => json_encode([
@@ -80,9 +85,8 @@ class WhatsAppApiClient
                 'status'            => 'read',
                 'message_id'        => $wamid,
             ]),
+            // Its own short bound, like the send: see curlHandle().
             CURLOPT_TIMEOUT        => 15,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER     => [
                 'Authorization: Bearer ' . $this->accessToken,
                 'Content-Type: application/json',
@@ -107,7 +111,7 @@ class WhatsAppApiClient
      * payload idèntic sense la clau 'components').
      * Mateix retorn estructurat que sendText().
      */
-    public function sendTemplate(string $to, string $name, string $lang, array $bodyParams = []): array
+    public function sendTemplate(string $to, string $name, string $lang, array $bodyParams = [], ?string $callbackData = null): array
     {
         $template = [
             'name'     => $name,
@@ -129,7 +133,7 @@ class WhatsAppApiClient
             'to'                => $to,
             'type'              => 'template',
             'template'          => $template,
-        ]);
+        ], $callbackData);
     }
 
     /**
@@ -269,17 +273,13 @@ class WhatsAppApiClient
             . '/' . $this->account->phone_number_id
             . '/media';
 
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $ch = $this->curlHandle($url, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => [
                 'messaging_product' => 'whatsapp',
                 'file'              => new \CURLFile($filePath, $mimeType, $fileName),
             ],
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER     => [
                 'Authorization: Bearer ' . $this->accessToken,
             ],
@@ -302,6 +302,8 @@ class WhatsAppApiClient
             'ok' => false, 'media_id' => null, 'http_status' => $httpCode,
             'error_code'    => isset($data['error']['code']) ? (string) $data['error']['code'] : null,
             'error_message' => $data['error']['message'] ?? ('HTTP ' . $httpCode),
+            'error_title'   => MetaErrorCodes::titleFrom($data['error']['message'] ?? null),
+            'error_details' => self::errorDetails($data),
             'transient'     => $httpCode >= 500,
         ];
     }
@@ -318,7 +320,7 @@ class WhatsAppApiClient
      * ProcessInboundWebhookTest i SendWhatsAppMediaTest, que en fan
      * `Mockery::mock(WhatsAppApiClient::class)`). Mantenir sense tipar.
      */
-    public function sendMedia(string $to, string $type, string $mediaId, $caption = null, $filename = null): array
+    public function sendMedia(string $to, string $type, string $mediaId, $caption = null, $filename = null, ?string $callbackData = null): array
     {
         $mediaObject = ['id' => $mediaId];
         if ($caption !== null && $caption !== '' && $type !== 'audio') {
@@ -334,7 +336,7 @@ class WhatsAppApiClient
             'to'                => $to,
             'type'              => $type,
             $type               => $mediaObject,
-        ]);
+        ], $callbackData);
     }
 
     /**
@@ -509,14 +511,10 @@ class WhatsAppApiClient
      */
     protected function curlSimple(string $method, string $url, array $headers): array
     {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $ch = $this->curlHandle($url, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CUSTOMREQUEST  => $method,
             CURLOPT_POSTFIELDS     => '',
-            CURLOPT_TIMEOUT        => 15,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER     => $headers,
         ]);
 
@@ -536,6 +534,8 @@ class WhatsAppApiClient
             'ok' => false, 'body' => null, 'http_status' => $httpCode,
             'error_code'    => isset($data['error']['code']) ? (string) $data['error']['code'] : null,
             'error_message' => $data['error']['message'] ?? ('HTTP ' . $httpCode),
+            'error_title'   => MetaErrorCodes::titleFrom($data['error']['message'] ?? null),
+            'error_details' => self::errorDetails($data),
             'transient'     => $httpCode >= 500,
         ];
     }
@@ -577,12 +577,8 @@ class WhatsAppApiClient
      */
     protected function curlGet(string $url, array $headers): array
     {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $ch = $this->curlHandle($url, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER     => $headers,
         ]);
 
@@ -602,8 +598,50 @@ class WhatsAppApiClient
             'ok' => false, 'body' => null, 'http_status' => $httpCode,
             'error_code'    => isset($data['error']['code']) ? (string) $data['error']['code'] : null,
             'error_message' => $data['error']['message'] ?? ('HTTP ' . $httpCode),
+            'error_title'   => MetaErrorCodes::titleFrom($data['error']['message'] ?? null),
+            'error_details' => self::errorDetails($data),
             'transient'     => $httpCode >= 500,
         ];
+    }
+
+    /**
+     * Every request to Meta starts here (#72).
+     *
+     * The core's defaults first, so the module goes out the way the rest of
+     * FreeScout does: through APP_PROXY, with APP_CURL_TIMEOUT and
+     * APP_CURL_CONNECTION_TIMEOUT. Before this, an installation whose traffic
+     * must go through a proxy could send nothing and download nothing, and the
+     * administrator saw a connection error with nothing pointing at the proxy.
+     * `Helper::setCurlDefaultOptions()` is in the 1.8.234 floor.
+     *
+     * Then the caller's own options, which win. Only two of them set their own
+     * timeout, the send and the read receipt, the two calls a queue worker
+     * makes on every reply: a send that times out after the request has left
+     * is ambiguous (#77), and a short bound keeps that window small. File
+     * transfers, the template list, the connection test and the webhook
+     * subscription take the administrator's value, which they could not raise
+     * before.
+     *
+     * Peer and host verification last, again: the core takes peer
+     * verification from APP_CURL_SSL_VERIFYPEER, which an administrator can
+     * turn off for other reasons, and this module sends a long-lived access
+     * token on every request.
+     *
+     * Tests/OutboundTransportTest.php checks the proxy by behaviour and holds
+     * the rest: one place that opens a handle, this order, and no timeout
+     * outside the two calls above.
+     *
+     * @return resource|\CurlHandle
+     */
+    protected function curlHandle(string $url, array $options)
+    {
+        $ch = curl_init($url);
+        \Helper::setCurlDefaultOptions($ch);
+        curl_setopt_array($ch, $options);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+
+        return $ch;
     }
 
     /**
@@ -611,9 +649,31 @@ class WhatsAppApiClient
      * la resposta al retorn estructurat descrit a sendText(). Extret de
      * sendText() perquè sendTemplate() (i qualsevol futur tipus de missatge)
      * el reutilitzin sense duplicar la part de xarxa.
+     *
+     * **`transient` and `ambiguous` (#77).** A failure is safe to send again
+     * only when the request never reached Meta. Two cases are not: the body
+     * went up and no answer came back, and a 5xx, where the request was read
+     * and whether Meta acted on it is not known. A 2xx with no message id
+     * is the same, the other way round: Meta accepted something and did not
+     * say what. Those come back as `ambiguous` and never as `transient`, so
+     * no worker retries them; the job keeps its row as `sending` and tells
+     * the agent. `curl_errno()` cannot tell the cases apart, since a timeout
+     * is errno 28 whether or not anything left (measured on #74); the bytes
+     * uploaded can. It proves the bytes left this machine, not that Meta
+     * read them, which is the side to err on. `CURLINFO_SIZE_UPLOAD_T` does
+     * not exist on PHP 7.1, which this module supports, so the float form is
+     * the fallback there.
+     *
+     * `$callbackData` is the row's own identifier, sent as
+     * `biz_opaque_callback_data` so that Meta's status webhook can name the
+     * row a doubtful send belongs to (#77).
      */
-    protected function postMessagePayload(array $payload): array
+    protected function postMessagePayload(array $payload, ?string $callbackData = null): array
     {
+        if ($callbackData !== null && $callbackData !== '') {
+            $payload['biz_opaque_callback_data'] = $callbackData;
+        }
+
         $url = rtrim(config('metawhatsapp.api_base', 'https://graph.facebook.com'), '/')
             . '/' . self::API_VERSION
             . '/' . $this->account->phone_number_id
@@ -626,15 +686,12 @@ class WhatsAppApiClient
             'payload'    => $payload,
         ]);
 
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        $ch = $this->curlHandle($url, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $body,
+            // Its own short bound rather than APP_CURL_TIMEOUT: see curlHandle().
             CURLOPT_TIMEOUT        => 15,
-            // Explícits per auditabilitat (són els defaults de cURL).
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER     => [
                 'Authorization: Bearer ' . $this->accessToken,
                 'Content-Type: application/json',
@@ -646,13 +703,27 @@ class WhatsAppApiClient
         $curlError = curl_error($ch);
 
         if ($response === false) {
+            $uploaded = defined('CURLINFO_SIZE_UPLOAD_T')
+                ? (int) curl_getinfo($ch, CURLINFO_SIZE_UPLOAD_T)
+                : (int) curl_getinfo($ch, CURLINFO_SIZE_UPLOAD);
+
+            // The other half of the request line above, so the detailed log
+            // does not show a request with nothing after it (#71). The bytes
+            // that went up are what decided whether this send is retried.
+            MetaWhatsAppLogger::debugData('[MetaWhatsApp] Outbound message failed before any response', [
+                'account_id'     => $this->account->id,
+                'error'          => 'cURL: ' . $curlError,
+                'bytes_uploaded' => $uploaded,
+            ]);
+
             return [
                 'ok'            => false,
                 'wamid'         => null,
                 'http_status'   => 0,
                 'error_code'    => null,
                 'error_message' => 'cURL: ' . $curlError,
-                'transient'     => true,
+                'transient'     => $uploaded === 0,
+                'ambiguous'     => $uploaded > 0,
             ];
         }
 
@@ -673,6 +744,7 @@ class WhatsAppApiClient
                 'error_code'    => null,
                 'error_message' => $wamid ? null : '2xx response without a wamid',
                 'transient'     => false,
+                'ambiguous'     => !$wamid,
             ];
         }
 
@@ -682,7 +754,22 @@ class WhatsAppApiClient
             'http_status'   => $httpCode,
             'error_code'    => isset($data['error']['code']) ? (string) $data['error']['code'] : null,
             'error_message' => $data['error']['message'] ?? ('HTTP ' . $httpCode),
-            'transient'     => $httpCode >= 500,
+            'error_title'   => MetaErrorCodes::titleFrom($data['error']['message'] ?? null),
+            'error_details' => self::errorDetails($data),
+            'transient'     => false,
+            'ambiguous'     => $httpCode >= 500,
         ];
+    }
+
+    /**
+     * Meta's explanation of a refusal, `error.error_data.details`, which is
+     * where the actionable sentence lives (support_error-codes.md:46, and :50 for the title).
+     * Carried to the agent's note (#67); never stored.
+     */
+    protected static function errorDetails(array $data): ?string
+    {
+        $details = $data['error']['error_data']['details'] ?? null;
+
+        return is_string($details) && trim($details) !== '' ? trim($details) : null;
     }
 }

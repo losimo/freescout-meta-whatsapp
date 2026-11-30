@@ -9,8 +9,27 @@ use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
+// The module's alias, once, as FreeScout's module development guide asks
+// (#72). The namespace for config, views and translations and the public path
+// of the scripts are all built from it. Guarded because phpunit loads this file
+// in a process where it may already be defined.
+if (!defined('METAWHATSAPP_MODULE')) {
+    define('METAWHATSAPP_MODULE', 'metawhatsapp');
+}
+
 class MetaWhatsAppServiceProvider extends ServiceProvider
 {
+    /**
+     * Answers that do not change inside one request, kept for that request
+     * only (#54). See remembered().
+     *
+     * @var \Illuminate\Http\Request|null
+     */
+    private $rememberedFor = null;
+
+    /** @var array */
+    private $remembered = [];
+
     public function boot()
     {
         $this->registerViews();
@@ -37,25 +56,41 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
 
     public function register()
     {
-        $this->mergeConfigFrom(__DIR__ . '/../Config/config.php', 'metawhatsapp');
+        $this->mergeConfigFrom(__DIR__ . '/../Config/config.php', METAWHATSAPP_MODULE);
     }
 
     protected function hooks()
     {
-        // A conversation that changes customer must not keep saying it is
-        // held with the previous customer's number. The core's own
-        // changeCustomer() writes the customer and nothing else, and from
-        // 1.8.253 getChannelId() hands that stale number out as the one a
-        // reply goes to. Our own reply path does not read the column, so this
-        // is for everybody else who does.
+        // An agent's "Change customer" on a WhatsApp conversation (#76): the
+        // number that wrote is the fact and the card is what the agent
+        // corrected, so the identifier follows the conversation to the new
+        // customer, and the core's column keeps the number our replies go
+        // to. CustomerChange says what it does and what it leaves (steps 5
+        // and 6 stay open on #76).
         //
         // A Laravel event and not an Eventy action, because the core offers
         // no action here. Registering by class name does not autoload
         // anything, so it is safe on a core where the event does not exist:
         // it simply never fires.
         \Event::listen(\App\Events\ConversationCustomerChanged::class, function ($event) {
-            if (!empty($event->conversation)) {
-                \Modules\MetaWhatsApp\Support\ConversationIdentity::forget($event->conversation);
+            // An agent's change only. The core fires the same event when an
+            // e-mail arrives from an address the conversation did not have
+            // (FetchEmails.php:1699, by_user null): with the e-mail copy on, a
+            // colleague replying to a forwarded mail would otherwise take the
+            // person's WhatsApp number (whole-release review of 3.3.0).
+            if (empty($event->conversation) || empty($event->by_user)) {
+                return;
+            }
+            // Caught, because this runs inside the agent's own action: a
+            // failure here must not turn "Change customer" into an error page
+            // after the core has already saved the change.
+            try {
+                \Modules\MetaWhatsApp\Support\CustomerChange::follow($event->conversation, $event->prev_customer_id ?? null);
+            } catch (\Throwable $e) {
+                \Log::error('[MetaWhatsApp] Change of customer: the WhatsApp identifier could not follow the conversation', [
+                    'conversation_id' => $event->conversation->id,
+                    'error'           => get_class($e),
+                ]);
             }
         });
 
@@ -80,7 +115,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                 \Log::error('[MetaWhatsApp] Customer merge: the WhatsApp identifiers could not be moved to the surviving customer', [
                     'survivor_id' => $survivor->id,
                     'absorbed_id' => $absorbed->id,
-                    'error'       => $e->getMessage(),
+                    'error'       => \Modules\MetaWhatsApp\Support\Logger::describe($e),
                 ]);
             }
         }, 20, 2);
@@ -111,6 +146,8 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // static list instead, so the merge never reaches the caller.
         \Eventy::addFilter('activity_log.available_logs', function ($logs) {
             $logs[] = IdentityChangeAudit::LOG_NAME;
+            // #67: Meta errors an administrator has to know about.
+            $logs[] = \Modules\MetaWhatsApp\Support\ErrorRecord::LOG_NAME;
 
             return $logs;
         }, 20, 1);
@@ -277,19 +314,37 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // precisely one of the pages this has to work on.
         \Eventy::addFilter('javascripts', function ($scripts) {
             if ($this->currentPageIsWhatsAppMailbox()) {
-                $scripts[] = '/modules/metawhatsapp/js/window-state.js';
-                $scripts[] = '/modules/metawhatsapp/js/sidebar-phone.js';
+                // The core's own answer for where this module's public files
+                // live, rather than the path written out (#72).
+                $public    = \Module::getPublicPath(METAWHATSAPP_MODULE);
+                $scripts[] = $public . '/js/window-state.js';
+                $scripts[] = $public . '/js/sidebar-phone.js';
             }
             return $scripts;
         }, 20, 1);
 
-        // Miniatura d'imatge als adjunts multimèdia de WhatsApp: el core ja
-        // llista qualsevol Attachment (nom + enllaç de descàrrega); només
-        // s'hi afegeix una previsualització per a TYPE_IMAGE. La resta de
-        // tipus (video/audio/document) es queden amb la fila per defecte
-        // del core — és la degradació correcta, no cal construir-la.
+        // Image preview under WhatsApp media. The core already lists every
+        // attachment with its name and download link; this adds a preview for
+        // images only, and video, audio and documents keep the core's row.
+        //
+        // Only in the module's own conversations (#50): the hook runs for
+        // every attachment in every mailbox. "The module's own" is the test the
+        // window clock uses, a row in meta_whatsapp_messages, remembered for
+        // the request, or the channel column. The column alone would miss
+        // conversations from before v3.0.0, which did not stamp it, the row
+        // alone would drop the previews once a deleted channel takes its rows,
+        // and the mailbox would catch an e-mail conversation in a mailbox
+        // linked to a channel.
         \Eventy::addAction('thread.attachment_append', function ($attachment, $thread, $conversation, $mailbox) {
             if ($attachment->type != \App\Attachment::TYPE_IMAGE) {
+                return;
+            }
+            // The channel first, so a conversation keeps its previews after
+            // its channel is deleted and its message rows go with it; the row
+            // for the ones from before v3.0.0, which have no channel stamped.
+            if (!$conversation
+                || ((int) $conversation->channel !== WhatsAppAccount::CHANNEL && !$this->windowClockAccountFor($conversation))
+            ) {
                 return;
             }
             echo '<div class="metawhatsapp-attachment-preview">'
@@ -307,13 +362,53 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
      */
     private function windowClockAccountFor($conversation): ?WhatsAppAccount
     {
-        $accountId = WhatsAppMessage::where('conversation_id', $conversation->id)
-            ->value('account_id');
-        if (!$accountId) {
-            return null;
+        return $this->remembered('window-clock-account:' . $conversation->id, function () use ($conversation) {
+            $accountId = WhatsAppMessage::where('conversation_id', $conversation->id)
+                ->value('account_id');
+            if (!$accountId) {
+                return null;
+            }
+
+            return WhatsAppAccount::find($accountId);
+        });
+    }
+
+    /**
+     * One answer per key per request (#54).
+     *
+     * A page asked which account it belonged to three times and a conversation
+     * asked for its window clock's account twice, each time with a query. The
+     * provider is one object for the whole PHP process, so an answer kept on it
+     * must say which request it belongs to, or the next page inherits it. That
+     * is why it is keyed by the request object itself and not by a hash of it:
+     * holding the object keeps it alive, so a later request can never be given
+     * the same identity, which spl_object_hash() allows once the first one is
+     * freed. Tests/PageLookupTest.php holds both halves.
+     *
+     * @return mixed
+     */
+    private function remembered(string $key, callable $compute)
+    {
+        // Outside a dispatched web request, a queue worker or tinker,
+        // request() is one object for the whole process, so nothing would ever
+        // reset. None of the callers runs there today; if one ever does, it
+        // asks every time. A resolved route is what only a dispatched request
+        // has (phpunit's HTTP calls included).
+        if (!\Route::current()) {
+            return $compute();
         }
 
-        return WhatsAppAccount::find($accountId);
+        $request = request();
+        if ($this->rememberedFor !== $request) {
+            $this->rememberedFor = $request;
+            $this->remembered    = [];
+        }
+
+        if (!array_key_exists($key, $this->remembered)) {
+            $this->remembered[$key] = $compute();
+        }
+
+        return $this->remembered[$key];
     }
 
     protected function currentPageIsWhatsAppMailbox(): bool
@@ -330,11 +425,18 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
      * two must keep agreeing, so one is written in terms of the other rather
      * than repeating the route switch.
      *
-     * Deliberately not memoised: the same provider instance serves several
-     * requests inside one PHP process under phpunit, so a cached answer from
-     * the previous request would leak into the next one.
+     * Remembered for the current request only, through remembered(): the
+     * same provider instance serves several requests inside one PHP process,
+     * so an answer kept without its request would leak into the next one.
      */
     protected function currentPageWhatsAppAccount(): ?WhatsAppAccount
+    {
+        return $this->remembered('page-account', function () {
+            return $this->lookUpCurrentPageWhatsAppAccount();
+        });
+    }
+
+    private function lookUpCurrentPageWhatsAppAccount(): ?WhatsAppAccount
     {
         $route = \Route::current();
         if (!$route) {
@@ -746,11 +848,11 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             $attachments = $fresh->attachments;
 
             if ($attachments->isEmpty()) {
-                if (\Modules\MetaWhatsApp\Models\WhatsAppMessage::where('thread_id', $fresh->id)
-                    ->where('direction', \Modules\MetaWhatsApp\Models\WhatsAppMessage::DIRECTION_OUTBOUND)
-                    ->exists()
-                ) {
-                    continue; // Ja enviat (o fallit definitivament).
+                // Any row, not only a text row: a reply with no files now may
+                // have had one, with the text as its caption, that no longer
+                // resolves (code review of #77).
+                if (\Modules\MetaWhatsApp\Support\OutboundRecord::anyExists($fresh->id)) {
+                    continue; // Already sent, or failed for good.
                 }
                 \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
                 continue;
@@ -789,21 +891,14 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             // refusing a text that Meta might still have taken. Meta decides,
             // and its refusal leaves a note like any other.
             if ($text !== '' && !$textRides
-                && !\Modules\MetaWhatsApp\Models\WhatsAppMessage::where('thread_id', $fresh->id)
-                    ->where('direction', \Modules\MetaWhatsApp\Models\WhatsAppMessage::DIRECTION_OUTBOUND)
-                    ->whereNull('attachment_id')
-                    ->exists()
+                && !\Modules\MetaWhatsApp\Support\OutboundRecord::textExists($fresh->id)
             ) {
                 \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
             }
 
             foreach ($attachments as $index => $attachment) {
-                if (\Modules\MetaWhatsApp\Models\WhatsAppMessage::where('thread_id', $fresh->id)
-                    ->where('attachment_id', $attachment->id)
-                    ->where('direction', \Modules\MetaWhatsApp\Models\WhatsAppMessage::DIRECTION_OUTBOUND)
-                    ->exists()
-                ) {
-                    continue; // Ja enviat (o fallit definitivament).
+                if (\Modules\MetaWhatsApp\Support\OutboundRecord::attachmentExists($fresh->id, (int) $attachment->id)) {
+                    continue; // Already sent, or failed for good.
                 }
 
                 $caption = ($index === 0 && $textRides) ? $text : null;
@@ -815,11 +910,11 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
 
     protected function registerViews()
     {
-        $this->loadViewsFrom(__DIR__ . '/../Views', 'metawhatsapp');
+        $this->loadViewsFrom(__DIR__ . '/../Views', METAWHATSAPP_MODULE);
     }
 
     protected function registerTranslations()
     {
-        $this->loadTranslationsFrom(__DIR__ . '/../Resources/lang', 'metawhatsapp');
+        $this->loadTranslationsFrom(__DIR__ . '/../Resources/lang', METAWHATSAPP_MODULE);
     }
 }

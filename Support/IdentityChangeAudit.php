@@ -130,6 +130,12 @@ class IdentityChangeAudit
      */
     const OUTCOME_ANOTHER_CUSTOMER = 'refused: the new identifier belongs to another customer';
 
+    /**
+     * An agent changed the conversation's customer and its identifier went
+     * with it (#76). Not a change of identifier: the same one, another card.
+     */
+    const OUTCOME_CUSTOMER_CHANGED = 'moved: an agent changed the conversation\'s customer';
+
     /** Refused: the new identifier does not fit customer_channel.channel_id. */
     const OUTCOME_TOO_LONG = 'refused: the new identifier is longer than the core allows';
 
@@ -202,7 +208,7 @@ class IdentityChangeAudit
             // stands.
             \Illuminate\Support\Facades\Log::warning('[MetaWhatsApp] Could not write the identity change audit row', [
                 'account_id' => $account->id,
-                'error'      => $e->getMessage(),
+                'error'      => \Modules\MetaWhatsApp\Support\Logger::describe($e),
             ]);
         }
     }

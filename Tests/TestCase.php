@@ -24,6 +24,12 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
+        // The module's once-only keys (#62, #67) live in the cache, which
+        // the test's transaction does not roll back: on the file driver a
+        // second run within their lifetime would find them and stay silent.
+        \Cache::setDefaultDriver('array');
+        \Cache::flush();
+
         // Subscription's event buffer is a static array that lives as long as
         // the PHP process, and nothing in Laravel's test harness resets it.
         // Since #64 a module note registers an event in there, and
@@ -91,8 +97,27 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
-     * Crea una bústia tècnica + compte WhatsApp de prova.
-     * S'executa dins de la transacció del test: rollback automàtic.
+     * A business-scoped ID one character longer than this core's
+     * customer_channel.channel_id holds, measured as the module measures it
+     * (#75). Skips the test on a core whose column holds 191 or more: the
+     * inbound job refuses any business-scoped ID longer than 191 before it
+     * reaches a length guard (sanitisedUserId()), and no ID Meta documents
+     * comes near it, so on such a core the guards cannot be reached.
+     */
+    protected function bsuidTooLongForTheCore(string $prefix = 'US.'): string
+    {
+        $max = \Modules\MetaWhatsApp\Support\CoreCompat::customerChannelIdMax();
+
+        if ($max >= 191) {
+            $this->markTestSkipped('customer_channel.channel_id holds ' . $max . ' characters here, more than any business-scoped ID Meta documents');
+        }
+
+        return $prefix . str_repeat('9', $max + 1 - strlen($prefix));
+    }
+
+    /**
+     * A test mailbox and WhatsApp channel, inside the test's transaction, so
+     * they roll back with it.
      */
     protected function createTestAccount(array $overrides = []): WhatsAppAccount
     {

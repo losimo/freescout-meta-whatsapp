@@ -107,7 +107,7 @@ class DynamicTemplatesTest extends TestCase
         $client  = new class($account, $capture) extends WhatsAppApiClient {
             private $capture;
             public function __construct($account, $capture) { parent::__construct($account); $this->capture = $capture; }
-            protected function postMessagePayload(array $payload): array
+            protected function postMessagePayload(array $payload, ?string $callbackData = null): array
             {
                 $this->capture->payload = $payload;
                 return ['ok' => true, 'wamid' => 'wamid.x', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false];
@@ -126,7 +126,7 @@ class DynamicTemplatesTest extends TestCase
         $client  = new class($account, $capture) extends WhatsAppApiClient {
             private $capture;
             public function __construct($account, $capture) { parent::__construct($account); $this->capture = $capture; }
-            protected function postMessagePayload(array $payload): array
+            protected function postMessagePayload(array $payload, ?string $callbackData = null): array
             {
                 $this->capture->payload = $payload;
                 return ['ok' => true, 'wamid' => 'wamid.x', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false];
@@ -201,7 +201,7 @@ class DynamicTemplatesTest extends TestCase
             return new class($params['account'], $capture) extends WhatsAppApiClient {
                 private $capture;
                 public function __construct($account, $capture) { parent::__construct($account); $this->capture = $capture; }
-                protected function postMessagePayload(array $payload): array
+                protected function postMessagePayload(array $payload, ?string $callbackData = null): array
                 {
                     $this->capture->payload = $payload;
                     return ['ok' => true, 'wamid' => 'wamid.dyn1', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false];

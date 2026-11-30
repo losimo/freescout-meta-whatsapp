@@ -419,7 +419,9 @@
                                 <p class="form-control-static">
                                     @if($healthSnapshot['last_outbound'])
                                         {{ $healthSnapshot['last_outbound']->created_at->format('Y-m-d H:i') }}
-                                        - {{ __('metawhatsapp::metawhatsapp.health_last_status') }}: {{ $healthSnapshot['last_outbound']->status }}
+                                        {{-- A send nobody could confirm (#77) is the one status that is
+                                             not Meta's own word, so it is the one with a label. --}}
+                                        - {{ __('metawhatsapp::metawhatsapp.health_last_status') }}: {{ $healthSnapshot['last_outbound']->status === \Modules\MetaWhatsApp\Models\WhatsAppMessage::STATUS_SENDING ? __('metawhatsapp::metawhatsapp.health_status_sending') : $healthSnapshot['last_outbound']->status }}
                                     @else
                                         {{ __('metawhatsapp::metawhatsapp.health_never') }}
                                     @endif
@@ -448,6 +450,26 @@
                                             {{ __('metawhatsapp::metawhatsapp.templates_issue_value', ['summary' => $issue['summary'], 'date' => $issue['at']]) }}<br>
                                         @endforeach
                                         <span class="help-block" style="margin-top:4px; margin-bottom:0">{{ __('metawhatsapp::metawhatsapp.templates_issue_help') }}</span>
+                                    </p>
+                                </div>
+                            </div>
+                        @endif
+
+                        {{-- #62. Meta's last error for the channel with no
+                             message attached, shown whatever the account
+                             events and error record switches say, until the
+                             next send Meta accepts or the next message. --}}
+                        @if($account->channel_error_at)
+                            <div class="form-group">
+                                <label class="col-sm-4 control-label">{{ __('metawhatsapp::metawhatsapp.channel_error_title') }}</label>
+                                <div class="col-sm-8">
+                                    <p class="form-control-static">
+                                        {{ __('metawhatsapp::metawhatsapp.channel_error_value', [
+                                            'code'  => $account->channel_error_code ?: '-',
+                                            'title' => $account->channel_error_title ?: '-',
+                                            'date'  => $account->channel_error_at->format('Y-m-d H:i'),
+                                        ]) }}
+                                        <span class="help-block" style="margin-top:4px; margin-bottom:0">{{ __('metawhatsapp::metawhatsapp.channel_error_help') }}</span>
                                     </p>
                                 </div>
                             </div>

@@ -56,7 +56,45 @@ class WhatsAppAccount extends Model
         'groups_checked_at'    => 'datetime',
         'templates_issue'      => 'array',
         'token_expires_at'     => 'datetime',
+        'channel_error_at'     => 'datetime',
     ];
+
+    /**
+     * The last error Meta reported for the channel with no message attached
+     * (#62), for the health panel. Written by query, so a channel saved
+     * elsewhere at the same moment does not lose or undo it.
+     */
+    public function setChannelError(?string $code, ?string $title): void
+    {
+        $values = [
+            'channel_error_code'  => $code !== null && $code !== '' ? mb_substr($code, 0, 20) : null,
+            'channel_error_title' => $title !== null && $title !== '' ? mb_substr($title, 0, 191) : null,
+            'channel_error_at'    => now(),
+        ];
+
+        static::where('id', $this->id)->update($values);
+        foreach ($values as $column => $value) {
+            $this->$column = $value;
+        }
+    }
+
+    /**
+     * The channel works again: a send Meta accepted, or a message that
+     * arrived. One conditional update, which changes nothing and costs one
+     * indexed statement when no error is standing.
+     *
+     * $evidenceAt is when that send was accepted or that message was sent.
+     * An error recorded after it stands: a retried delivery of an older
+     * message says nothing about the error that came later (DeepSeek on
+     * lot 3).
+     */
+    public static function clearChannelError(int $accountId, \DateTimeInterface $evidenceAt): void
+    {
+        static::where('id', $accountId)
+            ->whereNotNull('channel_error_at')
+            ->where('channel_error_at', '<=', $evidenceAt)
+            ->update(['channel_error_code' => null, 'channel_error_title' => null, 'channel_error_at' => null]);
+    }
 
     /**
      * Quan caduca el testimoni, en tres estats i no dos.

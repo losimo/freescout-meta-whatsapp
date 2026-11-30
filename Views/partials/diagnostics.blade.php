@@ -48,19 +48,21 @@
             <div class="form-group">
                 <label class="col-sm-4 control-label">{{ __('metawhatsapp::metawhatsapp.diagnostics_window') }}</label>
                 <div class="col-sm-8">
-                    {{-- La primera opció no és "apagat" sinó "no ho toquis": l'estat
-                         real el diu la línia de dalt, i aquest desplegable és una
-                         acció. Si el valor per defecte fos "apagat", qui vingués a
-                         canviar només els dies de retenció apagaria el registre
-                         sense adonar-se'n. --}}
+                    {{-- The first option is not "off" but "leave it": the line
+                         above says what the state is, and this dropdown is an
+                         action. With "off" as the default, somebody who came to
+                         change only the retention days would switch the log off
+                         without noticing. After a save sent back for another
+                         field it shows what was chosen, through old(), so saving
+                         again does not quietly drop the window. --}}
                     <select name="debug_window" class="form-control" style="max-width:320px">
-                        <option value="">{{ __('metawhatsapp::metawhatsapp.diagnostics_window_keep') }}</option>
-                        <option value="off">{{ __('metawhatsapp::metawhatsapp.diagnostics_window_off') }}</option>
-                        <option value="1">{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 1]) }}</option>
-                        <option value="3">{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 3]) }}</option>
-                        <option value="7">{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 7]) }}</option>
-                        <option value="30">{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 30]) }}</option>
-                        <option value="always">{{ __('metawhatsapp::metawhatsapp.diagnostics_window_always') }}</option>
+                        <option value=""{{ (string) old('debug_window', '') === '' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_keep') }}</option>
+                        <option value="off"{{ (string) old('debug_window', '') === 'off' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_off') }}</option>
+                        <option value="1"{{ (string) old('debug_window', '') === '1' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 1]) }}</option>
+                        <option value="3"{{ (string) old('debug_window', '') === '3' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 3]) }}</option>
+                        <option value="7"{{ (string) old('debug_window', '') === '7' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 7]) }}</option>
+                        <option value="30"{{ (string) old('debug_window', '') === '30' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 30]) }}</option>
+                        <option value="always"{{ (string) old('debug_window', '') === 'always' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_always') }}</option>
                     </select>
                 </div>
             </div>
@@ -69,7 +71,7 @@
                 <label class="col-sm-4 control-label">{{ __('metawhatsapp::metawhatsapp.diagnostics_retention') }}</label>
                 <div class="col-sm-8">
                     <input type="number" name="debug_retention" class="form-control" style="max-width:120px"
-                           min="0" max="365" value="{{ $debug['retention'] }}">
+                           min="0" max="365" value="{{ old('debug_retention', $debug['retention']) }}">
                     <p class="help-block">{{ __('metawhatsapp::metawhatsapp.diagnostics_retention_help') }}</p>
                 </div>
             </div>
@@ -79,8 +81,11 @@
                 <div class="col-sm-8">
                     <div class="checkbox">
                         <label>
+                            {{-- The hidden field, for the reason written above
+                                 the identifiers box below. --}}
+                            <input type="hidden" name="account_events" value="0">
                             <input type="checkbox" name="account_events" value="1"
-                                   {{ \Modules\MetaWhatsApp\Support\AccountEventLog::isEnabled() ? 'checked' : '' }}>
+                                   {{ old('account_events', \Modules\MetaWhatsApp\Support\AccountEventLog::isEnabled() ? '1' : '0') ? 'checked' : '' }}>
                             {{ __('metawhatsapp::metawhatsapp.account_events_enable') }}
                         </label>
                     </div>
@@ -88,16 +93,42 @@
                 </div>
             </div>
 
+            {{-- #67. The administrator's record of Meta errors, on by
+                 default, with its own switch so that account_events keeps the
+                 meaning it shipped with. The hidden field for the same reason
+                 as the boxes around it. --}}
+            <div class="form-group">
+                <label class="col-sm-4 control-label">{{ __('metawhatsapp::metawhatsapp.meta_errors_title') }}</label>
+                <div class="col-sm-8">
+                    <div class="checkbox">
+                        <label>
+                            <input type="hidden" name="meta_errors" value="0">
+                            <input type="checkbox" name="meta_errors" value="1"
+                                   {{ old('meta_errors', \Modules\MetaWhatsApp\Support\ErrorRecord::isEnabled() ? '1' : '0') ? 'checked' : '' }}>
+                            {{ __('metawhatsapp::metawhatsapp.meta_errors_enable') }}
+                        </label>
+                    </div>
+                    <p class="help-block">{{ __('metawhatsapp::metawhatsapp.meta_errors_enable_help') }}</p>
+                </div>
+            </div>
+
             {{-- Issue #60. Whether the module may keep a customer's
                  identifiers in the audit records it writes to FreeScout's
                  activity log.
 
-                 Read from the helper and not through old(), like the account
-                 events box above: the controller turns it off before any of
-                 the checks on this form and turns it on only once they have
-                 all passed, so the stored value is what the last save
-                 decided, and a save the page reports as failed can only have
-                 switched it off.
+                 Both boxes show the stored value, except after a save sent
+                 back for another field, when they show what was submitted,
+                 like the window and the retention: otherwise a box ticked on
+                 comes back unticked, and saving again after fixing the other
+                 field turns it off without a word. An unticked box sends no
+                 key, and old() would then fall back to the stored value and
+                 tick it again, so each box has a hidden field of the same name
+                 carrying 0, the pattern the channel form uses and a guard in
+                 Tests/RegressionGuardsTest.php holds. What is stored is decided by the
+                 controller alone: it turns a switch off before any of the
+                 checks on this form and on only once they have all passed, so
+                 a save the page reports as failed can only have switched one
+                 off.
 
                  One setting for the whole installation, and the help text
                  carries all three of its costs. MarkoD argued both on #60:
@@ -113,8 +144,9 @@
                 <div class="col-sm-8">
                     <div class="checkbox">
                         <label>
+                            <input type="hidden" name="audit_keep_identifiers" value="0">
                             <input type="checkbox" name="audit_keep_identifiers" value="1"
-                                   {{ \Modules\MetaWhatsApp\Support\IdentityChangeAudit::keepsIdentifiers() ? 'checked' : '' }}>
+                                   {{ old('audit_keep_identifiers', \Modules\MetaWhatsApp\Support\IdentityChangeAudit::keepsIdentifiers() ? '1' : '0') ? 'checked' : '' }}>
                             {{ __('metawhatsapp::metawhatsapp.audit_keep_identifiers') }}
                         </label>
                     </div>
@@ -133,7 +165,11 @@
                  when the chosen user has been deleted since: the list only
                  offers live users, so the screen shows what actually happens
                  in a conversation. --}}
-            @php($noteAuthorSelected = \Modules\MetaWhatsApp\Support\NoteAuthor::configuredUserId())
+            {{-- old() first, for the same reason as every other field on this form:
+                 a save sent back for another field shows what was chosen. A
+                 refused author is not in the list, so nothing is selected and
+                 the browser falls back to the default at the top. --}}
+            @php($noteAuthorSelected = (int) old('note_author', \Modules\MetaWhatsApp\Support\NoteAuthor::configuredUserId()))
             <h4>{{ __('metawhatsapp::metawhatsapp.diagnostics_section_notes') }}</h4>
 
             <div class="form-group">

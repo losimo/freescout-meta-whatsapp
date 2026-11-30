@@ -317,12 +317,15 @@ class PersonalDataErasure
      * Two columns. `customers.phones` gets the number
      * when the module creates the customer and when a number change moves
      * one, and it is the column `Customer::byPhone()` searches, so a number
-     * left there goes on resolving to this person. `customers.channel_id`
-     * gets the identifier from the core's own `Customer::addChannel()`
-     * (app/Customer.php:1622), which keeps the pair as a flag meaning "this
+     * left there goes on resolving to this person. `customers.channel_id`,
+     * up to FreeScout 1.8.253, gets the identifier from the core's own
+     * `Customer::addChannel()`, which keeps the pair as a flag meaning "this
      * customer has rows in customer_channel"; nothing in FreeScout clears
      * it, so an erased identifier stayed there as plain data under a receipt
-     * that said it was gone.
+     * that said it was gone. The release that drops that column (#78) leaves
+     * the flag as `customers.channel` alone, a channel number and no
+     * identifier, so on that core there is nothing there to find and the
+     * column is not asked about: naming it would fail the whole search.
      *
      * @param array|null $phones which identifiers are phone numbers, when
      *                           the caller has already worked it out
@@ -338,15 +341,17 @@ class PersonalDataErasure
             }
         }
 
-        $flagged = Customer::whereIn('channel', [
-                WhatsAppAccount::CHANNEL,
-                WhatsAppAccount::CHANNEL_BSUID,
-            ])
-            ->whereIn('channel_id', $identifiers)
-            ->pluck('id');
+        if (CoreCompat::customersHaveChannelId()) {
+            $flagged = Customer::whereIn('channel', [
+                    WhatsAppAccount::CHANNEL,
+                    WhatsAppAccount::CHANNEL_BSUID,
+                ])
+                ->whereIn('channel_id', $identifiers)
+                ->pluck('id');
 
-        foreach ($flagged as $id) {
-            $ids[(int) $id] = true;
+            foreach ($flagged as $id) {
+                $ids[(int) $id] = true;
+            }
         }
 
         // And the name, which is a third place the identifier sits and the
@@ -480,7 +485,12 @@ class PersonalDataErasure
                 $renamed++;
             }
 
-            if (in_array((int) $customer->channel, [WhatsAppAccount::CHANNEL, WhatsAppAccount::CHANNEL_BSUID], true)
+            // Only where the flag can hold an identifier. Without the column
+            // it holds a channel number alone, which names nobody, and the
+            // core itself leaves a flag with no rows behind it (MarkoD on
+            // #78), so there is nothing to reset.
+            if (CoreCompat::customersHaveChannelId()
+                && in_array((int) $customer->channel, [WhatsAppAccount::CHANNEL, WhatsAppAccount::CHANNEL_BSUID], true)
                 && in_array((string) $customer->channel_id, $identifiers, true)
             ) {
                 $survivor = CustomerChannel::where('customer_id', $customer->id)->first();

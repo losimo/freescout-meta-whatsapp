@@ -87,6 +87,7 @@ return [
     'health_last_inbound'          => 'Last inbound message',
     'health_last_outbound'         => 'Last outbound attempt',
     'health_last_status'           => 'Last delivery status',
+    'health_status_sending'        => 'not confirmed yet: no clear answer from WhatsApp so far',
     'health_last_error'            => 'Last error',
     'health_last_reactivation'     => 'Last reactivation',
     'health_inactive_help'         => 'Nothing can be sent while the channel is inactive. Use Test connection below: a successful test reactivates it automatically.',
@@ -111,7 +112,7 @@ return [
     'diagnostics_title'           => 'Module settings',
     'diagnostics_section_log'     => 'Detailed logging',
     'diagnostics_section_notes'   => 'Notes the module writes',
-    'diagnostics_help'            => 'Records complete WhatsApp payloads, which means the text of your customers\' messages and their phone numbers. It is a second copy of those conversations, in a file that deleting a customer or a conversation cannot rewrite. Keep the window as long as your diagnosis needs and no longer. Only administrators can read it.',
+    'diagnostics_help'            => 'Records complete WhatsApp payloads: the text of your customers\' messages, their phone numbers, Meta\'s message IDs, which carry the phone number inside them, and WhatsApp IDs and usernames, which identify a person as well. It is a second copy of those conversations that neither deleting a customer or a conversation nor the right-of-erasure screen can reach: erasing a contact leaves their numbers, IDs and messages here until the file is deleted, by the retention while logging runs or by hand. Keep the window as long as your diagnosis needs and no longer. Only administrators can read it.',
     'diagnostics_forced_env'      => 'Detailed logging is also switched on by METAWHATSAPP_DEBUG in FreeScout\'s .env, which overrides whatever you set here.',
     'diagnostics_state'           => 'Currently',
     'diagnostics_off'             => 'Off',
@@ -147,6 +148,7 @@ return [
     'not_sent_several_numbers'    => 'Nothing was sent to WhatsApp: this customer has more than one WhatsApp number on their record and this conversation has no incoming message to say which one to answer. Your reply is here in FreeScout, but the customer has not received it. Open the conversation the customer started, or leave only the right number on their record.',
     // Issue #60: Meta says the contact changed their phone number.
     'contact_number_changed'      => 'WhatsApp has told us this contact changed their phone number. The channel link and this conversation have been moved to the new one, so replies here still reach them. Neither number is written in this note, because a note is one of the few places a right-of-erasure request cannot reach.',
+    'contact_moved_to_customer'   => 'The WhatsApp contact of this conversation now belongs to the customer it was moved to, so their next messages arrive on this customer and replies here still go to the number that wrote. The previous customer keeps their phone list and their other conversations. No number is written in this note, because a note is one of the few places a right-of-erasure request cannot reach.',
     'customer_matched_several'    => 'This WhatsApp number is also on other customer records (:ids). The conversation was filed under the oldest one. If they are the same person, merge the records; if they are not, the number is on the wrong one.',
     'not_sent_channel_gone'       => 'Nothing was sent to WhatsApp: the WhatsApp channel of this mailbox was deleted while the reply was waiting to go out. The reply is here in FreeScout, but the customer has not received it.',
     // T04. Refusals that come back from Meta, or from the module's own
@@ -157,14 +159,15 @@ return [
     'not_sent_too_large'          => 'A file was not sent to WhatsApp: it is larger than WhatsApp accepts for that kind of file. Any text in the same reply may have gone out on its own.',
     'not_sent_template_not_configured' => 'Nothing was sent to WhatsApp: this channel has no approved template set up for this message. Your reply is here in FreeScout, but the customer has not received it.',
     'not_sent_retries_exhausted'  => 'Nothing was sent to WhatsApp: the module kept trying and gave up. Your reply is here in FreeScout, but the customer may not have received it. The server log says what went wrong.',
-    'not_sent_meta_error'         => 'Meta refused to deliver this reply, with error :error. Your reply is here in FreeScout, but the customer may not have received all of it. The server log says what Meta answered.',
+    'not_sent_unconfirmed'        => 'The module could not confirm whether this reply reached the customer: no clear answer came back from WhatsApp. It was not sent again on its own, so the customer does not get it twice. Check with the customer before you send it again. If Meta did deliver it, the module records that, but this conversation will not say so.',
+    'not_sent_meta_error'         => 'Meta refused to deliver this reply: :error. Your reply is here in FreeScout, but the customer may not have received all of it. :advice',
     'not_sent_meta_refused'       => 'Meta refused to deliver this reply without saying why. Your reply is here in FreeScout, but the customer may not have received all of it. The server log says what Meta answered.',
     // A media failure speaks about the file and says nothing about the rest
     // of the reply, because what happened to the text depends on whether it
     // was riding this file: when it was, the whole-reply wording above is
     // the true one. Three review rounds went into getting that right.
     'not_sent_file_retries_exhausted' => 'A file was not sent to WhatsApp: the module kept trying and gave up. The server log says what went wrong.',
-    'not_sent_file_meta_error'    => 'A file was not sent to WhatsApp: Meta refused it with error :error. The server log says what Meta answered.',
+    'not_sent_file_meta_error'    => 'A file was not sent to WhatsApp: Meta refused it with :error. :advice',
     'not_sent_file_meta_refused'  => 'A file was not sent to WhatsApp: Meta refused it without saying why. The server log says what Meta answered.',
     'not_sent_file_window_expired' => 'A file was not sent to WhatsApp: the 24-hour customer service window has closed, so Meta refuses it. An approved template is the only way to reach the customer until they write again.',
     'account_inactive_banner'      => 'This WhatsApp channel is inactive. Replies written here will not reach the customer until an administrator restores the connection.',
@@ -181,7 +184,7 @@ return [
     'template_send_button'         => 'Send',
 
     // Reconciliació d'esdeveniments outbound.
-    'async_delivery_failed'        => 'WhatsApp reported this message as failed after it was initially accepted for sending. Error: :error',
+    'async_delivery_failed'        => 'WhatsApp reported this message as failed after it was accepted for sending. Error: :error. :advice',
 
     // Registre automàtic de webhook.
     'webhook_subscribe_button'     => 'Subscribe webhook',
@@ -235,7 +238,7 @@ return [
     'account_events_link'     => 'Account events',
     'account_events_channel'  => 'Channel',
     'account_events_enable'      => 'Record what Meta reports about the account',
-    'account_events_enable_help' => 'Template status changes, category changes (which set a template\'s price), account restrictions, violations and bans, alerts about messaging limits, Official Business Account status and the business profile photo, throughput and messaging limit changes per number, and the policy review decision. Kept for 90 days and readable from the link below. Account facts only: nothing about any customer is recorded here. Off unless you want it. Not the messaging quality rating, the green, yellow and red one: Meta sends no webhook for it at all, so it can only be read in the WhatsApp Manager or asked for through the API. One thing this switch cannot do on its own: Meta only sends these if `message_template_status_update`, `template_category_update`, `account_update`, `account_alerts`, `phone_number_quality_update` and `account_review_update` are enabled in your app\'s webhook configuration, alongside `messages`. We cannot see from here whether they are, so if the log stays empty that is the first place to look.',
+    'account_events_enable_help' => 'Template status changes, category changes (which set a template\'s price), account restrictions, violations and bans, alerts about messaging limits, Official Business Account status and the business profile photo, throughput and messaging limit changes per number, the policy review decision, and the errors Meta reports for a number with no message attached, such as the rate limit. Kept for 90 days and readable from the link below. Account facts only: nothing about any customer is recorded here. Off unless you want it. Not the messaging quality rating, the green, yellow and red one: Meta sends no webhook for it at all, so it can only be read in the WhatsApp Manager or asked for through the API. One thing this switch cannot do on its own: Meta only sends these if `message_template_status_update`, `template_category_update`, `account_update`, `account_alerts`, `phone_number_quality_update` and `account_review_update` are enabled in your app\'s webhook configuration, alongside `messages`. We cannot see from here whether they are, so if the log stays empty that is the first place to look.',
 
     // Author of the module's automatic notes (issue #43). The note is about an
     // agent, and FreeScout writes "you" when the author is the person reading,
@@ -312,4 +315,21 @@ return [
     'erasure_receipt_remains_portfolios'   => 'If this person wrote from two different Meta portfolios without ever revealing their number, this cannot be resolved from the module\'s side: there is no record connecting the two, so only the side you identified could ever be erased.',
     'new_conversation_refused'             => 'A WhatsApp conversation can only be started by the customer, so this mailbox has no new-conversation form. Reply inside an existing conversation, or send an approved template if the 24-hour window has closed.',
     'trademark_notice'                     => 'WhatsApp and Meta are trademarks of Meta Platforms, Inc. This module is an independent project, not affiliated with or endorsed by Meta Platforms, Inc., and it uses those names only to say which service it connects to.',
+
+    // #67 and #62: what an agent is told about a Meta error, and the
+    // administrator's record of them.
+    'meta_error_area_template' => 'This is a problem with the template.',
+    'meta_error_area_number' => 'This is a problem with the WhatsApp number or its registration.',
+    'meta_error_details' => 'Meta says: ":details"',
+    'meta_error_advice_template' => 'More than 24 hours have passed since the customer last wrote: send a template instead.',
+    'meta_error_advice_later' => 'Send it again later, as a new message.',
+    'meta_error_advice_check_file' => 'Check the file, then send it again.',
+    'meta_error_advice_no_help' => 'Sending it again will not help.',
+    'meta_error_advice_admin' => 'Do not send it again until an administrator has fixed the cause.',
+    'meta_errors_title' => 'Meta errors',
+    'meta_errors_enable' => 'Record the errors an administrator has to fix',
+    'meta_errors_enable_help' => 'Every Meta error that is not about one customer alone: a refused or failed send whose code points at the account, the number, a template or a limit, an error Meta reports for a number with no message attached, a failure for a message this module has no record of, and every account event rated as an error. Also a customer\'s message that could not be filed because this FreeScout stores WhatsApp IDs in fewer characters than Meta uses: that message is lost, and updating FreeScout fixes only the ones after it. The record does not say who wrote, so that no identifier is kept where the erasure screen cannot reach, and the cost is that nobody can tell that person their message was not read. Written to FreeScout\'s activity log as metawhatsapp_errors, with Meta\'s code and title, the channel and the conversation number, and never a phone number, a WhatsApp ID or the text of a message. To be e-mailed about them, tick that log under Settings » Alerts and choose how often. The agent is told in the conversation either way. While this is off, an error Meta reports for the number with no message attached shows only on the channel\'s health panel, and the other errors with no conversation only in the server log. On unless you turn it off.',
+    'channel_error_title' => 'Last error for the number',
+    'channel_error_value' => ':code - :title, on :date',
+    'channel_error_help' => 'Meta reported this for the number with no message attached, so no conversation shows it. It stops showing once a send goes through or a message arrives.',
 ];

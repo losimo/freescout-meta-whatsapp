@@ -17,10 +17,12 @@
     "files": [
         "start.php"
     ],
-    "version": "3.2.0",
+    "version": "3.3.0",
     "freescout_version": "1.8.234",
     "author": "losimo",
+    "authorUrl": "https://github.com/losimo",
     "license": "AGPL-3.0",
+    "detailsUrl": "https://github.com/losimo/freescout-meta-whatsapp",
     "latestVersionUrl": "https://github.com/losimo/freescout-meta-whatsapp/releases/latest/download/version.txt",
     "latestVersionZipUrl": "https://github.com/losimo/freescout-meta-whatsapp/releases/latest/download/metawhatsapp.zip"
 }

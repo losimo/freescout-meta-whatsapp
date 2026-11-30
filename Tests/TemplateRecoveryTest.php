@@ -90,7 +90,7 @@ class TemplateRecoveryTest extends TestCase
                     $this->response = $response;
                 }
 
-                protected function postMessagePayload(array $payload): array
+                protected function postMessagePayload(array $payload, ?string $callbackData = null): array
                 {
                     $this->capture->payload = $payload;
                     return $this->response;
@@ -222,7 +222,7 @@ class TemplateRecoveryTest extends TestCase
         // transport: la manca de configuració ha d'avortar abans.
         $this->app->bind(WhatsAppApiClient::class, function ($app, $params) {
             return new class($params['account']) extends WhatsAppApiClient {
-                protected function postMessagePayload(array $payload): array
+                protected function postMessagePayload(array $payload, ?string $callbackData = null): array
                 {
                     throw new \RuntimeException('El client no s\'hauria d\'haver cridat sense plantilla configurada.');
                 }
@@ -574,7 +574,7 @@ class TemplateRecoveryTest extends TestCase
 
         $this->app->bind(WhatsAppApiClient::class, function ($app, $params) {
             return new class($params['account']) extends WhatsAppApiClient {
-                protected function postMessagePayload(array $payload): array
+                protected function postMessagePayload(array $payload, ?string $callbackData = null): array
                 {
                     throw new \RuntimeException('El client no s\'hauria d\'haver cridat amb un id de plantilla desconegut.');
                 }

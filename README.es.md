@@ -37,33 +37,24 @@ Si el paso 5 no funciona, empieza por [Resolución de problemas](#resolución-de
 
 ## Capturas de pantalla
 
-*Listado de canales de WhatsApp configurados:*
-
-![Listado de cuentas de WhatsApp](docs/es/accounts-list.png)
-
-*Alta de un canal nuevo (formulario channel-first):*
-
-![Formulario de alta del canal](docs/es/add-channel.png)
-
-*Una conversación de WhatsApp tal como la ve un agente, con el distintivo de canal que pinta el propio FreeScout:*
-
-![Vista de una conversación de WhatsApp](docs/es/conversation-view.png)
-
-*Salud de la cuenta, con los botones de prueba de conexión y suscripción del webhook:*
-
-![Panel de salud de la cuenta](docs/es/account-health.png)
-
-*Ajustes del módulo: el registro detallado que se enciende durante una ventana y se conserva unos días, si los registros de auditoría guardan los identificadores de los clientes, y de quién vienen las notas automáticas:*
-
-![Panel del registro detallado](docs/es/detailed-log.png)
-
-*Aviso en la conversación cuando la ventana de 24 horas del cliente parece caducada:*
-
-![Aviso de ventana caducada](docs/es/expired-window-banner.png)
-
-*Atendiendo una solicitud de derecho de supresión: lo que el módulo guarda de una persona, antes de decidir eliminarlo:*
-
-![Pantalla de derecho de supresión](docs/es/erasure-screen.png)
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/es/accounts-list.png"><img src="docs/es/accounts-list.png" alt="Listado de cuentas de WhatsApp"></a><br><sub>Listado de canales de WhatsApp configurados</sub></td>
+<td width="50%" valign="top"><a href="docs/es/add-channel.png"><img src="docs/es/add-channel.png" alt="Formulario de alta del canal"></a><br><sub>Alta de un canal nuevo (formulario channel-first)</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/es/conversation-view.png"><img src="docs/es/conversation-view.png" alt="Vista de una conversación de WhatsApp"></a><br><sub>Una conversación de WhatsApp tal como la ve un agente, con el distintivo de canal que pinta el propio FreeScout</sub></td>
+<td width="50%" valign="top"><a href="docs/es/account-health.png"><img src="docs/es/account-health.png" alt="Panel de salud de la cuenta"></a><br><sub>Salud de la cuenta, con los botones de prueba de conexión y suscripción del webhook, y el último error que Meta ha comunicado para el propio número</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/es/detailed-log.png"><img src="docs/es/detailed-log.png" alt="Panel del registro detallado"></a><br><sub>Ajustes del módulo: el registro detallado que se enciende durante una ventana y se conserva unos días, si se registran los errores que tiene que arreglar un administrador, si los registros de auditoría guardan los identificadores de los clientes, y de quién vienen las notas automáticas</sub></td>
+<td width="50%" valign="top"><a href="docs/es/expired-window-banner.png"><img src="docs/es/expired-window-banner.png" alt="Aviso de ventana caducada"></a><br><sub>Aviso en la conversación cuando la ventana de 24 horas del cliente parece caducada</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/es/erasure-screen.png"><img src="docs/es/erasure-screen.png" alt="Pantalla de derecho de supresión"></a><br><sub>Atendiendo una solicitud de derecho de supresión: lo que el módulo guarda de una persona, antes de decidir eliminarlo</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
 
 ## Alcance de funcionalidades
 
@@ -91,6 +82,21 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.3.0
+
+- **Actualizad este módulo antes de actualizar FreeScout más allá de la 1.8.253** (#78). La próxima versión de FreeScout quita una columna que la 3.2.0 todavía lee: con ese núcleo la pantalla del derecho de supresión no puede responder ninguna solicitud, y cada fusión de clientes registra un fallo que no ha ocurrido. Esta versión pregunta a la base de datos si la columna existe en lugar de fiarse del número de versión, y se ha probado con el `master` de FreeScout y también con la 1.8.253 y la 1.8.252. Lo encontró [@MarkoD](https://github.com/MarkoD) el mismo día que el cambio llegó al núcleo.
+- **Una respuesta que Meta ha aceptado no se envía nunca dos veces** (#74, #77). El registro de un envío ahora se escribe antes de que salga la petición, así que un fallo después de la respuesta de Meta ya no hace que el worker vuelva a enviar el mensaje. Cuando la petición ha salido y no ha vuelto ninguna respuesta clara, el módulo no adivina: el agente recibe una nota para que lo compruebe con el cliente, y el panel de salud del canal dice *aún sin confirmar*. Un cambio que quizá notaréis: una sobrecarga breve de Meta que antes se resolvía sola reintentando ahora pide a un agente que lo compruebe, que es el precio de no enviar nunca el mismo mensaje dos veces. Diseñado por [@MarkoD](https://github.com/MarkoD).
+- **La nota del agente para un error de Meta ahora dice qué hacer** (#67). Lleva el código de Meta, su título y su explicación, y termina con una de estas: enviad una plantilla, volved a enviarlo más tarde, revisad el archivo, no hace falta hacer nada, o esperad a un administrador. Antes decía que se leyera el registro del servidor, algo que un agente normalmente no puede hacer.
+- **Un registro nuevo para los administradores, `metawhatsapp_errors`**, que podéis marcar en **Configuración » Alertas** para recibirlo por correo. Van ahí los errores que apuntan a la cuenta, al número, a una plantilla o a un límite; los fallos de mensajes de los que el módulo no tiene registro (#65); las restricciones y los bloqueos de la cuenta; un mensaje perdido porque este FreeScout no puede guardar el identificador de WhatsApp de quien lo envía (#75); y una entrega firmada con un secreto que no tiene ningún canal, que es como se manifiesta un secreto de la app que ha cambiado (#58). Cada registro lleva el código y el título de Meta y nada que identifique a un cliente. Tiene su propio interruptor en la página de configuración del módulo, activado por defecto.
+- **Un error que Meta reporta del propio número**, como el `130429`, el límite de velocidad, se descartaba sin ninguna línea en el registro (#62). Ahora se registra, y el panel de salud del canal lo muestra como *Último error del número* hasta que un envío pasa o llega un mensaje.
+- **Cambiar el cliente ahora se lleva el número de WhatsApp** (#76). Cuando un agente pasa una conversación de WhatsApp a otro cliente, el número que ha escrito y su identificador de WhatsApp pasan al cliente que el agente ha elegido, la lista de teléfonos de ese cliente añade el número si no estaba, y una nota lo dice. El siguiente mensaje de ese número llega al cliente elegido, y volver atrás lo vuelve a mover. El cliente anterior conserva su lista de teléfonos y sus otras conversaciones; esa parte queda abierta en la #76.
+- **Las peticiones a Meta pasan por el proxy y los tiempos de espera de FreeScout** (#72). Detrás de `APP_PROXY` antes no se enviaba nada. La comprobación de certificados sigue activa, así que detrás de un proxy que inspecciona TLS hay que añadir su certificado al almacén de confianza del servidor.
+- **El registro de FreeScout ya no lleva el identificador de mensaje de Meta** (#71), que contiene el número de teléfono del cliente. En su lugar va una huella, y el README explica cómo pasar de ella a la conversación. Lo que envía Meta se escribe solo en el registro detallado que activéis.
+- **Una cuenta de WhatsApp compartida con una segunda app** ya no ve rechazados los eventos de la cuenta (#58), y **los módulos que ajustan las conversaciones con los filtros de FreeScout** ahora llegan también a las conversaciones de WhatsApp (#56).
+- Correcciones menores: la vista previa de imágenes sale solo bajo los archivos de WhatsApp (#50), cada página pregunta el canal a la base de datos una sola vez (#54), los eventos de caudal que Meta no documenta son avisos (#66), la tarjeta del módulo enlaza a este repositorio (#70), y la página de configuración conserva lo que habéis elegido cuando un guardado vuelve atrás.
+
+Casi todo lo que hay aquí lo encontró o diseñó [@MarkoD](https://github.com/MarkoD). La lista completa está en el [CHANGELOG](CHANGELOG.md).
+
 ## Novedades en la v3.2.0
 
 - **Una persona con dos números de WhatsApp mantiene un solo historial** (#61). Quien tiene dos números tiene dos identificadores de negocio, y el módulo solo conservaba el que había llegado último, así que cada mensaje sustituía la otra identidad. El historial se partía en dos en cuanto uno de esos números se escondía detrás de un nombre de usuario, y un cambio de identidad anunciado no encontraba la fila que buscaba. Lo encontró [@MarkoD](https://github.com/MarkoD).
@@ -106,21 +112,6 @@ Queda fuera de alcance:
 
 - **Corrección**: en PHP 8.5 el módulo no enviaba nada. `curl_close()` está desaprobada en esa versión, FreeScout convierte una desaprobación en excepción, y la llamada estaba después de la petición, así que Meta ya había aceptado el mensaje cuando el trabajo fallaba. La fila que registra un envío no se escribía nunca, así que la comprobación que evita enviar dos veces no podía saltar y cada uno de los tres intentos volvía a enviar el mensaje: quien lo recibía podía recibirlo tres veces mientras el agente leía que la respuesta había fallado. Reportado con la traza completa por [@szucher](https://github.com/szucher) (#69). Las instalaciones con PHP 8.4 o anterior nunca se vieron afectadas.
 
-## Novedades en la v3.1.0
-
-- **Las notas automáticas del módulo ahora avisan a los agentes que lo habían pedido** (#64). Una respuesta rechazada, un mensaje que Meta dice que no se ha entregado, un envío que falla: la nota aparecía en la conversación y no avisaba a nadie, ni siquiera a un agente suscrito a las notas. También se avisa al agente cuya respuesta ha fallado, que es el aviso que más importa aquí. Reportado con todo el mecanismo por [@MarkoD](https://github.com/MarkoD).
-- **Las reglas de Workflow que reaccionan cuando se añade una nota empezarán a coincidir con las notas del módulo.** Ahora disparamos la acción `conversation.note_added` del core, igual que una nota escrita a mano, así que los demás módulos ven las nuestras como cualquier otra. Si tenéis una regla con ese disparador, revisadla antes de actualizar.
-- **Quién firma una nota automática cambia en las instalaciones que no han elegido a nadie** (#68). Antes era el agente del que habla la nota, y FreeScout muestra una nota a su autor como si la hubiera escrito él, así que el agente leía la frase del módulo como suya. Ahora es el primer administrador de la instalación. El usuario que elijáis en esa opción es también el único que no recibe aviso de estas notas, así que un usuario de marcador llamado Sistema o WhatsApp es la elección correcta, y alguien que trabaja conversaciones no.
-- **El registro de eventos de la cuenta conserva lo que promete su interruptor** (#66): restricciones, infracciones, bloqueos y rehabilitaciones de la cuenta, salida forzada, avisos sobre límites de envío, sobre el estado de cuenta de empresa oficial y sobre una foto de perfil borrada, cambios de caudal por número y la decisión de la revisión de políticas. El texto ya no promete la valoración de calidad de los mensajes, porque Meta no envía ningún webhook con ese valor; ahora dice dónde se puede leer.
-- **Un fallo que Meta reporta de un mensaje que el módulo no puede emparejar ahora se escribe donde se puede ver** (#65). Acababa en una línea de depuración, y el nivel de registro por defecto de FreeScout no escribe depuración, así que un mensaje fallaba y en ningún sitio se decía nada.
-- **Una respuesta rechazada con el canal apagado ya no se pierde por un camino y se conserva por el otro.** Rechazada antes de encolarse, esperaba y salía cuando el canal volvía. Rechazada unos segundos más tarde dentro del job, no se volvía a enviar nunca, y el cliente no recibía ninguna respuesta.
-- **Un acuse de lectura ya no marca un mensaje que el cliente ya había visto contestado**, y en una conversación con dos números de un mismo cliente la respuesta va a la persona que el agente está leyendo. Tres sitios decidían cada uno cuál era el último mensaje entrante, y Meta los entrega desordenados hasta siete días.
-- **El interruptor de copia por correo dice cuándo la instalación tiene esa función apagada para todos** (#57), en lugar de parecer una opción que hace algo.
-- **Un mensaje que llega a la cola con días de retraso ya no abre una ventana que no existe.** Meta no entrega nunca ninguno tan viejo, pero un job reintentado tras un retraso sí, y su marca de tiempo real se tiraba, así que el reloj lo leía como recién llegado: el agente tenía la casilla de respuesta libre en una conversación que Meta tenía cerrada, y la respuesta volvía rechazada. Ahora solo se rechaza una hora que ningún mensaje de WhatsApp puede llevar, porque creerse una marca vieja solo puede cerrar la ventana, que es la verdad.
-- **El borrado quita el número también del nombre del registro del cliente**, que es la copia más visible de todas, y la pantalla ahora dice cuántos de los registros que está a punto de cambiar llevan también otros datos, por ejemplo un contacto importado que resulta que lleva ese número. De esos registros solo se quita la identidad borrada.
-- **La tarjeta del módulo tiene icono** (#63): un auricular blanco sobre el azul de FreeScout. Azul y no el verde de WhatsApp, y un auricular solo y no dentro de un bocadillo, porque esa forma es marca de Meta y el azul dice que esto es un módulo de FreeScout y no un producto de WhatsApp. Pedido por [@MarkoD](https://github.com/MarkoD).
-- Los README y la pantalla de configuración ahora dicen de quién es la marca y que este proyecto no está afiliado a ella.
-
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## Compatibilidad con FreeScout
@@ -133,6 +124,8 @@ Las versiones anteriores están en la [página de releases](https://github.com/l
 Desde la 1.10.0 el módulo usa la API de estados de conversación que FreeScout añadió en la 1.8.234, para que un estado aportado por otro módulo se entienda en lugar de quedar clasificado como desconocido. En versiones anteriores vuelve al comportamiento de siempre, que allí es exactamente el correcto, porque un núcleo sin esa API tampoco puede tener estados personalizados. No se rompe nada, y la pantalla de configuración del canal os dice qué ha encontrado.
 
 Ir por encima de la 1.8.234 vale la pena por su cuenta: las 1.8.235, 1.8.236 y 1.8.237 cierran problemas de seguridad del propio FreeScout. La propia 1.8.234 es también cuando el sanitizador de HTML de FreeScout empezó a admitir la etiqueta `<code>`; en cualquier versión anterior, el formato monoespaciado que este módulo renderiza para el texto entrante de WhatsApp (ver [Alcance de funcionalidades](#alcance-de-funcionalidades)) lo borra el core en silencio, no el módulo.
+
+**Antes de actualizar FreeScout por encima de la 1.8.253, actualizad este módulo.** La versión posterior a la 1.8.253 quita la columna `customers.channel_id`, que las versiones del módulo hasta la 3.2.0 todavía leen: en ese core la pantalla del derecho de supresión falla y cada fusión de clientes registra un error que no es cierto. Esta versión mide la base de datos en lugar de fiarse del número de versión, porque el actualizador de FreeScout sustituye los archivos antes de ejecutar las migraciones, y funciona a ambos lados. La misma versión ensancha los identificadores de WhatsApp a 191 caracteres, y el módulo usa esa anchura en cuanto la columna la tiene.
 
 ## Instalación
 
@@ -383,6 +376,26 @@ Todos los logs del módulo llevan el prefijo `[MetaWhatsApp]`.
 ```bash
 grep MetaWhatsApp storage/logs/laravel-$(date +%Y-%m-%d).log
 ```
+
+Una línea sobre un mensaje lo nombra por `message_fingerprint` y no por el identificador de mensaje de Meta, porque ese identificador lleva el teléfono del cliente y el log de FreeScout es un lugar al que la pantalla de borrado no llega. La huella es `erased-` seguido del SHA-256 del identificador, el mismo valor que guarda una fila borrada, así que quien tenga acceso a la base de datos aún puede llegar a la conversación (añadid el prefijo de tablas si lo usáis):
+
+```sql
+-- MySQL / MariaDB
+SELECT conversation_id, thread_id, direction, created_at
+FROM meta_whatsapp_messages
+WHERE CONCAT('erased-', SHA2(wamid, 256)) = '<message_fingerprint>'
+   OR wamid = '<message_fingerprint>';
+
+-- PostgreSQL 11 and newer
+SELECT conversation_id, thread_id, direction, created_at
+FROM meta_whatsapp_messages
+WHERE 'erased-' || encode(sha256(convert_to(wamid, 'UTF8')), 'hex') = '<message_fingerprint>'
+   OR wamid = '<message_fingerprint>';
+```
+
+Un mensaje del que el módulo no ha guardado ninguna fila (un mensaje de grupo, uno sin remitente legible, un estado de fallo de un mensaje enviado desde otro sitio) solo se puede seguir con el registro detallado, que guarda la carga tal como la envía Meta.
+
+**Para recibir por correo los errores de Meta**, id a **Configuración » Alertas**, marcad `metawhatsapp_errors` en el monitoreo de registros y elegid cada cuánto. Ese registro recoge todos los errores que tiene que arreglar un administrador: un envío rechazado o fallido con un código que apunta a la cuenta, al número, a una plantilla o a un límite, un error que Meta comunica para el número sin ningún mensaje asociado (el límite de caudal es uno), un fallo de un mensaje del que el módulo no tiene registro, y un evento de la cuenta clasificado como error. Cada registro lleva el código y el título de Meta, el canal y el número de la conversación, y nunca un número de teléfono, un identificador de WhatsApp o el texto de un mensaje. Un error que afecta a un solo cliente, como la ventana de 24 horas cerrada, se queda en la nota de esa conversación. El interruptor de este registro está en la página de configuración del módulo y está activado salvo que lo desactivéis; si lo desactiváis, un error que Meta comunica para el número sin ningún mensaje se sigue viendo en el panel de salud del canal hasta que un envío pasa o llega un mensaje.
 
 ## Cuando no es cosa del módulo
 

@@ -87,6 +87,7 @@ return [
     'health_last_inbound'          => 'Últim missatge entrant',
     'health_last_outbound'         => 'Últim intent de sortida',
     'health_last_status'           => 'Últim estat de lliurament',
+    'health_status_sending'        => 'encara sense confirmar: el WhatsApp no ha donat cap resposta clara',
     'health_last_error'            => 'Últim error',
     'health_last_reactivation'     => 'Última reactivació',
     'health_inactive_help'         => 'Amb el canal inactiu no es pot enviar res. Fes servir Provar connexió aquí sota: si la prova va bé, es reactiva automàticament.',
@@ -110,7 +111,7 @@ return [
     'diagnostics_title'           => 'Ajustos del mòdul',
     'diagnostics_section_log'     => 'Registre detallat',
     'diagnostics_section_notes'   => 'Notes que escriu el mòdul',
-    'diagnostics_help'            => 'Registra les càrregues senceres de WhatsApp, o sigui el text dels missatges dels vostres clients i els seus telèfons. És una segona còpia d\'aquelles converses, en un fitxer que esborrar un client o una conversa no pot reescriure. Manteniu la finestra el temps que us calgui per diagnosticar i ni un dia més. Només els administradors la poden llegir.',
+    'diagnostics_help'            => 'Registra les càrregues senceres de WhatsApp: el text dels missatges dels vostres clients, els seus telèfons, els identificadors de missatge de Meta, que porten el telèfon a dins, i els identificadors i noms d\'usuari de WhatsApp, que també identifiquen una persona. És una segona còpia d\'aquelles converses on no arriben ni l\'esborrat d\'un client o d\'una conversa ni la pantalla del dret de supressió: esborrar un contacte hi deixa els seus números, identificadors i missatges fins que s\'elimina el fitxer, per la retenció mentre el registre funciona o a mà. Manteniu la finestra el temps que us calgui per diagnosticar i ni un dia més. Només els administradors la poden llegir.',
     'diagnostics_forced_env'      => 'El registre detallat també l\'activa METAWHATSAPP_DEBUG al .env del FreeScout, que mana per damunt del que poseu aquí.',
     'diagnostics_state'           => 'Ara mateix',
     'diagnostics_off'             => 'Apagat',
@@ -146,6 +147,7 @@ return [
     'not_sent_several_numbers'    => 'No s\'ha enviat res a WhatsApp: aquest client té més d\'un número de WhatsApp a la seva fitxa i aquesta conversa no té cap missatge entrant que digui a quin cal respondre. La vostra resposta és aquí al FreeScout, però el client no l\'ha rebuda. Obriu la conversa que ha començat el client, o deixeu només el número correcte a la seva fitxa.',
     // Issue #60: Meta diu que el contacte ha canviat de numero.
     'contact_number_changed'      => 'WhatsApp ens ha dit que aquest contacte ha canviat de número de telèfon. L\'enllaç del canal i aquesta conversa s\'han mogut al número nou, així que les respostes d\'aquí li continuen arribant. Cap dels dos números no s\'escriu en aquesta nota, perquè una nota és un dels pocs llocs on una petició d\'esborrat no pot arribar.',
+    'contact_moved_to_customer'   => 'El contacte de WhatsApp d\'aquesta conversa ara és del client al qual s\'ha mogut, així que els seus missatges següents arriben a aquest client i les respostes d\'aquí continuen anant al número que ha escrit. El client anterior conserva la seva llista de telèfons i les seves altres converses. Cap número no s\'escriu en aquesta nota, perquè una nota és un dels pocs llocs on una petició d\'esborrat no pot arribar.',
     'customer_matched_several'    => 'Aquest número de WhatsApp també consta en altres fitxes de client (:ids). La conversa ha anat a la més antiga. Si són la mateixa persona, fusioneu les fitxes; si no ho són, el número és en una fitxa equivocada.',
     'not_sent_channel_gone'       => 'No s\'ha enviat res al WhatsApp: el canal de WhatsApp d\'aquesta bústia s\'ha esborrat mentre la resposta esperava per sortir. La resposta és aquí al FreeScout, però el client no l\'ha rebuda.',
     // T04. Vegeu el fitxer anglès: els refusos que venen de Meta o dels
@@ -154,12 +156,13 @@ return [
     'not_sent_too_large'          => 'Un fitxer no s\'ha enviat al WhatsApp: és més gran del que el WhatsApp accepta per a aquesta mena de fitxer. El text de la mateixa resposta pot haver sortit pel seu compte.',
     'not_sent_template_not_configured' => 'No s\'ha enviat res al WhatsApp: aquest canal no té cap plantilla aprovada configurada per a aquest missatge. La resposta és aquí al FreeScout, però el client no l\'ha rebuda.',
     'not_sent_retries_exhausted'  => 'No s\'ha enviat res al WhatsApp: el mòdul ho ha provat diverses vegades i ho ha deixat. La resposta és aquí al FreeScout, però pot ser que el client no l\'hagi rebuda. El registre del servidor diu què ha passat.',
-    'not_sent_meta_error'         => 'Meta ha refusat de lliurar aquesta resposta, amb l\'error :error. La resposta és aquí al FreeScout, però pot ser que el client no l\'hagi rebuda sencera. El registre del servidor diu què ha respost Meta.',
+    'not_sent_unconfirmed'        => 'El mòdul no ha pogut confirmar si aquesta resposta ha arribat al client: el WhatsApp no n\'ha tornat cap resposta clara. No s\'ha tornat a enviar sola, perquè el client no la rebi dues vegades. Comproveu-ho amb el client abans de tornar-la a enviar. Si Meta sí que l\'ha lliurat, el mòdul ho registra, però aquesta conversa no ho dirà.',
+    'not_sent_meta_error'         => 'Meta ha refusat de lliurar aquesta resposta: :error. La resposta és aquí al FreeScout, però pot ser que el client no l\'hagi rebuda sencera. :advice',
     'not_sent_meta_refused'       => 'Meta ha refusat de lliurar aquesta resposta sense dir per què. La resposta és aquí al FreeScout, però pot ser que el client no l\'hagi rebuda sencera. El registre del servidor diu què ha respost Meta.',
     // Vegeu el fitxer anglès: la nota d'un fitxer parla del fitxer i no diu
     // res de la resta de la resposta.
     'not_sent_file_retries_exhausted' => 'Un fitxer no s\'ha enviat al WhatsApp: el mòdul ho ha provat diverses vegades i ho ha deixat. El registre del servidor diu què ha passat.',
-    'not_sent_file_meta_error'    => 'Un fitxer no s\'ha enviat al WhatsApp: Meta l\'ha refusat amb l\'error :error. El registre del servidor diu què ha respost Meta.',
+    'not_sent_file_meta_error'    => 'Un fitxer no s\'ha enviat al WhatsApp: Meta l\'ha refusat amb :error. :advice',
     'not_sent_file_meta_refused'  => 'Un fitxer no s\'ha enviat al WhatsApp: Meta l\'ha refusat sense dir per què. El registre del servidor diu què ha respost Meta.',
     'not_sent_file_window_expired' => 'Un fitxer no s\'ha enviat al WhatsApp: la finestra d\'atenció de 24 hores s\'ha tancat i Meta el refusa. Fins que el client no torni a escriure, l\'única manera d\'arribar-hi és una plantilla aprovada.',
     'account_inactive_banner'      => 'Aquest canal de WhatsApp està inactiu. Les respostes que escriguis aquí no arribaran al client fins que un administrador restableixi la connexió.',
@@ -175,7 +178,7 @@ return [
     'template_variable_label'      => 'Variable :n',
     'template_send_button'         => 'Enviar',
 
-    'async_delivery_failed'        => 'WhatsApp ha informat que aquest missatge ha fallat després d\'haver-lo acceptat inicialment per enviar. Error: :error',
+    'async_delivery_failed'        => 'WhatsApp ha informat que aquest missatge ha fallat després d\'haver-lo acceptat per enviar. Error: :error. :advice',
 
     'webhook_subscribe_button'     => 'Subscriure webhook',
     'webhook_subscribed_success'   => 'Subscripció de webhook confirmada amb Meta.',
@@ -228,7 +231,7 @@ return [
     'account_events_link'     => 'Esdeveniments del compte',
     'account_events_channel'  => 'Canal',
     'account_events_enable'      => 'Registra el que Meta reporta sobre el compte',
-    'account_events_enable_help' => 'Canvis d\'estat de plantilles, canvis de categoria (que en decideixen el preu), restriccions, infraccions i bloquejos del compte, avisos sobre límits d\'enviament, sobre l\'estat de compte d\'empresa oficial i sobre la foto del perfil, canvis de cabal i de límit per número, i la decisió de la revisió de polítiques. Conservats 90 dies i llegibles des de l\'enllaç de sota. Només fets del compte: aquí no s\'hi registra res de cap client. Apagat si no el voleu. La valoració de qualitat dels missatges, la del verd, groc i vermell, no hi és: Meta no envia cap webhook amb aquest valor, així que només es pot llegir al WhatsApp Manager o demanar-la per l\'API. Una cosa que aquest interruptor no pot fer tot sol: Meta només envia aquests esdeveniments si a la configuració de webhook de la vostra app hi ha activats `message_template_status_update`, `template_category_update`, `account_update`, `account_alerts`, `phone_number_quality_update` i `account_review_update`, a més de `messages`. Des d\'aquí no podem veure si hi són, així que si el registre es queda buit, aquell és el primer lloc on mirar.',
+    'account_events_enable_help' => 'Canvis d\'estat de plantilles, canvis de categoria (que en decideixen el preu), restriccions, infraccions i bloquejos del compte, avisos sobre límits d\'enviament, sobre l\'estat de compte d\'empresa oficial i sobre la foto del perfil, canvis de cabal i de límit per número, la decisió de la revisió de polítiques, i els errors que Meta comunica per a un número sense cap missatge associat, com el límit de cabal. Conservats 90 dies i llegibles des de l\'enllaç de sota. Només fets del compte: aquí no s\'hi registra res de cap client. Apagat si no el voleu. La valoració de qualitat dels missatges, la del verd, groc i vermell, no hi és: Meta no envia cap webhook amb aquest valor, així que només es pot llegir al WhatsApp Manager o demanar-la per l\'API. Una cosa que aquest interruptor no pot fer tot sol: Meta només envia aquests esdeveniments si a la configuració de webhook de la vostra app hi ha activats `message_template_status_update`, `template_category_update`, `account_update`, `account_alerts`, `phone_number_quality_update` i `account_review_update`, a més de `messages`. Des d\'aquí no podem veure si hi són, així que si el registre es queda buit, aquell és el primer lloc on mirar.',
 
     // Author of the module's automatic notes (issue #43). The note is about an
     // agent, and FreeScout writes "you" when the author is the person reading,
@@ -303,4 +306,21 @@ return [
     'erasure_receipt_remains_portfolios'   => 'Si aquesta persona va escriure des de dos portfolios de Meta diferents sense revelar mai el número, això no es pot resoldre des del mòdul: no hi ha cap registre que connecti els dos, així que només s\'ha pogut eliminar el costat que vau identificar.',
     'new_conversation_refused'             => 'Una conversa de WhatsApp només la pot iniciar el client, així que aquesta bústia no té formulari de conversa nova. Responeu dins d\'una conversa existent, o envieu una plantilla aprovada si la finestra de 24 hores ja s\'ha tancat.',
     'trademark_notice'                     => 'WhatsApp i Meta són marques de Meta Platforms, Inc. Aquest mòdul és un projecte independent, no hi està afiliat ni compta amb el seu suport, i fa servir aquests noms només per dir a quin servei es connecta.',
+
+    // #67 and #62: what an agent is told about a Meta error, and the
+    // administrator's record of them.
+    'meta_error_area_template' => 'És un problema de la plantilla.',
+    'meta_error_area_number' => 'És un problema del número de WhatsApp o del seu registre.',
+    'meta_error_details' => 'Meta diu: «:details»',
+    'meta_error_advice_template' => 'Han passat més de 24 hores des que el client va escriure per última vegada: envieu-li una plantilla.',
+    'meta_error_advice_later' => 'Torneu-lo a enviar més tard, com a missatge nou.',
+    'meta_error_advice_check_file' => 'Comproveu el fitxer i torneu-lo a enviar.',
+    'meta_error_advice_no_help' => 'Tornar-lo a enviar no servirà de res.',
+    'meta_error_advice_admin' => 'No el torneu a enviar fins que un administrador n\'hagi arreglat la causa.',
+    'meta_errors_title' => 'Errors de Meta',
+    'meta_errors_enable' => 'Registra els errors que ha d\'arreglar un administrador',
+    'meta_errors_enable_help' => 'Tots els errors de Meta que no afecten un sol client: un enviament refusat o fallit amb un codi que apunta al compte, al número, a una plantilla o a un límit, un error que Meta comunica per a un número sense cap missatge associat, una fallada d\'un missatge del qual aquest mòdul no té registre, i tots els esdeveniments del compte classificats com a error. També un missatge d\'un client que no s\'ha pogut arxivar perquè aquest FreeScout desa els identificadors de WhatsApp en menys caràcters dels que fa servir Meta: aquell missatge es perd, i actualitzar el FreeScout només arregla els que vinguin després. El registre no diu qui ha escrit, perquè no quedi cap identificador on la pantalla d\'esborrat no arriba, i el cost és que ningú no pot avisar aquella persona que el seu missatge no s\'ha llegit. S\'escriuen al registre d\'activitat del FreeScout com a metawhatsapp_errors, amb el codi i el títol de Meta, el canal i el número de la conversa, i mai un número de telèfon, un identificador de WhatsApp o el text d\'un missatge. Perquè us arribin per correu, marqueu aquest registre a Configuració » Alertes i trieu cada quant. L\'agent n\'és informat a la conversa igualment. Mentre estigui desactivat, un error que Meta comunica per al número sense cap missatge associat només es veu al panell de salut del canal, i els altres errors sense conversa només al registre del servidor. Activat tret que el desactiveu.',
+    'channel_error_title' => 'Últim error del número',
+    'channel_error_value' => ':code - :title, el :date',
+    'channel_error_help' => 'Meta ho ha comunicat per al número sense cap missatge associat, o sigui que no ho mostra cap conversa. Deixa de sortir quan un enviament passa o arriba un missatge.',
 ];

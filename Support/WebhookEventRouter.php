@@ -46,6 +46,10 @@ class WebhookEventRouter
         'account_review_update'          => self::SCOPE_WABA,
         'account_alerts'                 => self::SCOPE_PHONE,
         'phone_number_quality_update'    => self::SCOPE_PHONE,
+        // Not a field of its own: `value.errors` on the messages field
+        // (#62), which names the number it arrived for and nothing else, so
+        // it is that channel's fact alone.
+        'errors'                         => self::SCOPE_CHANNEL,
     ];
 
     /**
@@ -94,6 +98,9 @@ class WebhookEventRouter
         'VOLUME_BASED_PRICING_TIER_UPDATE'           => 'info',
     ];
 
+    /** phone_number_quality_update events that are good news; see throughputChange(). */
+    const THROUGHPUT_GOOD_NEWS = ['ONBOARDING', 'THROUGHPUT_UPGRADE', 'UPGRADE', 'UNFLAGGED'];
+
     public static function route(WhatsAppAccount $account, array $change): void
     {
         $field = $change['field'] ?? null;
@@ -136,11 +143,78 @@ class WebhookEventRouter
         ]);
     }
 
+    /**
+     * Meta's errors for the channel, with no message to attach them to (#62):
+     * `value.errors` on the messages field, sent when "a system-level
+     * problem" or "an app- or account-level problem prevents a request from
+     * being processed" (webhooks_reference_messages_errors.md, 2026-11-22
+     * copy; its example is 130429, the rate limit). Before this the delivery
+     * was answered 200 and dropped without one line in the log.
+     *
+     * Called by the inbound job after its phone_number_id checks, which are
+     * what stop an error about another number being filed on this channel,
+     * and before its mailbox check, because a channel fact needs no mailbox.
+     */
+    public static function routeErrors(WhatsAppAccount $account, array $errors): void
+    {
+        self::dispatch($account, 'errors', ['errors' => $errors], 'channelErrors');
+    }
+
+    /**
+     * Each error four ways, so none of them depends on a switch the
+     * administrator may have left off: the log line with Meta's details, the
+     * channel's health panel, the account events table when it is on, and the
+     * error record when that is on (MarkoD on #62 and #67). Only the code and
+     * the title are stored; the details are Meta's free text and stay in the
+     * log line.
+     */
+    protected static function channelErrors(WhatsAppAccount $account, array $value): void
+    {
+        $last = null;
+
+        foreach ($value['errors'] ?? [] as $error) {
+            if (!is_array($error)) {
+                continue;
+            }
+
+            $code    = trim((string) ($error['code'] ?? ''));
+            // The title only: `message` equals it in Meta's reference, but it
+            // is the field Meta may word freely, and only code and title are
+            // stored (whole-release review of 3.3.0).
+            $title   = trim((string) ($error['title'] ?? ''));
+            $details = $error['error_data']['details'] ?? null;
+
+            Log::error('[MetaWhatsApp] Meta reported an error for the channel, with no message attached', [
+                'account_id'  => $account->id,
+                'error_code'  => $code !== '' ? $code : null,
+                'error_title' => $title !== '' ? $title : null,
+                'details'     => is_string($details) ? $details : null,
+            ]);
+
+            AccountEventLog::record($account, 'errors', 'error', [
+                'code'  => $code !== '' ? $code : null,
+                'title' => $title !== '' ? $title : null,
+            ]);
+
+            ErrorRecord::record($account, ErrorRecord::SOURCE_WEBHOOK, $code, $title);
+
+            $last = [$code, $title];
+        }
+
+        if ($last) {
+            $account->setChannelError($last[0], $last[1]);
+        }
+    }
+
     protected static function dispatch(WhatsAppAccount $account, string $field, array $value, string $handler): void
     {
-        foreach (self::channelsFor($account, $field, $value) as $channel) {
-            self::$handler($channel, $value);
-        }
+        // One fact reaches several channels; its error record is written
+        // once, under the first of them.
+        ErrorRecord::once(function () use ($account, $field, $value, $handler) {
+            foreach (self::channelsFor($account, $field, $value) as $channel) {
+                self::$handler($channel, $value);
+            }
+        });
     }
 
     /**
@@ -443,16 +517,17 @@ class WebhookEventRouter
      */
     protected static function accountAlert(WhatsAppAccount $account, array $value): void
     {
-        $alert = (array) ($value['alert_info'] ?? []);
+        $alert    = (array) ($value['alert_info'] ?? []);
+        $severity = trim((string) ($alert['alert_severity'] ?? ''));
 
         AccountEventLog::record(
             $account,
             'account_alerts',
-            self::alertSeverity((string) ($alert['alert_severity'] ?? '')),
+            self::alertSeverity($severity),
             [
                 'entity_type'    => $value['entity_type'] ?? null,
                 'alert_type'     => $alert['alert_type'] ?? null,
-                'alert_severity' => $alert['alert_severity'] ?? null,
+                'alert_severity' => $severity !== '' ? $severity : null,
                 'alert_status'   => $alert['alert_status'] ?? null,
             ]
         );
@@ -487,15 +562,28 @@ class WebhookEventRouter
      * removal of `old_limit` and `current_limit` in favour of
      * `max_daily_conversations_per_business` on a date that has already
      * passed, so an installation may see either.
+     *
+     * The good news is information and everything else a warning (#66), the
+     * rule the other three families already follow. Good news is the two
+     * events on Meta's dated page plus the two older ones integrators still
+     * document on this field, UPGRADE (messaging limit increased) and
+     * UNFLAGGED (eligible for an increase); FLAGGED, which Meta's own
+     * solution-provider page still shows, and DOWNGRADE, a lowered limit, are
+     * warnings, and so is any event nobody documented. A delivery with no
+     * event at all carries only the limit, as it did before, and stays
+     * information. The dated page's list is not a promise that nothing else
+     * is sent.
      */
     protected static function throughputChange(WhatsAppAccount $account, array $value): void
     {
+        $event = trim((string) ($value['event'] ?? ''));
+
         AccountEventLog::record(
             $account,
             'phone_number_quality_update',
-            'info',
+            ($event === '' || in_array($event, self::THROUGHPUT_GOOD_NEWS, true)) ? 'info' : 'warning',
             [
-                'event'                                => $value['event'] ?? null,
+                'event'                                => $event !== '' ? $event : null,
                 'old_limit'                            => $value['old_limit'] ?? null,
                 'current_limit'                        => $value['current_limit'] ?? null,
                 'max_daily_conversations_per_business'  => $value['max_daily_conversations_per_business'] ?? null,

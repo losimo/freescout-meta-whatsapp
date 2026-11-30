@@ -193,7 +193,7 @@ class TextSurvivesAttachmentTest extends TestCase
         $client->shouldReceive('uploadMedia')->andReturn($this->ok());
         $client->shouldReceive('sendMedia')
             ->once()
-            ->with('+34611222333', 'image', 'm1', 'short enough', null)
+            ->with('+34611222333', 'image', 'm1', 'short enough', null, \Mockery::pattern('/^sending-thread-\d+-att-\d+$/'))
             ->andReturn($this->ok('wamid.caption'));
         $client->shouldReceive('markAsRead')->andReturn(['ok' => true, 'http_status' => 200]);
 

@@ -36,33 +36,24 @@ Si el pas 5 no funciona, comença per [Resolució de problemes](#resolució-de-p
 
 ## Captures de pantalla
 
-*Llistat de canals WhatsApp configurats:*
-
-![Llistat de comptes WhatsApp](docs/ca/accounts-list.png)
-
-*Alta d'un canal nou (formulari channel-first):*
-
-![Formulari d'alta del canal](docs/ca/add-channel.png)
-
-*Una conversa de WhatsApp tal com la veu un agent, amb el distintiu de canal que pinta el mateix FreeScout:*
-
-![Vista d'una conversa de WhatsApp](docs/ca/conversation-view.png)
-
-*Salut del compte, amb els botons de prova de connexió i subscripció del webhook:*
-
-![Panell de salut del compte](docs/ca/account-health.png)
-
-*Ajustos del mòdul: el registre detallat que s'encén durant una finestra i es conserva uns dies, si els registres d'auditoria desen els identificadors dels clients, i de qui vénen les notes automàtiques:*
-
-![Panell del registre detallat](docs/ca/detailed-log.png)
-
-*Avís a la conversa quan la finestra de 24 hores del client sembla caducada:*
-
-![Avís de finestra caducada](docs/ca/expired-window-banner.png)
-
-*Atenent una petició de dret de supressió: el que el mòdul guarda d'una persona, abans de decidir eliminar-ho:*
-
-![Pantalla de dret de supressió](docs/ca/erasure-screen.png)
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/ca/accounts-list.png"><img src="docs/ca/accounts-list.png" alt="Llistat de comptes WhatsApp"></a><br><sub>Llistat de canals WhatsApp configurats</sub></td>
+<td width="50%" valign="top"><a href="docs/ca/add-channel.png"><img src="docs/ca/add-channel.png" alt="Formulari d&#x27;alta del canal"></a><br><sub>Alta d'un canal nou (formulari channel-first)</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/ca/conversation-view.png"><img src="docs/ca/conversation-view.png" alt="Vista d&#x27;una conversa de WhatsApp"></a><br><sub>Una conversa de WhatsApp tal com la veu un agent, amb el distintiu de canal que pinta el mateix FreeScout</sub></td>
+<td width="50%" valign="top"><a href="docs/ca/account-health.png"><img src="docs/ca/account-health.png" alt="Panell de salut del compte"></a><br><sub>Salut del compte, amb els botons de prova de connexió i subscripció del webhook, i el darrer error que Meta ha comunicat per al número mateix</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/ca/detailed-log.png"><img src="docs/ca/detailed-log.png" alt="Panell del registre detallat"></a><br><sub>Ajustos del mòdul: el registre detallat que s'encén durant una finestra i es conserva uns dies, si es registren els errors que ha d'arreglar un administrador, si els registres d'auditoria desen els identificadors dels clients, i de qui vénen les notes automàtiques</sub></td>
+<td width="50%" valign="top"><a href="docs/ca/expired-window-banner.png"><img src="docs/ca/expired-window-banner.png" alt="Avís de finestra caducada"></a><br><sub>Avís a la conversa quan la finestra de 24 hores del client sembla caducada</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/ca/erasure-screen.png"><img src="docs/ca/erasure-screen.png" alt="Pantalla de dret de supressió"></a><br><sub>Atenent una petició de dret de supressió: el que el mòdul guarda d'una persona, abans de decidir eliminar-ho</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
 
 ## Abast de funcionalitats
 
@@ -90,6 +81,21 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.3.0
+
+- **Actualitzeu aquest mòdul abans d'actualitzar el FreeScout més enllà de la 1.8.253** (#78). La propera versió del FreeScout treu una columna que la 3.2.0 encara llegeix: amb aquell nucli la pantalla del dret de supressió no pot respondre cap sol·licitud, i cada fusió de clients registra una fallada que no ha passat. Aquesta versió pregunta a la base de dades si la columna hi és en lloc de fiar-se del número de versió, i s'ha provat amb el `master` del FreeScout i també amb la 1.8.253 i la 1.8.252. Ho va trobar [@MarkoD](https://github.com/MarkoD) el mateix dia que el canvi va arribar al nucli.
+- **Una resposta que Meta ha acceptat no s'envia mai dues vegades** (#74, #77). El registre d'un enviament ara s'escriu abans que la petició surti, així que una fallada després de la resposta de Meta ja no fa que el worker torni a enviar el missatge. Quan la petició ha sortit i no ha tornat cap resposta clara, el mòdul no endevina: l'agent rep una nota perquè ho comprovi amb el client, i el panell de salut del canal diu *encara sense confirmar*. Un canvi que potser notareu: una sobrecàrrega breu de Meta que abans es resolia sola reintentant ara demana a un agent que ho comprovi, que és el preu de no enviar mai el mateix missatge dues vegades. Dissenyat per [@MarkoD](https://github.com/MarkoD).
+- **La nota de l'agent per a un error de Meta ara diu què cal fer** (#67). Porta el codi de Meta, el seu títol i la seva explicació, i acaba amb una d'aquestes: envieu una plantilla, torneu-lo a enviar més tard, reviseu el fitxer, no cal fer res, o espereu un administrador. Abans deia que es llegís el registre del servidor, cosa que un agent normalment no pot fer.
+- **Un registre nou per als administradors, `metawhatsapp_errors`**, que podeu marcar a **Configuració » Alertes** per rebre'l per correu. Hi van els errors que apunten al compte, al número, a una plantilla o a un límit; les fallades de missatges dels quals el mòdul no té registre (#65); les restriccions i els bloquejos del compte; un missatge perdut perquè aquest FreeScout no pot desar l'identificador de WhatsApp de qui l'envia (#75); i una entrega signada amb un secret que no té cap canal, que és com es manifesta un secret de l'app que ha canviat (#58). Cada registre porta el codi i el títol de Meta i res que identifiqui un client. Té el seu propi interruptor a la pàgina de configuració del mòdul, activat per defecte.
+- **Un error que Meta reporta del número mateix**, com el `130429`, el límit de velocitat, es descartava sense cap línia al registre (#62). Ara es registra, i el panell de salut del canal el mostra com a *Últim error del número* fins que un enviament passa o arriba un missatge.
+- **Canviar el client ara s'endú el número de WhatsApp** (#76). Quan un agent passa una conversa de WhatsApp a un altre client, el número que ha escrit i el seu identificador de WhatsApp passen al client que l'agent ha triat, la llista de telèfons d'aquell client hi afegeix el número si no hi era, i una nota ho diu. El següent missatge d'aquell número arriba al client triat, i tornar enrere el torna a moure. El client anterior conserva la seva llista de telèfons i les seves altres converses; aquesta part queda oberta a la #76.
+- **Les peticions a Meta passen pel proxy i els temps d'espera del FreeScout** (#72). Darrere d'`APP_PROXY` abans no s'enviava res. La comprovació de certificats continua activa, així que darrere d'un proxy que inspecciona TLS cal afegir el seu certificat al magatzem de confiança del servidor.
+- **El registre del FreeScout ja no porta l'identificador de missatge de Meta** (#71), que conté el número de telèfon del client. Hi va una empremta en el seu lloc, i el README explica com passar d'ella a la conversa. El que envia Meta s'escriu només al registre detallat que activeu.
+- **Un compte de WhatsApp compartit amb una segona app** ja no veu refusats els esdeveniments del compte (#58), i **els mòduls que ajusten les converses amb els filtres del FreeScout** ara arriben també a les converses de WhatsApp (#56).
+- Correccions menors: la previsualització d'imatges surt només sota els fitxers de WhatsApp (#50), cada pàgina pregunta el canal a la base de dades una sola vegada (#54), els esdeveniments de cabal que Meta no documenta són avisos (#66), la targeta del mòdul enllaça a aquest repositori (#70), i la pàgina de configuració conserva el que heu triat quan un desament torna enrere.
+
+Gairebé tot el que hi ha aquí ho va trobar o dissenyar [@MarkoD](https://github.com/MarkoD). La llista completa és al [CHANGELOG](CHANGELOG.md).
+
 ## Novetats a la v3.2.0
 
 - **Una persona amb dos números de WhatsApp manté un sol historial** (#61). Qui té dos números té dos identificadors de negoci, i el mòdul només conservava el que havia arribat últim, així que cada missatge substituïa l'altra identitat. L'historial es partia en dos tan bon punt un d'aquells números s'amagava darrere d'un nom d'usuari, i un canvi d'identitat anunciat no trobava la fila que buscava. Ho va trobar [@MarkoD](https://github.com/MarkoD).
@@ -105,21 +111,6 @@ Queda fora d'abast:
 
 - **Correcció**: a PHP 8.5 el mòdul no enviava res. El `curl_close()` hi està desaprovat, el FreeScout converteix una desaprovació en excepció, i la crida era després de la petició, o sigui que Meta ja havia acceptat el missatge quan la tasca fallava. La fila que registra un enviament no s'escrivia mai, així que la comprovació que evita enviar dues vegades no podia saltar i cadascun dels tres intents tornava a enviar el missatge: qui el rebia podia rebre'l tres vegades mentre l'agent llegia que la resposta havia fallat. Reportat amb la traça sencera per [@szucher](https://github.com/szucher) (#69). Les instal·lacions amb PHP 8.4 o anterior no n'han estat afectades mai.
 
-## Novetats a la v3.1.0
-
-- **Les notes automàtiques del mòdul ara avisen els agents que ho havien demanat** (#64). Una resposta refusada, un missatge que Meta diu que no s'ha lliurat, un enviament que falla: la nota apareixia a la conversa i no avisava ningú, ni tan sols un agent subscrit a les notes. També s'avisa l'agent de qui ha fallat la resposta, que és l'avís que més importa aquí. Reportat amb tot el mecanisme per [@MarkoD](https://github.com/MarkoD).
-- **Les regles de Workflow que reaccionen quan s'afegeix una nota començaran a casar amb les notes del mòdul.** Ara disparem l'acció `conversation.note_added` del core, igual que una nota escrita a mà, així que els altres mòduls veuen les nostres com qualsevol altra. Si teniu una regla amb aquest disparador, mireu-la abans d'actualitzar.
-- **Qui signa una nota automàtica canvia a les instal·lacions que no han triat ningú** (#68). Abans era l'agent de qui parla la nota, i el FreeScout ensenya una nota al seu autor com si l'hagués escrita ell, així que l'agent llegia la frase del mòdul com a seva. Ara és el primer administrador de la instal·lació. L'usuari que trieu en aquella opció és també l'únic que no rep avís d'aquestes notes, així que un usuari de marcador que es digui Sistema o WhatsApp és la tria bona, i algú que treballa converses no.
-- **El registre d'esdeveniments del compte conserva el que promet el seu interruptor** (#66): restriccions, infraccions, bloquejos i rehabilitacions del compte, sortida forçada, avisos sobre límits d'enviament, sobre l'estat de compte d'empresa oficial i sobre una foto de perfil esborrada, canvis de cabal per número i la decisió de la revisió de polítiques. El text ja no promet la valoració de qualitat dels missatges, perquè Meta no envia cap webhook amb aquell valor; ara diu on es pot llegir.
-- **Una fallada que Meta reporta d'un missatge que el mòdul no pot casar ara s'escriu on es pot veure** (#65). Acabava en una línia de depuració, i el nivell de registre per defecte del FreeScout no escriu depuració, així que un missatge fallava i enlloc no se'n deia res.
-- **Una resposta refusada amb el canal apagat ja no es perd per un camí i es conserva per l'altre.** Refusada abans de ser encuada, esperava i sortia quan el canal tornava. Refusada uns segons més tard dins el job, no es tornava a enviar mai, i el client no rebia cap resposta.
-- **Un acusament de lectura ja no marca un missatge que el client ja havia vist contestat**, i en una conversa amb dos números d'un mateix client la resposta va a la persona que l'agent està llegint. Tres llocs decidien cadascun quin era el darrer missatge entrant, i Meta els lliura desordenats fins a set dies.
-- **L'interruptor de còpia per correu diu quan la instal·lació té aquella funció apagada per a tothom** (#57), en lloc de semblar una opció que fa alguna cosa.
-- **Un missatge que arriba a la cua amb dies de retard ja no obre una finestra que no hi és.** Meta no n'entrega mai cap tan vell, però un job reintentat després d'un endarreriment sí, i la seva marca de temps de debò es llençava, així que el rellotge el llegia com acabat d'arribar: l'agent tenia la casella de resposta lliure en una conversa que Meta tenia tancada, i la resposta tornava refusada. Ara només es rebutja una hora que cap missatge de WhatsApp pot portar, perquè creure's una marca vella només pot tancar la finestra, que és la veritat.
-- **L'esborrat treu el número també del nom del registre del client**, que és la còpia més visible de totes, i la pantalla ara diu quants dels registres que està a punt de canviar porten també altres dades, per exemple un contacte importat que resulta que porta aquell número. D'aquells registres només se'n treu la identitat esborrada.
-- **La targeta del mòdul té icona** (#63): un auricular blanc damunt el blau del FreeScout. Blau i no el verd de WhatsApp, i un auricular sol i no dins d'una bombolla, perquè aquella forma és marca de Meta i el blau diu que això és un mòdul del FreeScout i no un producte de WhatsApp. Demanada per [@MarkoD](https://github.com/MarkoD).
-- Els README i la pantalla de configuració ara diuen de qui és la marca i que aquest projecte no hi està afiliat.
-
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## Compatibilitat amb FreeScout
@@ -132,6 +123,8 @@ Les versions anteriors són a la [pàgina de releases](https://github.com/losimo
 Des de la 1.10.0 el mòdul fa servir l'API d'estats de conversa que FreeScout va afegir a la 1.8.234, perquè un estat aportat per un altre mòdul s'entengui en comptes de quedar classificat com a desconegut. En versions anteriors torna al comportament de sempre, que allà és exactament el correcte, perquè un nucli sense aquella API tampoc pot tenir estats personalitzats. No es trenca res, i la pantalla de configuració del canal us diu què ha trobat.
 
 Anar per sobre de la 1.8.234 val la pena pel seu compte: les 1.8.235, 1.8.236 i 1.8.237 tanquen problemes de seguretat del propi FreeScout. La 1.8.234 mateixa és també quan el sanititzador d'HTML del propi FreeScout va començar a admetre el tag `<code>`; en qualsevol versió anterior, el format monospace que aquest mòdul renderitza per al text entrant de WhatsApp (vegeu [Abast de funcionalitats](#abast-de-funcionalitats)) l'esborra el core en silenci, no el mòdul.
+
+**Abans d'actualitzar el FreeScout per sobre de la 1.8.253, actualitzeu aquest mòdul.** La versió posterior a la 1.8.253 treu la columna `customers.channel_id`, que les versions del mòdul fins a la 3.2.0 encara llegeixen: en aquell core la pantalla del dret de supressió falla i cada fusió de clients registra un error que no és cert. Aquesta versió mesura la base de dades en lloc de fiar-se del número de versió, perquè l'actualitzador del FreeScout substitueix els fitxers abans de fer córrer les migracions, i funciona a banda i banda. La mateixa versió eixampla els identificadors de WhatsApp a 191 caràcters, i el mòdul fa servir aquesta amplada tan bon punt la columna la té.
 
 ## Instal·lació
 
@@ -382,6 +375,26 @@ Tots els logs del mòdul porten el prefix `[MetaWhatsApp]`.
 ```bash
 grep MetaWhatsApp storage/logs/laravel-$(date +%Y-%m-%d).log
 ```
+
+Una línia sobre un missatge l'anomena per `message_fingerprint` i no per l'identificador de missatge de Meta, perquè aquest identificador porta el telèfon del client i el log del FreeScout és un lloc on la pantalla d'esborrat no arriba. L'empremta és `erased-` seguit del SHA-256 de l'identificador, el mateix valor que guarda una fila esborrada, així que qui tingui accés a la base de dades encara pot arribar a la conversa (afegiu-hi el prefix de taules si en feu servir):
+
+```sql
+-- MySQL / MariaDB
+SELECT conversation_id, thread_id, direction, created_at
+FROM meta_whatsapp_messages
+WHERE CONCAT('erased-', SHA2(wamid, 256)) = '<message_fingerprint>'
+   OR wamid = '<message_fingerprint>';
+
+-- PostgreSQL 11 and newer
+SELECT conversation_id, thread_id, direction, created_at
+FROM meta_whatsapp_messages
+WHERE 'erased-' || encode(sha256(convert_to(wamid, 'UTF8')), 'hex') = '<message_fingerprint>'
+   OR wamid = '<message_fingerprint>';
+```
+
+Un missatge del qual el mòdul no ha guardat cap fila (un missatge de grup, un sense remitent llegible, un estat de fallada d'un missatge enviat des d'un altre lloc) només es pot seguir amb el registre detallat, que desa la càrrega tal com l'envia Meta.
+
+**Perquè us arribin per correu els errors de Meta**, aneu a **Configuració » Alertes**, marqueu `metawhatsapp_errors` a la monitorització de registres i trieu cada quant. Aquest registre recull tots els errors que ha d'arreglar un administrador: un enviament refusat o fallit amb un codi que apunta al compte, al número, a una plantilla o a un límit, un error que Meta comunica per al número sense cap missatge associat (el límit de cabal n'és un), una fallada d'un missatge del qual el mòdul no té registre, i un esdeveniment del compte classificat com a error. Cada registre porta el codi i el títol de Meta, el canal i el número de la conversa, i mai un número de telèfon, un identificador de WhatsApp o el text d'un missatge. Un error que afecta un sol client, com la finestra de 24 hores tancada, es queda a la nota d'aquella conversa. L'interruptor d'aquest registre és a la pàgina de configuració del mòdul i està activat tret que el desactiveu; si el desactiveu, un error que Meta comunica per al número sense cap missatge es continua veient al panell de salut del canal fins que un enviament passa o arriba un missatge.
 
 ## Quan no és cosa del mòdul
 

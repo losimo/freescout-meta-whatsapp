@@ -36,8 +36,16 @@ class ServiceUsage
             ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)
             ->where('category', WhatsAppMessage::CATEGORY_SERVICE)
             // Meta bills per delivered message, so a send that failed costs
-            // nothing and counting it would inflate the figure.
-            ->where('status', '!=', WhatsAppMessage::STATUS_FAILED)
+            // nothing and counting it would inflate the figure. A list of what
+            // counts rather than of what does not (#77): `sending` arrived as a
+            // fifth status, a send nobody has confirmed, and the next status
+            // anybody adds is then not billable by default, which is the safe
+            // direction for a figure shown as a cost.
+            ->whereIn('status', [
+                WhatsAppMessage::STATUS_SENT,
+                WhatsAppMessage::STATUS_DELIVERED,
+                WhatsAppMessage::STATUS_READ,
+            ])
             ->count();
     }
 }

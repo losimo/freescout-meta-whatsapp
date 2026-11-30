@@ -487,4 +487,53 @@ class CustomerMatchingTest extends TestCase
         $this->assertFalse(CustomerMatcher::sameNumber('', '+34611222333'));
         $this->assertFalse(CustomerMatcher::sameNumber('12345', '+34611222333'), 'below the usable floor');
     }
+
+    /**
+     * The rewrite branch of the duplicate check (#60). When the record
+     * already holds the new number, in a spelling the core's own filter
+     * keeps, rewriting the old entry must not leave the number twice. Both
+     * orders, because the loop meets one or the other first. Only the branch
+     * that adds a number had a test (whole-release review of 3.2.0).
+     */
+    public function test_rewriting_onto_a_number_already_listed_leaves_it_once()
+    {
+        foreach ([['+34 655 444 777', '+34655444555'], ['+34655444555', '+34 655 444 777']] as $order) {
+            $customer = new Customer();
+            $customer->first_name = 'Two entries';
+            $customer->setPhones([
+                ['value' => $order[0], 'type' => Customer::PHONE_TYPE_WORK],
+                ['value' => $order[1], 'type' => Customer::PHONE_TYPE_MOBILE],
+            ]);
+            $customer->save();
+
+            $this->assertTrue(CustomerMatcher::movePhone($customer, '+34655444555', '+34655444777'));
+
+            $values = array_column($customer->getPhones(), 'value');
+            $this->assertCount(1, $values, 'the new number is on the record twice: ' . implode(', ', $values));
+            $this->assertTrue(CustomerMatcher::sameNumber($values[0], '+34655444777'));
+        }
+    }
+
+    /**
+     * On a core that keeps several rows, linking an identifier the customer
+     * already holds is the common case and nothing to report. Without the
+     * check before addChannel(), the core's null for "already there" was
+     * logged as the identifier belonging to somebody else, on every message.
+     */
+    public function test_linking_an_identifier_the_customer_already_holds_logs_nothing()
+    {
+        if (!\Modules\MetaWhatsApp\Support\CoreCompat::addChannelKeepsSeveral()) {
+            $this->markTestSkipped('this core overwrites the row; the check under test belongs to the other branch');
+        }
+
+        $customer = new Customer();
+        $customer->first_name = 'Linked once';
+        $customer->save();
+        CustomerMatcher::linkChannel($customer, WhatsAppAccount::CHANNEL_BSUID, 'US.HELD1');
+
+        \Log::spy();
+        CustomerMatcher::linkChannel($customer, WhatsAppAccount::CHANNEL_BSUID, 'US.HELD1');
+
+        \Log::shouldNotHaveReceived('warning');
+    }
 }

@@ -318,8 +318,8 @@ class IdentityChangeTest extends TestCase
     }
 
     /**
-     * customer_channel.channel_id is varchar(64) in the core and Meta's ids
-     * run longer. The module guards for it when learning one, and has to
+     * customer_channel.channel_id is 64 characters up to FreeScout 1.8.253,
+     * and Meta's ids run longer; the width is measured (#75). The module guards for it when learning one, and has to
      * guard here too: strict MySQL would fail the job and a lenient one would
      * truncate in silence, leaving a link no message can ever match.
      */
@@ -327,7 +327,7 @@ class IdentityChangeTest extends TestCase
     {
         $account  = $this->createTestAccount();
         $oldBsuid = 'US.13491208655302741918';
-        $newBsuid = 'US.' . str_repeat('9', 70);
+        $newBsuid = $this->bsuidTooLongForTheCore();
 
         $this->runJob($account, $this->inboundPayload($account, 'wamid.id15', $oldBsuid, 'Hola', [[
             'profile' => ['name' => 'Pau Ferrer'],

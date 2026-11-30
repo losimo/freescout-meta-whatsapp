@@ -167,6 +167,109 @@ class CustomerMatcher
     }
 
     /**
+     * Gives one identifier to the customer an agent chose (#76, step 1).
+     *
+     * The row changes owner and keeps its (channel, channel_id) pair, so the
+     * unique index cannot refuse it, the same move adoptChannelRows() makes
+     * on a merge. An identifier with no row yet is linked through
+     * linkChannel(), the one way in. Whoever held it before loses it: the
+     * core resolves a number to one customer anyway, and after this it is
+     * the one the agent chose last rather than the lowest id (MarkoD on #76).
+     *
+     * @return bool whether anything changed
+     */
+    public static function giveChannel(Customer $customer, int $channel, string $id): bool
+    {
+        if (strlen($id) > CoreCompat::customerChannelIdMax()) {
+            return false;
+        }
+
+        $row = CustomerChannel::where('channel', $channel)->where('channel_id', $id)->first();
+
+        if (!$row) {
+            self::linkChannel($customer, $channel, $id);
+
+            return self::holdsChannel($customer, $channel, $id);
+        }
+
+        if ((int) $row->customer_id === (int) $customer->id) {
+            return false;
+        }
+
+        $previousHolder = (int) $row->customer_id;
+
+        CustomerChannel::where('id', $row->id)->update(['customer_id' => $customer->id]);
+
+        self::unflagIdentifier($previousHolder, $id);
+
+        // The flag getChannels() reads, set the way adoptChannelRows() sets
+        // it when a customer receives rows without one. Half a flag, a
+        // channel with no identifier, counts as none where the column exists,
+        // because getChannels() up to 1.8.253 needs both (code review of #76).
+        $withId = CoreCompat::customersHaveChannelId();
+        if (!$customer->channel || ($withId && (string) $customer->channel_id === '')) {
+            $flag = ['channel' => $channel];
+            if (CoreCompat::customersHaveChannelId()) {
+                $flag['channel_id'] = $id;
+            }
+            Customer::where('id', $customer->id)->update($flag);
+            foreach ($flag as $column => $value) {
+                $customer->$column = $value;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The customer an identifier was just taken from no longer names it in
+     * its flag, where the flag can hold one (up to FreeScout 1.8.253): it
+     * points at the oldest row the customer still has, or at nothing. Left,
+     * the record would go on naming a number that now resolves to somebody
+     * else (code review of #76).
+     */
+    protected static function unflagIdentifier(int $customerId, string $id): void
+    {
+        if (!CoreCompat::customersHaveChannelId()) {
+            return;
+        }
+
+        $holder = Customer::find($customerId);
+        if (!$holder || (string) $holder->channel_id !== $id) {
+            return;
+        }
+
+        // $row and not another name: the guard on conversations.channel_id
+        // knows this one as a customer_channel row.
+        $row = CustomerChannel::where('customer_id', $customerId)->orderBy('id')->first();
+
+        Customer::where('id', $customerId)->update([
+            'channel'    => $row ? (int) $row->channel : null,
+            'channel_id' => $row ? $row->channel_id : null,
+        ]);
+    }
+
+    /**
+     * Adds a number to a customer's phone list unless it is there already in
+     * any spelling (#76, step 3): the duplicate check movePhone() gained in
+     * #60. Never takes anything off.
+     *
+     * @return bool whether the record changed; the caller saves it
+     */
+    public static function addPhone(Customer $customer, string $phone): bool
+    {
+        if (self::holdsNumber($customer, $phone)) {
+            return false;
+        }
+
+        $phones   = $customer->getPhones();
+        $phones[] = ['value' => $phone, 'type' => Customer::PHONE_TYPE_MOBILE];
+        $customer->setPhones($phones);
+
+        return true;
+    }
+
+    /**
      * Takes a number off a customer record, for the right-of-erasure screen.
      *
      * The module writes a number onto a record in two places, when it creates
@@ -314,8 +417,9 @@ class CustomerMatcher
      * two people.
      *
      * The first row always goes through addChannel(), because that is also
-     * what fills the customers.channel and customers.channel_id columns the
-     * core keeps as a flag for other modules.
+     * what sets the flag the core keeps on the customer for getChannels():
+     * customers.channel and customers.channel_id up to 1.8.253, and
+     * customers.channel alone from the release that drops channel_id (#78).
      */
     public static function linkChannel(Customer $customer, int $channel, string $id)
     {
@@ -392,12 +496,21 @@ class CustomerMatcher
      * here anyway on the absorbed number's next message; moving the row only
      * brings it forward. Found by the code review of 3.2.0.
      *
-     * The core also skips customers.channel / channel_id in the merge, a flag
-     * other modules read. A survivor without one (an e-mail-only record, say)
-     * gets the absorbed customer's, when it is one of ours; a survivor that
-     * has its own keeps it. Written by query and not by save(), because the
-     * core has already saved the survivor and a second save() would run its
-     * observers again for a single column pair.
+     * The core also skips the customer's channel flag in the merge, and
+     * getChannels() reads it: a customer with rows and no flag gets an empty
+     * list, so its channels vanish from the profile. A survivor without one
+     * (an e-mail-only record, say) gets the absorbed customer's, when it is
+     * one of ours; a survivor that has its own keeps it. Up to FreeScout
+     * 1.8.253 the flag is the pair customers.channel / channel_id; from the
+     * release that drops channel_id it is `channel` alone (#78), and this
+     * writes only what the table has. Written by query and not by save(),
+     * because the core has already saved the survivor and a second save()
+     * would run its observers again for one flag.
+     *
+     * Moving the rows and setting the flag are two steps that fail apart.
+     * Rows that moved stay moved, so a failure to set the flag is logged here
+     * as what it is, and only a failure to move the rows reaches the merge
+     * listener's message.
      *
      * @return int the number of rows moved
      */
@@ -413,16 +526,39 @@ class CustomerMatcher
             ->whereIn('channel', $ours)
             ->update(['customer_id' => $survivor->id]);
 
-        // A flag with a channel and no identifier is no flag at all, and other
-        // modules read the pair, so half of one counts as none.
-        $survivorHasFlag = $survivor->channel && (string) $survivor->channel_id !== '';
+        try {
+            self::flagSurvivor($survivor, $absorbed, $ours);
+        } catch (\Throwable $e) {
+            Log::error('[MetaWhatsApp] Customer merge: the WhatsApp identifiers moved, but the customer\'s channel flag could not be set, so its channels may not show on the profile', [
+                'survivor_id' => $survivor->id,
+                'absorbed_id' => $absorbed->id,
+                'moved'       => $moved,
+                // The class and the driver's code, not the message: on a
+                // core that still has the column, the failed statement
+                // carries the identifier it was writing.
+                'error'       => get_class($e),
+                'error_code'  => (string) $e->getCode(),
+            ]);
+        }
 
-        if ($survivorHasFlag) {
-            return $moved;
+        return $moved;
+    }
+
+    /**
+     * The flag half of adoptChannelRows(). With the column, a channel and no
+     * identifier is no flag at all, because other modules read the pair, so
+     * half of one counts as none; without it, the channel is the whole flag.
+     */
+    private static function flagSurvivor(Customer $survivor, Customer $absorbed, array $ours): void
+    {
+        $withId = CoreCompat::customersHaveChannelId();
+
+        if ($survivor->channel && (!$withId || (string) $survivor->channel_id !== '')) {
+            return;
         }
 
         $flag = null;
-        if (in_array((int) $absorbed->channel, $ours, true) && (string) $absorbed->channel_id !== '') {
+        if (in_array((int) $absorbed->channel, $ours, true) && (!$withId || (string) $absorbed->channel_id !== '')) {
             $flag = ['channel' => (int) $absorbed->channel, 'channel_id' => (string) $absorbed->channel_id];
         } else {
             // The absorbed customer's flag is not ours to copy (another chat
@@ -442,13 +578,18 @@ class CustomerMatcher
             }
         }
 
-        if ($flag) {
-            Customer::where('id', $survivor->id)->update($flag);
-            $survivor->channel    = $flag['channel'];
-            $survivor->channel_id = $flag['channel_id'];
+        if (!$flag) {
+            return;
         }
 
-        return $moved;
+        if (!$withId) {
+            unset($flag['channel_id']);
+        }
+
+        Customer::where('id', $survivor->id)->update($flag);
+        foreach ($flag as $column => $value) {
+            $survivor->$column = $value;
+        }
     }
 
     /** Does this customer already hold exactly this identifier on this channel? */

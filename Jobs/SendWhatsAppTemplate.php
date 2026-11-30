@@ -15,6 +15,7 @@ use Modules\MetaWhatsApp\Support\AgentNotifications;
 use Modules\MetaWhatsApp\Support\DeliveryFailure;
 use Modules\MetaWhatsApp\Support\OutboundFailure;
 use Modules\MetaWhatsApp\Support\OutboundGuard;
+use Modules\MetaWhatsApp\Support\OutboundRecord;
 
 /**
  * Mirall de SendWhatsAppMessage per al mecanisme de recuperació: envia una
@@ -106,6 +107,17 @@ class SendWhatsAppTemplate implements ShouldQueue
     /** The job itself. Everything it writes is flushed by handle(). */
     protected function run()
     {
+        // First of all, before the channel is even looked at (code review of
+        // #77): a reply that already has its row is done, and a run that
+        // reaches the inactive-channel branch below with a row still
+        // `sending` would settle a send Meta may have delivered as failed,
+        // "nothing was sent".
+        if (OutboundRecord::textExists($this->threadId)) {
+            // See the text job: still `sending` is a send nobody saw finish (#77).
+            OutboundRecord::noteIfUnconfirmed($this->threadId);
+            return;
+        }
+
         $account = OutboundGuard::accountForSending(
             $this->accountId,
             $this->threadId,
@@ -130,15 +142,6 @@ class SendWhatsAppTemplate implements ShouldQueue
                     $this->recordFailure($this->accountId, $thread, 'account_inactive');
                 }
             }
-            return;
-        }
-
-        // Idempotència autoritativa: un thread només s'envia una vegada.
-        if (WhatsAppMessage::where('thread_id', $this->threadId)
-            ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)
-            ->whereNull('attachment_id')
-            ->exists()
-        ) {
             return;
         }
 
@@ -199,29 +202,41 @@ class SendWhatsAppTemplate implements ShouldQueue
             return;
         }
 
-        $result = $this->makeClient($account)->sendTemplate(
-            $this->toPhone,
-            $templateName,
-            $templateLang,
-            $bodyParams
-        );
-
-        if ($result['ok']) {
-            WhatsAppMessage::create([
-                'wamid'           => $result['wamid'],
-                'account_id'      => $account->id,
-                'conversation_id' => $thread->conversation_id,
-                'thread_id'       => $thread->id,
-                'contact_phone'   => $this->toPhone,
-                'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
-                'category'        => WhatsAppMessage::CATEGORY_TEMPLATE,
-                'status'          => WhatsAppMessage::STATUS_SENT,
-            ]);
+        // The row first, then the call (#77), as in the text job.
+        // The client before the row, as in the text job.
+        $client = $this->makeClient($account);
+        $row    = OutboundRecord::begin($account->id, $thread, $this->toPhone, WhatsAppMessage::CATEGORY_TEMPLATE);
+        // Anything that throws between the row and Meta's answer: the row
+        // stays `sending`, and the worker's retry comes within seconds, well
+        // inside the window in which noteIfUnconfirmed() stays silent, so the
+        // reply would be lost with nobody told (whole-release review of
+        // 3.3.0). Whether the request left cannot be known here, so it is the
+        // unconfirmed case: not sent again, and the agent is told.
+        try {
+            $result = $client->sendTemplate(
+                $this->toPhone,
+                $templateName,
+                $templateLang,
+                $bodyParams,
+                $row->wamid
+            );
+        } catch (\Throwable $e) {
+            OutboundRecord::unconfirmed($row, $thread, get_class($e));
             return;
         }
 
-        // Errors transitoris (5xx, xarxa): reintent via $tries, sense fila.
+        if ($result['ok']) {
+            OutboundRecord::sent($row, $result['wamid']);
+            return;
+        }
+
+        if (!empty($result['ambiguous'])) {
+            OutboundRecord::unconfirmed($row, $thread, (string) $result['error_message']);
+            return;
+        }
+
         if ($result['transient']) {
+            OutboundRecord::abandon($row);
             throw new \RuntimeException(
                 '[MetaWhatsApp] Transient error sending template to Meta: ' . $result['error_message']
             );
@@ -236,7 +251,9 @@ class SendWhatsAppTemplate implements ShouldQueue
             DeliveryFailure::SUBJECT_TEMPLATE,
             $result['error_code'],
             $result['error_message'],
-            ['thread_id' => $thread->id]
+            ['thread_id' => $thread->id],
+            null,
+            $result['error_title'] ?? null
         );
 
         if (DeliveryFailure::isInvalidToken($result['error_code'])) {
@@ -247,7 +264,7 @@ class SendWhatsAppTemplate implements ShouldQueue
             ]);
         }
 
-        $this->recordFailure($account->id, $thread, (string) $result['error_code']);
+        $this->recordFailure($account->id, $thread, (string) $result['error_code'], ['title' => $result['error_title'] ?? null, 'details' => $result['error_details'] ?? null]);
     }
 
     /**
@@ -260,9 +277,9 @@ class SendWhatsAppTemplate implements ShouldQueue
     }
 
     /** See the same method in the text job: the shared part is OutboundFailure (T04). */
-    protected function recordFailure(int $accountId, Thread $thread, string $errorCode)
+    protected function recordFailure(int $accountId, Thread $thread, string $errorCode, array $meta = [])
     {
-        OutboundFailure::record($accountId, $thread, $errorCode, $this->toPhone);
+        OutboundFailure::record($accountId, $thread, $errorCode, $this->toPhone, null, false, $meta);
     }
 
     /**
@@ -284,14 +301,13 @@ class SendWhatsAppTemplate implements ShouldQueue
         Log::error('[MetaWhatsApp] SendWhatsAppTemplate failed permanently', [
             'account_id' => $this->accountId,
             'thread_id'  => $this->threadId,
-            'error'      => $e->getMessage(),
+            'error'      => \Modules\MetaWhatsApp\Support\Logger::describe($e),
         ]);
 
-        $exists = WhatsAppMessage::where('thread_id', $this->threadId)
-            ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)
-            ->whereNull('attachment_id')
-            ->exists();
-        if (!$exists) {
+        $exists = OutboundRecord::textExists($this->threadId);
+        if ($exists) {
+            OutboundRecord::noteIfUnconfirmed($this->threadId);
+        } else {
             // Same reason as the !$account branch above: a job that
             // exhausted its retries can still land here after an erasure,
             // and recordFailure() would write the phone straight back.

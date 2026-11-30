@@ -176,4 +176,109 @@ class CoreCompat
 
         return $has;
     }
+
+    /**
+     * Does this core's `customers` table still carry the `channel_id` column?
+     *
+     * Up to 1.8.253 the core kept a pair of columns on the customer,
+     * `channel` and `channel_id`, as a flag meaning "this customer has rows
+     * in customer_channel", and `addChannel()` filled both. FreeScout's
+     * `master` drops `channel_id` (freescout-help-desk/freescout@c5874d9, in
+     * the migration `2026_11_29_010101_adjust_channel_id_columns`), so from
+     * the release that ships it the flag is `channel` alone and holds no
+     * identifier. On that core a query that names the column fails, and this
+     * module named it in the erasure screen and in the customer merge (#78).
+     *
+     * Asked of the database for the same reason as the gate above: the
+     * updater replaces the files before it runs the migrations, so the
+     * version number cannot say which side of the drop a database is on.
+     * Asked once per process; a worker that started before the migration
+     * goes on believing the column is there, and its next query that names
+     * it fails until the worker restarts, which the core's after-update
+     * command asks for.
+     *
+     * CustomerMatcher and PersonalDataErasure are the only files that name
+     * the column, and a guard holds that both ask this first.
+     */
+    public static function customersHaveChannelId(): bool
+    {
+        static $has = null;
+
+        if ($has === null) {
+            $has = Schema::hasColumn('customers', 'channel_id');
+        }
+
+        return $has;
+    }
+
+    /** What customer_channel.channel_id held up to FreeScout 1.8.253. */
+    const CUSTOMER_CHANNEL_ID_FALLBACK = 64;
+
+    /**
+     * How many characters customer_channel.channel_id holds on this database.
+     *
+     * 64 up to FreeScout 1.8.253, 191 from the release after it (#5860,
+     * asked for by this module because a WhatsApp BSUID runs to the country
+     * code, a period and up to 128 characters, with ENT in between for a
+     * parent one; #75). Measured and not read off the version, for the reason
+     * above: the updater replaces the files before it runs the migrations.
+     * And measured rather than tried, because FreeScout runs MySQL outside
+     * strict mode, where a value too long for the column is cut and stored
+     * without a word: two identifiers sharing their first 64 characters would
+     * then collide on the unique index with a value belonging to neither.
+     *
+     * When the database will not say, the old width: refusing an identifier
+     * that would have fit is logged and costs a link, while storing one that
+     * does not fit corrupts it. A real answer is kept for the process; the
+     * fallback is not, so one failed query does not leave a worker refusing
+     * IDs for the rest of its life (code review of #75). A worker started
+     * before the core's migration keeps the old width until it restarts,
+     * which the core's after-update command asks for.
+     */
+    public static function customerChannelIdMax(): int
+    {
+        static $max = null;
+
+        if ($max === null) {
+            $measured = self::columnLength('customer_channel', 'channel_id');
+            if ($measured === null) {
+                return self::CUSTOMER_CHANNEL_ID_FALLBACK;
+            }
+            $max = $measured;
+        }
+
+        return $max;
+    }
+
+    /** A string column's width from the database's own catalogue, or null. */
+    protected static function columnLength(string $table, string $column): ?int
+    {
+        try {
+            $connection = \DB::connection();
+            $name       = $connection->getTablePrefix() . $table;
+
+            switch ($connection->getDriverName()) {
+                case 'mysql':
+                    $row = $connection->selectOne(
+                        'SELECT CHARACTER_MAXIMUM_LENGTH AS len FROM information_schema.COLUMNS'
+                            . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+                        [$name, $column]
+                    );
+                    break;
+                case 'pgsql':
+                    $row = $connection->selectOne(
+                        'SELECT character_maximum_length AS len FROM information_schema.columns'
+                            . ' WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?',
+                        [$name, $column]
+                    );
+                    break;
+                default:
+                    return null;
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $row && $row->len ? (int) $row->len : null;
+    }
 }

@@ -191,35 +191,32 @@ class ConversationIdentity
         return !CustomerMatcher::sameNumber($held, $phone);
     }
 
+    /** The number the core's column says this conversation is held with, or null. */
+    public static function heldNumber(Conversation $conversation): ?string
+    {
+        if (!CoreCompat::conversationsHaveChannelId() || (int) $conversation->channel !== WhatsAppAccount::CHANNEL) {
+            return null;
+        }
+
+        $held = (string) $conversation->channel_id;
+
+        return $held !== '' ? $held : null;
+    }
+
     /**
-     * Forgets which number a conversation is held with, because it is no
-     * longer that person's conversation.
+     * The number a conversation is held with after an agent changed its
+     * customer (#76, step 2): the number that wrote, so the core's column
+     * and this module's reply path agree. Reading 1 of #76, settled with
+     * MarkoD: the number is the fact and the customer card is what the agent
+     * corrected. A conversation held with a business-scoped ID alone gets
+     * null, the rule at the top of this class.
      *
-     * FreeScout's "change customer" writes the new customer and nothing else
-     * (`Conversation::changeCustomer()`, read on 1.8.253), so the identifier
-     * stays behind pointing at the previous customer's number, and
-     * `getChannelId()` hands it out as the one a reply goes to. A number that
-     * resolves to one person on a conversation that now belongs to another is
-     * the worst shape this column can take, and it is the shape an ordinary
-     * correction by an agent produces.
-     *
-     * Emptying it rather than guessing a replacement: the core then falls
-     * back to the new customer's own channel row, which is what every
-     * conversation did before this column existed. That is not always the
-     * right number: when the new customer holds several, the core returns the
-     * one added last, which may not be the one this conversation was held
-     * with. Our own reply path refuses to guess in that same case. Whether
-     * the column should keep a number the new customer also holds, or
-     * whether this method should exist at all, depends on what an agent
-     * means by changing the customer, which is the open question in #76.
-     *
-     * The module's own reply path does not read the column: it answers the
-     * conversation's last inbound number, and after a change of customer that
-     * is still the previous person's. The two disagree on purpose until #76
-     * is answered; this is written down so the next reader does not take the
-     * disagreement for an oversight.
+     * By id rather than through save(), because this runs inside the core's
+     * own event: saving the model would write back whatever else the caller
+     * had changed on it. The copy in memory follows, so the rest of the
+     * request does not read a value the database no longer has.
      */
-    public static function forget(Conversation $conversation): bool
+    public static function hold(Conversation $conversation, ?string $phone): bool
     {
         if (!CoreCompat::conversationsHaveChannelId()) {
             return false;
@@ -229,19 +226,14 @@ class ConversationIdentity
             return false;
         }
 
-        if ((string) $conversation->channel_id === '') {
+        $value = $phone !== null && $phone !== '' ? $phone : null;
+
+        if ((string) $conversation->channel_id === (string) $value) {
             return false;
         }
 
-        // By id rather than through save(), because this runs inside the
-        // core's own event: saving the model here would write back whatever
-        // else the caller had changed on it, and there is no reason for this
-        // to touch anything but the one column.
-        Conversation::where('id', $conversation->id)->update(['channel_id' => null]);
-
-        // And the copy in memory, so the rest of the request does not go on
-        // reading a value the database no longer has.
-        $conversation->channel_id = null;
+        Conversation::where('id', $conversation->id)->update(['channel_id' => $value]);
+        $conversation->channel_id = $value;
 
         return true;
     }

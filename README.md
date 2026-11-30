@@ -37,33 +37,24 @@ If step 5 doesn't work, start with [Troubleshooting](#troubleshooting) and [When
 
 ## Screenshots
 
-*List of configured WhatsApp channels:*
-
-![WhatsApp accounts list](docs/en/accounts-list.png)
-
-*Adding a new channel (channel-first form):*
-
-![Add channel form](docs/en/add-channel.png)
-
-*A WhatsApp conversation as an agent sees it, with the channel badge FreeScout renders natively:*
-
-![WhatsApp conversation view](docs/en/conversation-view.png)
-
-*Per-account health snapshot, with the live connection test and webhook subscription buttons:*
-
-![Account health panel](docs/en/account-health.png)
-
-*Module settings: detailed logging switched on for a window and kept for a number of days, whether audit records keep a customer's identifiers, and who the module's automatic notes come from:*
-
-![Detailed logging panel](docs/en/detailed-log.png)
-
-*Expired-window banner shown in a conversation when the 24h customer window looks closed:*
-
-![Expired window banner](docs/en/expired-window-banner.png)
-
-*Answering a right-of-erasure request: what the module holds about one person, before deciding to erase it:*
-
-![Right of erasure screen](docs/en/erasure-screen.png)
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/en/accounts-list.png"><img src="docs/en/accounts-list.png" alt="WhatsApp accounts list"></a><br><sub>List of configured WhatsApp channels</sub></td>
+<td width="50%" valign="top"><a href="docs/en/add-channel.png"><img src="docs/en/add-channel.png" alt="Add channel form"></a><br><sub>Adding a new channel (channel-first form)</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/en/conversation-view.png"><img src="docs/en/conversation-view.png" alt="WhatsApp conversation view"></a><br><sub>A WhatsApp conversation as an agent sees it, with the channel badge FreeScout renders natively</sub></td>
+<td width="50%" valign="top"><a href="docs/en/account-health.png"><img src="docs/en/account-health.png" alt="Account health panel"></a><br><sub>Per-account health snapshot, with the live connection test and webhook subscription buttons, and the last error Meta reported for the number itself</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/en/detailed-log.png"><img src="docs/en/detailed-log.png" alt="Detailed logging panel"></a><br><sub>Module settings: detailed logging switched on for a window and kept for a number of days, whether the errors an administrator has to fix are recorded, whether audit records keep a customer's identifiers, and who the module's automatic notes come from</sub></td>
+<td width="50%" valign="top"><a href="docs/en/expired-window-banner.png"><img src="docs/en/expired-window-banner.png" alt="Expired window banner"></a><br><sub>Expired-window banner shown in a conversation when the 24h customer window looks closed</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/en/erasure-screen.png"><img src="docs/en/erasure-screen.png" alt="Right of erasure screen"></a><br><sub>Answering a right-of-erasure request: what the module holds about one person, before deciding to erase it</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
 
 ## Feature scope
 
@@ -91,6 +82,21 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.3.0
+
+- **Update this module before you update FreeScout past 1.8.253** (#78). The next FreeScout release removes a column that 3.2.0 still reads: on that core the right-of-erasure screen cannot answer a request, and every customer merge logs a failure that did not happen. This release asks the database whether the column is there instead of trusting the version number, and was tested on FreeScout's `master` as well as on 1.8.253 and 1.8.252. Found by [@MarkoD](https://github.com/MarkoD) the day the change reached the core.
+- **A reply Meta has accepted is never sent twice** (#74, #77). The record of a send is now written before the request leaves, so a failure after Meta's answer no longer makes the worker send the message again. When the request left and no clear answer came back, the module does not guess: the agent gets a note to check with the customer, and the channel's health panel says *not confirmed yet*. One change you may notice: a brief overload at Meta that used to recover on its own by retrying now asks an agent to check, which is the price of never sending the same message twice. Designed by [@MarkoD](https://github.com/MarkoD).
+- **The agent's note for a Meta error now says what to do** (#67). It carries Meta's code, its title and its explanation, and ends with one of: send a template, send it again later, check the file, nothing to do, or wait for an administrator. Before, it said to read the server log, which an agent usually cannot.
+- **A new log for administrators, `metawhatsapp_errors`**, which you can tick under **Settings » Alerts** to be e-mailed. It takes the errors that point at the account, the number, a template or a limit; failures for messages the module has no record of (#65); account restrictions and bans; a message lost because this FreeScout cannot hold the sender's WhatsApp ID (#75); and a delivery signed with a secret no channel holds, which is how a changed app secret shows up (#58). Each record holds Meta's code and title and nothing that identifies a customer. It has its own switch on the module's settings page, on by default.
+- **An error Meta reports for the number itself**, such as `130429`, the rate limit, was dropped without one line in the log (#62). It is now logged, and the channel's health panel shows it as *Last error for the number* until a send goes through or a message arrives.
+- **Change customer now takes the WhatsApp number with it** (#76). After an agent moves a WhatsApp conversation to another customer, the number that wrote and its WhatsApp ID move to the customer the agent chose, that customer's phone list gets the number if it was missing, and a note says so. The next message from that number arrives on the chosen customer, and changing back moves it back. The previous customer keeps their phone list and their other conversations; that part stays open on #76.
+- **Requests to Meta go through FreeScout's proxy and timeouts** (#72). Behind `APP_PROXY` nothing could be sent before. Certificate checks stay on, so behind a proxy that inspects TLS, add its certificate to the server's trust store.
+- **FreeScout's log no longer carries Meta's message ID** (#71), which contains the customer's phone number. A fingerprint takes its place, and the README shows how to get from it to the conversation. The payloads Meta sends are written only to the detailed log you switch on.
+- **A WhatsApp account shared with a second app** no longer has its account events refused (#58), and **modules that adjust conversations through FreeScout's filters** now reach WhatsApp conversations too (#56).
+- Smaller fixes: the image preview appears only under WhatsApp media (#50), each page asks the database for its channel once (#54), throughput events Meta does not document are warnings (#66), the module card links to this repository (#70), and the settings page keeps what you chose when a save is sent back.
+
+Almost every item above was found or designed by [@MarkoD](https://github.com/MarkoD). The full list is in the [CHANGELOG](CHANGELOG.md).
+
 ## What's new in v3.2.0
 
 - **One person with two WhatsApp numbers keeps one history** (#61). Somebody with two numbers has two business-scoped IDs, and the module kept only whichever had arrived last, so each message replaced the other identity. The history split in two the moment one of those numbers went behind a username, and an announced change of identity missed the row it was looking for. Found by [@MarkoD](https://github.com/MarkoD).
@@ -106,21 +112,6 @@ Out of scope:
 
 - **Fix**: on PHP 8.5 the module sent nothing. `curl_close()` is deprecated in that version, FreeScout raises a deprecation as an exception, and the call sat after the request, so Meta had already accepted the message when the job failed. The row that records a send was never written, so the check against sending twice could not fire and each of the three attempts sent the message again: a recipient could receive it three times while the agent read that the reply had failed. Reported with a full stack trace by [@szucher](https://github.com/szucher) (#69). Installations on PHP 8.4 or older were never affected.
 
-## What's new in v3.1.0
-
-- **The module's automatic notes now notify the agents who asked to be told** (#64). A refused reply, a message Meta reported as undelivered, a send that failed: the note appeared in the conversation and nothing told anyone it was there, not even an agent subscribed to notes. The agent whose reply failed is told too, which is the notification that matters most here. Reported with the whole mechanism by [@MarkoD](https://github.com/MarkoD).
-- **Workflow rules that react to a note being added will start matching the module's notes.** The module now fires the core's `conversation.note_added` action, the way a note typed by hand does, so other modules see ours like any other note. If you have a rule on that trigger, look at it before updating.
-- **Who signs an automatic note changed on installations that never chose anybody** (#68). It used to be the agent the note is about, and FreeScout renders a note to its own author as if they had written it, so the agent read the module's sentence as their own. It is the installation's first administrator now. The user you pick on that setting is also the one user not notified about these notes, so a placeholder called System or WhatsApp is the right choice and somebody who works conversations is not.
-- **The account events record keeps what its switch promises** (#66): account restrictions, violations, bans and reinstatements, offboarding, alerts about messaging limits, Official Business Account status and a deleted business profile photo, throughput changes per number, and the policy review decision. The text no longer promises the messaging quality rating, because Meta sends no webhook for it at all; it says where to read it instead.
-- **A failure Meta reports for a message this module cannot match is now written where it can be seen** (#65). It ended in a debug line, and FreeScout's default log level does not write debug, so a message failed and nothing anywhere said so.
-- **A reply refused while the channel was switched off is no longer lost on one path and kept on the other.** Refused before dispatching, it waited and went out when the channel came back. Refused seconds later inside the job, it was never sent again, and the customer got no answer at all.
-- **A read receipt no longer ticks a message the customer had already seen answered**, and on a conversation holding two of a customer's numbers the reply goes to the person the agent is reading. Three places each decided which inbound message was the last one, and Meta delivers out of order for up to seven days.
-- **The E-mail copy switch says when the installation has that feature switched off for everybody** (#57), instead of looking like a setting that does something.
-- **A message that reaches the queue days late no longer opens a window that is not there.** Meta never delivers one that old, but a job retried after a backlog does, and its real timestamp was being thrown away, so the clock read the message as having just arrived: the agent got the free-form reply box on a conversation Meta had closed, and the reply came back refused. Only a time no WhatsApp message can carry is rejected now, because believing an old one can only close the window, which is the truth.
-- **The erasure takes the number off the customer record's name too**, which is the most visible copy of all, and the screen now says how many of the records it is about to change hold other data as well, such as an imported contact that happens to carry the number. Only the erased identity comes off those records.
-- **The module card has an icon** (#63): a white handset on FreeScout blue. Blue rather than WhatsApp green, and a handset on its own rather than one inside a speech bubble, because that shape is Meta's trademark and the blue says this is a FreeScout module and not a WhatsApp product. Asked for by [@MarkoD](https://github.com/MarkoD).
-- The READMEs and the settings screen now name the trademark owner and say that this project is not affiliated with them.
-
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## FreeScout compatibility
@@ -135,6 +126,8 @@ From 1.10.0 the module uses the conversation status API that FreeScout added in 
 Newer than 1.8.234 is worth having on its own: 1.8.235, 1.8.236 and 1.8.237 each closed security issues in FreeScout. 1.8.234 itself is also where FreeScout's own HTML sanitizer started allowing the `<code>` tag; on anything older, the monospace formatting this module renders for inbound WhatsApp text (see [Feature scope](#feature-scope)) gets silently stripped by the core, not by this module.
 
 1.8.252 is worth having for a reason that belongs to this module: it is the release where FreeScout's own sidebar stopped offering **New Conversation** on a mailbox that is not connected, which is what a WhatsApp mailbox is. Until then the module hid that button with a stylesheet rule, and the rule still ships because the module still supports 1.8.234 and up; from 1.8.252 it matches nothing. Starting a conversation by hand was refused server-side on every supported version anyway, so this changes what you see rather than what you can do.
+
+**Before you update FreeScout past 1.8.253, update this module.** The release after 1.8.253 removes the `customers.channel_id` column, which module versions up to 3.2.0 still read: on that core their right-of-erasure screen fails and every customer merge logs a false error. This version measures the database instead of trusting the version number, because FreeScout's updater replaces the files before it runs the migrations, and works on both sides. The same release widens WhatsApp IDs to 191 characters, and the module uses that width as soon as the column has it.
 
 ## Installation
 
@@ -390,6 +383,26 @@ All module logs carry the `[MetaWhatsApp]` prefix.
 ```bash
 grep MetaWhatsApp storage/logs/laravel-$(date +%Y-%m-%d).log
 ```
+
+A line about a message names it by `message_fingerprint` and not by Meta's message ID, because that ID carries the customer's phone number and FreeScout's log is a place the erasure screen cannot reach. The fingerprint is `erased-` followed by the SHA-256 of the ID, the same value an erased row keeps, so it still leads to the conversation for anyone with database access (add your table prefix if you use one):
+
+```sql
+-- MySQL / MariaDB
+SELECT conversation_id, thread_id, direction, created_at
+FROM meta_whatsapp_messages
+WHERE CONCAT('erased-', SHA2(wamid, 256)) = '<message_fingerprint>'
+   OR wamid = '<message_fingerprint>';
+
+-- PostgreSQL 11 and newer
+SELECT conversation_id, thread_id, direction, created_at
+FROM meta_whatsapp_messages
+WHERE 'erased-' || encode(sha256(convert_to(wamid, 'UTF8')), 'hex') = '<message_fingerprint>'
+   OR wamid = '<message_fingerprint>';
+```
+
+A message the module kept no row for (a group message, one with no readable sender, a failed status for a message sent from elsewhere) can only be traced through detailed logging, which records the payload as Meta sent it.
+
+**To be e-mailed about Meta errors**, go to **Settings » Alerts**, tick `metawhatsapp_errors` under logs monitoring and choose how often. That log holds every error an administrator has to fix: a refused or failed send whose code points at the account, the number, a template or a limit, an error Meta reports for the number with no message attached (the rate limit is one), a failure for a message the module has no record of, and an account event rated as an error. Each record carries Meta's code and title, the channel and the conversation number, and never a phone number, a WhatsApp ID or a message's text. An error about one customer only, such as a closed 24-hour window, stays in that conversation's note. The switch for this log is on the module's settings page and is on unless you turn it off; with it off, an error Meta reports for the number with no message still shows on the channel's health panel until a send goes through or a message arrives.
 
 ## When it is not the module
 

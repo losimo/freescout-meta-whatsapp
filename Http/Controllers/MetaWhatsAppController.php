@@ -10,6 +10,7 @@ use Modules\MetaWhatsApp\Http\Requests\WhatsAppAccountRequest;
 use Modules\MetaWhatsApp\Jobs\SendWhatsAppTemplate;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
+use Modules\MetaWhatsApp\Support\ErrorRecord;
 use Modules\MetaWhatsApp\Support\ServiceUsage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\AccountEventLog;
@@ -94,6 +95,11 @@ class MetaWhatsAppController extends Controller
         if (!$request->input('audit_keep_identifiers')) {
             IdentityChangeAudit::setKeepsIdentifiers(false);
         }
+        // Only when the box travelled: the switch is on by default, so a
+        // request that never carried it must not turn it off (#67).
+        if ($request->has('meta_errors') && !$request->input('meta_errors')) {
+            ErrorRecord::setEnabled(false);
+        }
         // And the detailed log, the third "off" on this form: it writes
         // message details to storage/logs, where the erasure screen does not
         // reach, so turning it off lands on every save too (external review
@@ -125,7 +131,10 @@ class MetaWhatsAppController extends Controller
         if ($noteAuthor !== '' && !NoteAuthor::isSelectable((int) $noteAuthor)) {
             \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.note_author_unknown'));
 
-            return redirect()->route('metawhatsapp.settings');
+            // withInput(), like a failed validate(): the form shows the window
+            // and retention that were chosen, so saving again after fixing
+            // this field does not quietly drop them.
+            return redirect()->route('metawhatsapp.settings')->withInput();
         }
 
         // Turning the detailed log on without being able to write to
@@ -139,11 +148,14 @@ class MetaWhatsAppController extends Controller
         if ($request->filled('debug_window') && $request->debug_window !== 'off' && !is_writable(storage_path('logs'))) {
             \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.env_logs_detail'));
 
-            return redirect()->route('metawhatsapp.settings');
+            return redirect()->route('metawhatsapp.settings')->withInput();
         }
 
         \Option::set(AccountEventLog::OPTION_ENABLED, $request->input('account_events') ? '1' : '');
         IdentityChangeAudit::setKeepsIdentifiers((bool) $request->input('audit_keep_identifiers'));
+        if ($request->has('meta_errors')) {
+            ErrorRecord::setEnabled((bool) $request->input('meta_errors'));
+        }
 
         // The dropdown always travels, so an absent field is not somebody
         // choosing the empty option: it is a request that never carried this

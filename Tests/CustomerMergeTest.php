@@ -6,7 +6,9 @@ use App\Customer;
 use App\CustomerChannel;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Modules\MetaWhatsApp\Jobs\ProcessInboundWebhook;
+use Illuminate\Database\QueryException;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
+use Modules\MetaWhatsApp\Support\CoreCompat;
 
 /**
  * What a customer merge does to the module's identifiers (found by MarkoD on
@@ -30,6 +32,28 @@ class CustomerMergeTest extends TestCase
     protected function runJob(WhatsAppAccount $account, array $payload)
     {
         (new ProcessInboundWebhook($account->id, $payload))->handle();
+    }
+
+    /**
+     * The flag the core keeps on a customer: the pair up to 1.8.253, the
+     * channel alone on a core that has dropped customers.channel_id (#78).
+     */
+    protected function assertFlag(int $channel, string $id, Customer $customer, string $message = '')
+    {
+        $this->assertSame($channel, (int) $customer->channel, $message);
+        if (CoreCompat::customersHaveChannelId()) {
+            $this->assertSame($id, (string) $customer->channel_id, $message);
+        }
+    }
+
+    /** Sets a customer's flag by query, writing only the columns this core has. */
+    protected function setFlag(Customer $customer, ?int $channel, ?string $id)
+    {
+        $flag = ['channel' => $channel];
+        if (CoreCompat::customersHaveChannelId()) {
+            $flag['channel_id'] = $id;
+        }
+        Customer::where('id', $customer->id)->update($flag);
     }
 
     protected function bsuidOnly(WhatsAppAccount $account, string $wamid, string $bsuid): array
@@ -138,8 +162,7 @@ class CustomerMergeTest extends TestCase
         $emailOnly->mergeWith($absorbed);
         $emailOnly = $emailOnly->fresh();
 
-        $this->assertSame(WhatsAppAccount::CHANNEL, (int) $emailOnly->channel);
-        $this->assertSame('+34611200003', (string) $emailOnly->channel_id);
+        $this->assertFlag(WhatsAppAccount::CHANNEL, '+34611200003', $emailOnly);
 
         // And one with its own flag keeps it.
         $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-flag-2', '34622200003', 'hola'));
@@ -149,7 +172,7 @@ class CustomerMergeTest extends TestCase
 
         $keeper->mergeWith($another);
 
-        $this->assertSame('+34622200003', (string) $keeper->fresh()->channel_id);
+        $this->assertFlag(WhatsAppAccount::CHANNEL, '+34622200003', $keeper->fresh());
     }
 
     /**
@@ -166,7 +189,7 @@ class CustomerMergeTest extends TestCase
         $absorbed->save();
         CustomerChannel::create($absorbed->id, 99, 'their-id');
         CustomerChannel::create($absorbed->id, WhatsAppAccount::CHANNEL, '+34611200005');
-        Customer::where('id', $absorbed->id)->update(['channel' => 99, 'channel_id' => 'their-id']);
+        $this->setFlag($absorbed, 99, 'their-id');
         $absorbed = $absorbed->fresh();
 
         $survivor = new Customer();
@@ -176,8 +199,7 @@ class CustomerMergeTest extends TestCase
         $survivor->mergeWith($absorbed);
         $survivor = $survivor->fresh();
 
-        $this->assertSame(WhatsAppAccount::CHANNEL, (int) $survivor->channel);
-        $this->assertSame('+34611200005', (string) $survivor->channel_id);
+        $this->assertFlag(WhatsAppAccount::CHANNEL, '+34611200005', $survivor);
     }
 
     /**
@@ -198,12 +220,20 @@ class CustomerMergeTest extends TestCase
 
         $survivor->mergeWith($absorbed);
 
-        $this->assertSame('+34611200006', (string) $survivor->fresh()->channel_id);
+        $this->assertFlag(WhatsAppAccount::CHANNEL, '+34611200006', $survivor->fresh());
     }
 
-    /** Half a flag, a channel with no identifier, counts as none (code review of 3.2.0). */
+    /**
+     * Half a flag, a channel with no identifier, counts as none (code review
+     * of 3.2.0). Only where there is a second half: on a core without
+     * customers.channel_id the channel is the whole flag.
+     */
     public function test_a_survivor_with_half_a_flag_gets_the_absorbed_ones()
     {
+        if (!CoreCompat::customersHaveChannelId()) {
+            $this->markTestSkipped('this core has dropped customers.channel_id, so there is no half a flag');
+        }
+
         $account = $this->createTestAccount();
         $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-half-1', '34611200004', 'hola'));
         $absorbed = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200004'));
@@ -217,5 +247,83 @@ class CustomerMergeTest extends TestCase
         $half->mergeWith($absorbed);
 
         $this->assertSame('+34611200004', (string) $half->fresh()->channel_id);
+    }
+
+    /**
+     * If moving the rows fails, the core must still finish the merge: an
+     * exception out of the listener would stop mergeWith() between moving the
+     * conversations and deleting the absorbed record. The failure is forced by
+     * pointing the default connection at one that does not exist for the
+     * length of the hook, because nothing a real merge passes makes that
+     * update fail on a non-strict MySQL; what is under test is the catch, not
+     * the cause.
+     */
+    public function test_a_failure_to_move_the_rows_is_logged_and_does_not_stop_the_merge()
+    {
+        $survivor = new Customer();
+        $survivor->first_name = 'Survivor';
+        $survivor->save();
+        $absorbed = new Customer();
+        $absorbed->first_name = 'Absorbed';
+        $absorbed->save();
+
+        $default = config('database.default');
+        \Log::spy();
+        config(['database.default' => 'metawhatsapp_missing_connection']);
+        try {
+            \Eventy::action('customer.merged', $survivor, $absorbed);
+        } finally {
+            config(['database.default' => $default]);
+        }
+
+        \Log::shouldHaveReceived('error')->once();
+    }
+
+    /**
+     * The gate against the database, asked the way the module uses it: a
+     * statement that names a column the table does not have is refused when
+     * it is parsed, before any row is matched (#78).
+     */
+    public function test_the_customers_column_gate_matches_what_this_core_can_really_store()
+    {
+        $writable = true;
+
+        try {
+            Customer::whereRaw('1 = 0')->update(['channel_id' => null]);
+        } catch (QueryException $e) {
+            $writable = false;
+        }
+
+        $this->assertSame(
+            $writable,
+            CoreCompat::customersHaveChannelId(),
+            'the gate and the database disagree about customers.channel_id, so either the'
+                . ' module is about to name a column that is not there or it is leaving one'
+                . ' unread that is'
+        );
+    }
+
+    /**
+     * What #78 reported: on a core without customers.channel_id the rows
+     * moved, then setting the flag failed and every merge logged that the
+     * identifiers could not be moved. Run on such a core, this is the test
+     * that fails; on an older one it holds the same promise.
+     */
+    public function test_an_ordinary_merge_logs_no_error_and_flags_the_survivor()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-quiet-1', '34611200007', 'hola'));
+        $absorbed = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200007'));
+
+        $survivor = new Customer();
+        $survivor->first_name = 'Quiet merge';
+        $survivor->save();
+
+        \Log::spy();
+        $survivor->mergeWith($absorbed);
+
+        \Log::shouldNotHaveReceived('error');
+        $this->assertSame((int) $survivor->id, $this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200007'));
+        $this->assertFlag(WhatsAppAccount::CHANNEL, '+34611200007', $survivor->fresh());
     }
 }
