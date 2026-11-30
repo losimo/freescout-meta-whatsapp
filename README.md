@@ -1,5 +1,7 @@
 # MetaWhatsApp — WhatsApp Business for FreeScout via Meta Cloud API
 
+[![Latest release](https://img.shields.io/github/v/release/losimo/freescout-meta-whatsapp)](https://github.com/losimo/freescout-meta-whatsapp/releases/latest) [![License](https://img.shields.io/github/license/losimo/freescout-meta-whatsapp)](LICENSE) [![FreeScout version](https://img.shields.io/badge/FreeScout-1.8.234%2B-0078D7)](#freescout-compatibility) [![PHP version](https://img.shields.io/badge/PHP-7.1%2B-777BB4)](#freescout-compatibility)
+
 [Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md)
 
 > [!NOTE]
