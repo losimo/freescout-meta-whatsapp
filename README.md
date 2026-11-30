@@ -53,7 +53,7 @@ If step 5 doesn't work, start with [Troubleshooting](#troubleshooting) and [When
 
 ![Account health panel](docs/en/account-health.png)
 
-*Module settings: detailed logging switched on for a window and kept for a number of days, and who the module's automatic notes come from:*
+*Module settings: detailed logging switched on for a window and kept for a number of days, whether audit records keep a customer's identifiers, and who the module's automatic notes come from:*
 
 ![Detailed logging panel](docs/en/detailed-log.png)
 
@@ -91,6 +91,17 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.2.0
+
+- **One person with two WhatsApp numbers keeps one history** (#61). Somebody with two numbers has two business-scoped IDs, and the module kept only whichever had arrived last, so each message replaced the other identity. The history split in two the moment one of those numbers went behind a username, and an announced change of identity missed the row it was looking for. Found by [@MarkoD](https://github.com/MarkoD).
+- **Merging two customers keeps their WhatsApp identities.** FreeScout's merge deleted the absorbed record's WhatsApp links, so the next message that carried only a WhatsApp ID created the duplicate you had just merged away, and a number change announced before the person wrote again was lost. The module now moves those links onto the customer that stays. Found by [@MarkoD](https://github.com/MarkoD).
+- **On FreeScout 1.8.253 or newer, each conversation now records which number it is held with**, in a column the core added for exactly this question: where a reply goes when a customer holds more than one number. A change of number moves it and an erasure empties it. Below that release the column does not exist and nothing is written.
+- **A change of number now reaches a customer record that was not carrying the old one** (#60). The new number is added to that record, after checking that it is not already there in another spelling. Before, the record kept a list without the number every reply now goes to, which an agent reads and calls.
+- **Keep customer identifiers in audit records, a new switch on the module's settings page, off by default.** With it on, the activity-log record of a change of number or WhatsApp ID also keeps the identifier WhatsApp replaced, for an installation that verifies each change by hand. A change that was refused never keeps one, because there the contact still uses that identifier. The field says what the switch costs, three things rather than one: this module's right-of-erasure screen does not reach FreeScout's activity log, FreeScout never deletes those rows by itself, and if you have ticked this log under Settings » Alerts each record leaves by e-mail with its contents.
+- **A checkbox you had just unticked no longer comes back ticked** when something else on the channel form fails validation, which is how a switch could end up on after you had turned it off.
+- **The erasure receipt names FreeScout's activity log** among the places the screen cannot reach, and the screen counts the conversations whose routing number it removes, so nothing it reports as gone is still being handed out.
+- **25 of the module's 27 internal guards now ship with it** (#74), so a pull request runs the rules it can break. Asked for by [@MarkoD](https://github.com/MarkoD), who noticed that the 3.1.1 notes credited a guard nobody outside this repository could see or run.
+
 ## What's new in v3.1.1
 
 - **Fix**: on PHP 8.5 the module sent nothing. `curl_close()` is deprecated in that version, FreeScout raises a deprecation as an exception, and the call sat after the request, so Meta had already accepted the message when the job failed. The row that records a send was never written, so the check against sending twice could not fire and each of the three attempts sent the message again: a recipient could receive it three times while the agent read that the reply had failed. Reported with a full stack trace by [@szucher](https://github.com/szucher) (#69). Installations on PHP 8.4 or older were never affected.
@@ -109,21 +120,6 @@ Out of scope:
 - **The erasure takes the number off the customer record's name too**, which is the most visible copy of all, and the screen now says how many of the records it is about to change hold other data as well, such as an imported contact that happens to carry the number. Only the erased identity comes off those records.
 - **The module card has an icon** (#63): a white handset on FreeScout blue. Blue rather than WhatsApp green, and a handset on its own rather than one inside a speech bubble, because that shape is Meta's trademark and the blue says this is a FreeScout module and not a WhatsApp product. Asked for by [@MarkoD](https://github.com/MarkoD).
 - The READMEs and the settings screen now name the trademark owner and say that this project is not affiliated with them.
-
-## What's new in v3.0.0
-
-- **Identifiers that stop being readable.** Meta's message ids carry the phone number inside them; an erasure now replaces each one with a one-way fingerprint, and a migration does the same to rows erased by earlier versions. This is why the first digit moved: the meaning of stored data changed. (The erasure screen itself arrived in v2.2.0.)
-- **The erasure screen reaches two things it used to miss**: the contact links left behind when a channel or its mailbox is deleted, which it used to answer "nothing held" about, and the number on the customer record's own phone list and channel fields.
-- **The 24-hour window is counted from Meta's own timestamp** rather than from the moment this module's queue worker wrote the row. Every delay between the two used to make the window look more open than it was.
-- **Eight paths that refused to send a reply left nothing in the conversation.** Every one of them now leaves a note the agent can see, including a reply that dies because the channel was switched off, which previously left no trace anywhere.
-- **An agent's text is no longer lost with the attachment carrying it**, and a file in a subtype WhatsApp does not accept goes as a document, so it arrives instead of being refused as the image or audio it was going to be sent as.
-- **A WhatsApp message from a number FreeScout already knows is filed under that customer**, instead of creating a second one, and when Meta announces that a contact changed their number the module follows it: a reply does not go to a number its owner has given up, and a number the operator later reassigns does not land in its previous owner's record.
-- **Deleting one channel no longer stops the other numbers on the same Meta account from receiving.** The call that removes the webhook subscription is account-wide, so with two numbers under one WABA it silently took the other one down.
-- **A message of a type this module cannot draw now reaches the conversation** instead of being dropped into the log, and counts for the window like any other.
-- **An E-mail copy switch per channel**, off by default, for the checkbox FreeScout 1.8.251 added that sent the same reply twice.
-- A customer the module creates is now named after their phone number, or their business-scoped ID, and never after Meta's profile name.
-
-Most of this release comes from 41 tickets opened by [@MarkoD](https://github.com/MarkoD) after reading the code. The full list is in the [CHANGELOG](CHANGELOG.md).
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -195,9 +191,9 @@ Before configuring the channel in FreeScout, prepare a minimal setup at [Meta fo
 > - `whatsapp_business_messaging`
 > - `whatsapp_business_management`
 
-> **If you run more than one number, keep them in the same business portfolio**
+> **Keep all your WhatsApp numbers in one business portfolio**
 >
-> Business-scoped user IDs are scoped to a portfolio, so the same person messaging two of your numbers gets **one** ID if both numbers belong to the same WABA, and a **different ID per number** if they sit in separate portfolios. With numbers split across portfolios the module cannot recognise that person as a single customer, and the contact resolution described below will not behave as you expect. See [Meta's note on business-scoped user IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/#business-scoped-user-id).
+> The module supports numbers from a single Meta business portfolio. A business-scoped user ID belongs to one portfolio: the same person gets the same ID from every number in your portfolio, whichever WABA a number belongs to, and a different ID in another portfolio. With numbers split across portfolios the module cannot recognise that person as one customer, and messages sent to a business-scoped ID from a number in another portfolio fail. Parent business-scoped user IDs, which Meta offers for sharing an ID across portfolios, are not supported. See [Meta's note on business-scoped user IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/#business-scoped-user-id).
 
 ## Channel configuration
 

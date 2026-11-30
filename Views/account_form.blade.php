@@ -179,6 +179,19 @@
                     <label class="col-sm-4 control-label">{{ __('metawhatsapp::metawhatsapp.email_copy_title') }}</label>
                     <div class="col-sm-8">
                         <div class="checkbox">
+                            {{-- An unchecked box sends no key at all, so
+                                 old() falls through to its second argument,
+                                 the stored value, and after a validation
+                                 failure the box comes back ticked although
+                                 the administrator had just unticked it. They
+                                 fix the field that was wrong, save, and the
+                                 switch is still on. The hidden field keeps
+                                 the key in the request, so the form shows
+                                 what was submitted. Found by review on the
+                                 identity switch below, where what comes back
+                                 on is a number going to the one place the
+                                 erasure screen cannot reach. --}}
+                            <input type="hidden" name="allow_core_email_copy" value="0">
                             <label>
                                 <input type="checkbox" name="allow_core_email_copy" value="1"
                                        {{ old('allow_core_email_copy', $account->allow_core_email_copy ?? false) ? 'checked' : '' }}>
@@ -201,6 +214,9 @@
                     <label class="col-sm-4 control-label">{{ __('metawhatsapp::metawhatsapp.usage_title') }}</label>
                     <div class="col-sm-8">
                         <div class="checkbox">
+                            {{-- The hidden field, for the reason written
+                                 above the e-mail copy switch. --}}
+                            <input type="hidden" name="usage_counter_enabled" value="0">
                             <label>
                                 <input type="checkbox" name="usage_counter_enabled" value="1"
                                        {{ old('usage_counter_enabled', $account->usage_counter_enabled ?? false) ? 'checked' : '' }}>

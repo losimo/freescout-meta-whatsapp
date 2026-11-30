@@ -118,10 +118,23 @@ class CustomerMatcher
      *
      * Only the number that changed moves. Every other number on the record
      * is somebody's work, and nothing here says anything about those.
+     *
+     * **And a record that does not carry the old number still gets the new
+     * one.** Reported on #60: the method used to return false there and the
+     * caller did not even save, so the record kept a list without the number
+     * every reply now goes to, while the channel row and all of this module's
+     * rows pointed at it. It is reachable through an administrator who edited
+     * the list after the module filed the record, and through a core merge
+     * that combined two records. Adding a number an administrator never put
+     * there is a step further than replacing one they did, and it is the
+     * lesser of the two harms: the alternative is a profile that cannot reach
+     * the person this module is already writing to.
      */
     public static function movePhone(Customer $customer, string $old, string $new): bool
     {
-        if (empty($customer->getPhones())) {
+        $phones = $customer->getPhones();
+
+        if (empty($phones)) {
             $customer->setPhones([
                 ['value' => $new, 'type' => Customer::PHONE_TYPE_MOBILE],
             ]);
@@ -129,7 +142,28 @@ class CustomerMatcher
             return true;
         }
 
-        return self::rewritePhones($customer, $old, $new);
+        if (self::rewritePhones($customer, $old, $new)) {
+            return true;
+        }
+
+        // Nothing matched the old number. Before adding the new one, make sure
+        // it is not already there: an administrator who knew about the change
+        // may have written it in by hand while the channel row still held the
+        // old one, and a second copy of a number is not an improvement. The
+        // core's own filter does not cover this, for the reason measured in
+        // rewritePhones() below: it collapses two bare numeric spellings and
+        // keeps a spelling with separators, which is the one a person types.
+        if (self::holdsNumber($customer, $new)) {
+            return false;
+        }
+
+        // Mobile, like the record this module creates itself: it is a WhatsApp
+        // number, and no existing entry says otherwise, because none of them
+        // is the identity that changed.
+        $phones[] = ['value' => $new, 'type' => Customer::PHONE_TYPE_MOBILE];
+        $customer->setPhones($phones);
+
+        return true;
     }
 
     /**
@@ -155,16 +189,40 @@ class CustomerMatcher
      */
     protected static function rewritePhones(Customer $customer, string $old, ?string $new): bool
     {
+        // Nothing on this record is the number that changed, so nothing on it
+        // changes. Without this the deduplication further down ran on its own
+        // and dropped an administrator's second spelling of a number this
+        // move was never about: a record holding '+34655444555' as a mobile
+        // and '0034655444555' as a work number lost the work entry, and its
+        // type with it, on an announcement about some other number of the
+        // same person. The deduplication exists for the entry that gets
+        // rewritten, so it only belongs in a run that rewrites one. Found by
+        // the review of the deduplication itself.
+        if (!self::holdsNumber($customer, $old)) {
+            return false;
+        }
+
         $kept    = [];
         $changed = false;
+        $seenNew = false;
 
         foreach ($customer->getPhones() as $phone) {
             $value = isset($phone['value']) ? (string) $phone['value'] : '';
+            $isOld = $value !== '' && self::sameNumber($value, $old);
+            $isNew = $value !== '' && $new !== null && self::sameNumber($value, (string) $new);
 
-            if ($value !== '' && self::sameNumber($value, $old)) {
+            if ($isOld) {
                 $changed = true;
 
+                // A null replacement is the erasure screen taking the number
+                // off the record.
                 if ($new === null) {
+                    continue;
+                }
+
+                // The replacement is already on the list further up, so this
+                // entry has nothing left to become.
+                if ($seenNew) {
                     continue;
                 }
 
@@ -172,6 +230,34 @@ class CustomerMatcher
                 // number knew which it was, and the number changing does not
                 // change that.
                 $phone['value'] = $new;
+                $seenNew        = true;
+                $kept[]         = $phone;
+
+                continue;
+            }
+
+            // An entry that is already the replacement, possibly written in
+            // another spelling. The core's own setPhones() drops some of
+            // those and not others, which is worth writing down because the
+            // first version of this comment got it wrong and said "byte for
+            // byte". Measured on 1.8.253: its filter is an `in_array()`
+            // without strict comparison, so two spellings that PHP reads as
+            // numbers collapse ('+34655444555' and '0034655444555' leave one
+            // entry), while a spelling with separators survives alongside,
+            // because a string with a space or a bracket in it is not a
+            // numeric string and is then compared as text. So '+34655444555'
+            // and '+34 655 444 555' both stay, and the record shows one
+            // number twice. That is the shape an administrator types, and it
+            // is what this branch is for. Order is not relied on: whichever
+            // of the two comes first is the one that stays.
+            if ($isNew) {
+                if ($seenNew) {
+                    $changed = true;
+
+                    continue;
+                }
+
+                $seenNew = true;
             }
 
             $kept[] = $phone;
@@ -188,46 +274,207 @@ class CustomerMatcher
     }
 
     /**
-     * Links a number to a person on the WhatsApp channel, including the case
-     * of a second number for the same person.
+     * Is this number on the record's phone list, in any spelling?
      *
-     * Customer::addChannel() keeps one row per (customer, channel) and
-     * overwrites the identifier when one is already there (core,
-     * app/Customer.php:1618). Measured on 1.8.252: adding a second number
-     * leaves a single row holding the second, and the first stops resolving
-     * to anybody, so the row would swap back and forth as the two numbers
-     * write. The table itself has no such limit, since its unique index is on
-     * (channel, channel_id), and both numbers then resolve to the same
-     * person.
+     * By the same rule that decides who a message belongs to, and in one
+     * place for the two callers above, which ask it for opposite reasons: one
+     * before adding a number, the other before rewriting one.
+     */
+    protected static function holdsNumber(Customer $customer, string $number): bool
+    {
+        foreach ($customer->getPhones() as $phone) {
+            $value = isset($phone['value']) ? (string) $phone['value'] : '';
+
+            if ($value !== '' && self::sameNumber($value, $number)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Links an identifier to a person on one of this module's channels, phone
+     * numbers (103) and WhatsApp IDs (104) alike, including the case of a
+     * second identifier for the same person.
      *
-     * The first row still goes through addChannel(), because that is also
+     * One method for both channels and not one per channel, because that is
+     * what the gap was: the phone side was protected from 3.1.0 and the BSUID
+     * side was not, and both write to the same table through the same core
+     * call. A person with two WhatsApp numbers has two BSUIDs, so it is the
+     * normal case and not an edge (issue #61).
+     *
+     * From FreeScout 1.8.253 the core keeps several rows by itself, so the
+     * call goes straight through. Below that it overwrites the row it finds,
+     * measured on 1.8.252: adding a second identifier left a single row
+     * holding the second, and the first stopped resolving to anybody, so the
+     * row swapped back and forth as the two wrote. The table itself never had
+     * that limit, since its unique index is on (channel, channel_id), which
+     * forbids the thing that would really hurt, one identifier resolving to
+     * two people.
+     *
+     * The first row always goes through addChannel(), because that is also
      * what fills the customers.channel and customers.channel_id columns the
      * core keeps as a flag for other modules.
      */
-    public static function linkPhoneChannel(Customer $customer, string $phone)
+    public static function linkChannel(Customer $customer, int $channel, string $id)
     {
+        if (CoreCompat::addChannelKeepsSeveral()) {
+            // The core's null answers two very different things: the row was
+            // already there, which is nothing to do, and the identifier
+            // belongs to somebody else, which is worth a line in the log. So
+            // the first case is answered here before asking, and the null
+            // that comes back then means only the second one.
+            //
+            // Not a wasted query: in the common case, where the identifier is
+            // already linked, this replaces the lookup addChannel() would
+            // have made and returns without writing anything.
+            if (self::holdsChannel($customer, $channel, $id)) {
+                return;
+            }
+
+            if (!$customer->addChannel($channel, $id)) {
+                self::warnNotLinked($customer, $channel);
+            }
+
+            return;
+        }
+
         $existing = CustomerChannel::where('customer_id', $customer->id)
-            ->where('channel', WhatsAppAccount::CHANNEL)
+            ->where('channel', $channel)
             ->first();
 
         if (!$existing) {
-            $customer->addChannel(WhatsAppAccount::CHANNEL, $phone);
+            $customer->addChannel($channel, $id);
 
             return;
         }
 
-        if ((string) $existing->channel_id === $phone) {
+        if ((string) $existing->channel_id === $id) {
             return;
         }
 
-        // Returns null when the row exists under another customer, which the
-        // caller has already ruled out by looking the number up first. A
-        // warning rather than an exception: the message itself must still be
-        // filed, and the next one will try again.
-        if (!CustomerChannel::create($customer->id, WhatsAppAccount::CHANNEL, $phone)) {
-            Log::warning('[MetaWhatsApp] Could not add a second WhatsApp number to a customer', [
-                'customer_id' => $customer->id,
-            ]);
+        // CustomerChannel::create() is the same call addChannel() ends in, and
+        // it returns null when the identifier belongs to another customer.
+        if (!CustomerChannel::create($customer->id, $channel, $id)) {
+            self::warnNotLinked($customer, $channel);
         }
+    }
+
+    /**
+     * Moves the module's identifiers from a customer being merged away onto
+     * the one that survives, before the core deletes them.
+     *
+     * Customer::mergeWith() moves conversations, emails and the phone list,
+     * but not customer_channel rows, and then deletes the absorbed customer,
+     * whose observer deletes every row it had (read on 1.8.234, 1.8.252 and
+     * 1.8.253; MarkoD on #61). A phone number came back on the next message
+     * through the phone list. A business-scoped ID has no such route, so the
+     * next message carrying only that ID created a new placeholder: the very
+     * duplicate the agent had just merged away. And until the person wrote
+     * again, a number change Meta announced found no row to move.
+     *
+     * Called from the core's `customer.merged` hook, which fires after the
+     * survivor is saved and before the absorbed customer is deleted, so the
+     * rows are still there to move and the delete then finds none of ours.
+     *
+     * Only channels 103 and 104, the same rule as the rewrite and the
+     * erasure: another chat module's rows are left to the core. Moving a row
+     * changes its owner and keeps its (channel, channel_id) pair, so the
+     * unique index cannot refuse it. Below 1.8.253 the survivor can end up
+     * with two rows on one channel, which linkChannel() already handles.
+     *
+     * One effect an agent can see, and it is deliberate: a survivor that now
+     * holds two numbers gets the reply path's refusal to guess in a
+     * conversation with no inbound message (one started from a template,
+     * say), where before the merge the reply went to its only number. That
+     * is the rule #59 set for any customer with two numbers, and it arrived
+     * here anyway on the absorbed number's next message; moving the row only
+     * brings it forward. Found by the code review of 3.2.0.
+     *
+     * The core also skips customers.channel / channel_id in the merge, a flag
+     * other modules read. A survivor without one (an e-mail-only record, say)
+     * gets the absorbed customer's, when it is one of ours; a survivor that
+     * has its own keeps it. Written by query and not by save(), because the
+     * core has already saved the survivor and a second save() would run its
+     * observers again for a single column pair.
+     *
+     * @return int the number of rows moved
+     */
+    public static function adoptChannelRows(Customer $survivor, Customer $absorbed): int
+    {
+        if ((int) $survivor->id === (int) $absorbed->id) {
+            return 0;
+        }
+
+        $ours = [WhatsAppAccount::CHANNEL, WhatsAppAccount::CHANNEL_BSUID];
+
+        $moved = CustomerChannel::where('customer_id', $absorbed->id)
+            ->whereIn('channel', $ours)
+            ->update(['customer_id' => $survivor->id]);
+
+        // A flag with a channel and no identifier is no flag at all, and other
+        // modules read the pair, so half of one counts as none.
+        $survivorHasFlag = $survivor->channel && (string) $survivor->channel_id !== '';
+
+        if ($survivorHasFlag) {
+            return $moved;
+        }
+
+        $flag = null;
+        if (in_array((int) $absorbed->channel, $ours, true) && (string) $absorbed->channel_id !== '') {
+            $flag = ['channel' => (int) $absorbed->channel, 'channel_id' => (string) $absorbed->channel_id];
+        } else {
+            // The absorbed customer's flag is not ours to copy (another chat
+            // module's, or none), but the survivor may hold rows of ours, the
+            // ones that just moved or its own. Left like that it holds them
+            // with no flag, and nothing sets one later, because linkChannel()
+            // finds the row already there and never reaches addChannel()
+            // (whole-release review of 3.2.0; the survivor's own rows by the
+            // external review of that fix). The oldest row: the one
+            // addChannel() flags, because it flags the first one added.
+            $row = CustomerChannel::where('customer_id', $survivor->id)
+                ->whereIn('channel', $ours)
+                ->orderBy('id')
+                ->first();
+            if ($row) {
+                $flag = ['channel' => (int) $row->channel, 'channel_id' => (string) $row->channel_id];
+            }
+        }
+
+        if ($flag) {
+            Customer::where('id', $survivor->id)->update($flag);
+            $survivor->channel    = $flag['channel'];
+            $survivor->channel_id = $flag['channel_id'];
+        }
+
+        return $moved;
+    }
+
+    /** Does this customer already hold exactly this identifier on this channel? */
+    protected static function holdsChannel(Customer $customer, int $channel, string $id): bool
+    {
+        return CustomerChannel::where('customer_id', $customer->id)
+            ->where('channel', $channel)
+            ->where('channel_id', $id)
+            ->exists();
+    }
+
+    /**
+     * One warning for both branches, because the two of them fail for the same
+     * reason: the identifier is held by another customer, and the unique index
+     * on (channel, channel_id) is what says so.
+     *
+     * A warning rather than an exception. The message that brought us here
+     * still has to be filed, and the next one will try again; what must not
+     * happen is the link quietly never being made, which is what this issue
+     * was about in the first place.
+     */
+    protected static function warnNotLinked(Customer $customer, int $channel): void
+    {
+        Log::warning('[MetaWhatsApp] Could not add a further identifier to a customer', [
+            'customer_id' => $customer->id,
+            'channel'     => $channel,
+        ]);
     }
 }

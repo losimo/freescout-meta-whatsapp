@@ -119,6 +119,22 @@ vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php Modules/Me
 
 Els tests treballen contra la base de dades de la instal·lació amb rollback per test i no deixen dades persistents.
 
+### Les guardes
+
+Gairebé tota la suite prova comportament. Un fitxer no: `Tests/RegressionGuardsTest.php` llegeix el codi font del mòdul i falla quan es trenca una regla sobre la seva forma. Hi ha una regla per cada cosa que algú ens ha reportat, i gairebé totes diuen el mateix de maneres diferents: que un sol lloc decideix una cosa i tots els altres li ho pregunten. La mateixa comprovació de sortida va estar copiada a tres jobs i es va arreglar job a job, que és per què va tornar reportada quatre vegades (#18, #25, #28, #29).
+
+Si una falla a la teva PR, no és una queixa d'estil. El docblock que té a sobre diu quin report va pagar la regla. Si la regla és equivocada, digues-ho a la PR i la canviem o la retirem; el que no toca és rebaixar l'asserció fins que passi.
+
+Les que és més probable que trobis:
+
+- una crida nova a cURL: cap `curl_close()` enlloc del mòdul (#69);
+- un job de sortida nou: delega la comprovació de compte, la de via de contacte, el maneig de fallides i el buidatge de notificacions en lloc de portar-ne una còpia pròpia;
+- una nota a una conversa: l'escriu `Support/ConversationNote` i no ho fa ningú més (#43, #55);
+- una negativa a lliurar: es registra a nivell error i no a warning, perquè sobrevisqui a un `log_level` per damunt de warning (#18);
+- text visible per l'usuari, traduccions incloses: cap guió llarg (#20).
+
+Dues regles més es comproven en un fitxer que no publiquem, perquè la teva feina no pot trencar cap de les dues: text en català que arriba al registre, que és una llista de paraules catalanes, i una taula de dates de retirada de la Graph API, que caduca amb el calendari i no amb el canvi de ningú.
+
 ## Nota final
 
 Si tens dubtes sobre si una idea encaixa en el MVP, si toca una ruta sensible o si pot tenir implicacions de seguretat, obre una issue abans de programar.

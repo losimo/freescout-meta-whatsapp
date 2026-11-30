@@ -170,6 +170,38 @@ class DebugLogTest extends TestCase
     }
 
     /**
+     * Turning the detailed log off is the third "off" on this form, and it
+     * follows the same rule as the two switches: it lands even when the same
+     * save is sent back for something else. The log writes message details to
+     * storage/logs, which the erasure screen cannot reach, and the
+     * controller's own comment already promised that turning it off must
+     * always be possible; a stale note author used to stop it (external
+     * review of 3.2.0).
+     */
+    public function test_turning_the_log_off_lands_even_when_the_save_fails()
+    {
+        $admin = new \App\User();
+        $admin->first_name = 'Admin';
+        $admin->last_name  = 'Test';
+        $admin->email      = 'admin-' . uniqid() . '@example.com';
+        $admin->password   = bcrypt('secret');
+        $admin->role       = \App\User::ROLE_ADMIN;
+        $admin->save();
+
+        DebugLog::enableFor(3);
+
+        $this->actingAs($admin)
+            ->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class)
+            ->post($this->url('/meta-whatsapp/diagnostics'), [
+                'debug_window'    => 'off',
+                'debug_retention' => 7,
+                'note_author'     => '99999999',
+            ]);
+
+        $this->assertFalse(DebugLog::isEnabled(), 'a refused note author kept the detailed log running');
+    }
+
+    /**
      * The door, not just the class: confirms the controller's own
      * validation actually accepts 0 and the raised 365 ceiling (issue #10),
      * not only that DebugLog itself would store them if asked.

@@ -53,7 +53,7 @@ Si el paso 5 no funciona, empieza por [Resolución de problemas](#resolución-de
 
 ![Panel de salud de la cuenta](docs/es/account-health.png)
 
-*Ajustes del módulo: el registro detallado que se enciende durante una ventana y se conserva unos días, y de quién vienen las notas automáticas:*
+*Ajustes del módulo: el registro detallado que se enciende durante una ventana y se conserva unos días, si los registros de auditoría guardan los identificadores de los clientes, y de quién vienen las notas automáticas:*
 
 ![Panel del registro detallado](docs/es/detailed-log.png)
 
@@ -91,6 +91,17 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.2.0
+
+- **Una persona con dos números de WhatsApp mantiene un solo historial** (#61). Quien tiene dos números tiene dos identificadores de negocio, y el módulo solo conservaba el que había llegado último, así que cada mensaje sustituía la otra identidad. El historial se partía en dos en cuanto uno de esos números se escondía detrás de un nombre de usuario, y un cambio de identidad anunciado no encontraba la fila que buscaba. Lo encontró [@MarkoD](https://github.com/MarkoD).
+- **Fusionar dos clientes conserva sus identidades de WhatsApp.** La fusión de FreeScout borraba los enlaces de WhatsApp del cliente absorbido, así que el siguiente mensaje que solo traía un identificador de WhatsApp creaba el duplicado que acababas de fusionar, y un cambio de número anunciado antes de que la persona volviera a escribir se perdía. Ahora el módulo pasa esos enlaces al cliente que se queda. Lo encontró [@MarkoD](https://github.com/MarkoD).
+- **Con FreeScout 1.8.253 o superior, cada conversación guarda con qué número se mantiene**, en una columna que el núcleo añadió justamente para esta pregunta: dónde va una respuesta cuando un cliente tiene más de un número. Un cambio de número la mueve y un borrado la vacía. Por debajo de esa versión la columna no existe y no se escribe nada.
+- **Un cambio de número ahora llega a una ficha de cliente que no llevaba el número antiguo** (#60). El número nuevo se añade a la ficha, después de comprobar que no esté ya escrito de otra forma. Antes la ficha se quedaba con una lista sin el número al que van todas las respuestas, que es el número que un agente lee y marca.
+- **Guarda los identificadores de los clientes en los registros de auditoría, un interruptor nuevo en la página de configuración del módulo y desactivado por defecto.** Con el interruptor activo, el registro de actividad de un cambio de número o de identificador de WhatsApp conserva también el identificador que WhatsApp ha sustituido, para una instalación que verifica cada cambio a mano. Un cambio rechazado no conserva ninguno, porque ahí el contacto sigue usando ese identificador. El campo dice lo que cuesta, y son tres cosas y no una: la pantalla del derecho de supresión de este módulo no llega al registro de actividad de FreeScout, FreeScout no borra nunca esas filas por su cuenta, y si ha marcado este registro en Configuración » Alertas cada registro sale por correo con su contenido.
+- **Una casilla que acaba de desmarcar ya no vuelve marcada** cuando otra cosa del formulario del canal no pasa la validación, que es como un interruptor podía quedarse encendido después de haberlo apagado.
+- **El recibo de borrado nombra el registro de actividad de FreeScout** entre los sitios a los que la pantalla no llega, y la pantalla cuenta las conversaciones a las que quita el número de encaminamiento, para que nada de lo que dice que ha desaparecido se siga entregando.
+- **25 de las 27 guardas internas del módulo ya viajan con él** (#74), así que una pull request ejecuta las reglas que puede romper. Lo pidió [@MarkoD](https://github.com/MarkoD), que vio que las notas de la 3.1.1 acreditaban una guarda que nadie de fuera de este repositorio podía ver ni ejecutar.
+
 ## Novedades en la v3.1.1
 
 - **Corrección**: en PHP 8.5 el módulo no enviaba nada. `curl_close()` está desaprobada en esa versión, FreeScout convierte una desaprobación en excepción, y la llamada estaba después de la petición, así que Meta ya había aceptado el mensaje cuando el trabajo fallaba. La fila que registra un envío no se escribía nunca, así que la comprobación que evita enviar dos veces no podía saltar y cada uno de los tres intentos volvía a enviar el mensaje: quien lo recibía podía recibirlo tres veces mientras el agente leía que la respuesta había fallado. Reportado con la traza completa por [@szucher](https://github.com/szucher) (#69). Las instalaciones con PHP 8.4 o anterior nunca se vieron afectadas.
@@ -109,21 +120,6 @@ Queda fuera de alcance:
 - **El borrado quita el número también del nombre del registro del cliente**, que es la copia más visible de todas, y la pantalla ahora dice cuántos de los registros que está a punto de cambiar llevan también otros datos, por ejemplo un contacto importado que resulta que lleva ese número. De esos registros solo se quita la identidad borrada.
 - **La tarjeta del módulo tiene icono** (#63): un auricular blanco sobre el azul de FreeScout. Azul y no el verde de WhatsApp, y un auricular solo y no dentro de un bocadillo, porque esa forma es marca de Meta y el azul dice que esto es un módulo de FreeScout y no un producto de WhatsApp. Pedido por [@MarkoD](https://github.com/MarkoD).
 - Los README y la pantalla de configuración ahora dicen de quién es la marca y que este proyecto no está afiliado a ella.
-
-## Novedades en la v3.0.0
-
-- **Identificadores que dejan de ser legibles.** Los ids de mensaje de Meta llevan el número de teléfono dentro; ahora una supresión lo sustituye por una huella de un solo sentido, y una migración hace lo mismo con las filas que ya habían borrado versiones anteriores. Por eso se mueve el primer dígito: el significado de datos almacenados ha cambiado. (La pantalla de supresión salió en la v2.2.0.)
-- **La pantalla de supresión alcanza dos cosas que se le escapaban**: los enlaces de contacto que quedan cuando se borra un canal o su buzón, de los que respondía que no había nada, y el número en la lista de teléfonos y en los campos de canal de la ficha del cliente.
-- **La ventana de 24 horas se cuenta desde la hora que Meta registra**, y no desde el momento en que el trabajador de la cola escribió la fila. Cada retraso entre ambas hacía parecer la ventana más abierta de lo que estaba.
-- **Ocho caminos que rechazaban enviar una respuesta no dejaban nada en la conversación.** Todos dejan ahora una nota que el agente puede ver, incluida una respuesta que muere porque el canal está apagado, que antes no dejaba rastro en ningún sitio.
-- **El texto del agente ya no se pierde con el adjunto que lo llevaba**, y un archivo de un subtipo que WhatsApp no acepta se envía como documento, así que llega en lugar de ser rechazado como la imagen o el audio que se iba a enviar.
-- **Un mensaje de WhatsApp de un número que FreeScout ya conoce se archiva bajo ese cliente** en lugar de crear uno segundo, y cuando Meta avisa de que un contacto ha cambiado de número el módulo lo sigue: una respuesta no va a un número que su propietario ha dejado, y un número que la operadora reasigne más tarde no aterriza en la ficha del propietario anterior.
-- **Borrar un canal ya no detiene la entrada de los otros números de la misma cuenta de Meta.** La llamada que quita la suscripción del webhook es de toda la cuenta, así que con dos números bajo una WABA se llevaba el otro en silencio.
-- **Un mensaje de un tipo que el módulo no puede dibujar llega ahora a la conversación** en lugar de caer en el log, y cuenta para la ventana como cualquier otro.
-- **Un interruptor de copia por correo por canal**, desactivado por defecto, para la casilla que FreeScout 1.8.251 añadió y que enviaba la misma respuesta dos veces.
-- Un cliente que crea el módulo se nombra ahora con su número de teléfono, o con su identificador de ámbito de negocio, y nunca con el nombre de perfil de Meta.
-
-La mayor parte de esta versión sale de 41 tickets que abrió [@MarkoD](https://github.com/MarkoD) después de leer el código. La lista completa está en el [CHANGELOG](CHANGELOG.md).
 
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -188,9 +184,9 @@ Antes de configurar el canal en FreeScout, prepara un entorno mínimo en [Meta f
 > - `whatsapp_business_messaging`
 > - `whatsapp_business_management`
 
-> **Si tienes más de un número, mantenlos en el mismo portfolio de negocio**
+> **Mantén todos tus números de WhatsApp en el mismo portfolio de negocio**
 >
-> Los identificadores de usuario con ámbito de negocio (BSUID) están ligados al portfolio, así que una misma persona que escriba a dos números tuyos recibe **un solo** identificador si ambos números son del mismo WABA, y **un identificador por número** si están en portfolios separados. Con los números repartidos, el módulo no puede reconocer a esa persona como un único cliente y la resolución de contactos que se describe más abajo no se comporta como esperarías. Consulta la [nota de Meta sobre los BSUID](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/#business-scoped-user-id).
+> El módulo admite números de un solo portfolio de negocio de Meta. Un identificador de usuario con ámbito de negocio (BSUID) pertenece a un portfolio: una misma persona recibe el mismo identificador desde todos los números de tu portfolio, sea cual sea el WABA de cada número, y un identificador distinto en otro portfolio. Con los números repartidos entre portfolios, el módulo no puede reconocer a esa persona como un único cliente, y los mensajes enviados a un BSUID desde un número de otro portfolio fallan. Los BSUID padre, que Meta ofrece para compartir un identificador entre portfolios, no están admitidos. Consulta la [nota de Meta sobre los BSUID](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/#business-scoped-user-id).
 
 ## Configuración del canal
 

@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Modules\MetaWhatsApp\Jobs\ProcessInboundWebhook;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
+use Modules\MetaWhatsApp\Support\CoreCompat;
 
 /**
  * Issue #60. Meta announces an identity change with a system message, and the
@@ -495,6 +496,188 @@ class IdentityChangeTest extends TestCase
     }
 
     /**
+     * The channel row is not the only place the old number lives. A merge
+     * used to delete it (fixed in 3.2.0, but a row can still go by other
+     * routes), and then this announcement was dropped as being about
+     * "somebody we do not know" while our own message rows still carried the
+     * number: the next reply went to a number its owner had given up, and
+     * that Meta may have handed to somebody else. Found by the external
+     * review of 3.2.0.
+     */
+    public function test_a_number_change_still_moves_the_messages_when_no_channel_row_holds_the_old_number()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.id-orphan1', '34611222333', 'Hola'));
+        $conversationId = WhatsAppMessage::where('wamid', 'wamid.id-orphan1')->first()->conversation_id;
+        CustomerChannel::where('channel', WhatsAppAccount::CHANNEL)->where('channel_id', '+34611222333')->delete();
+        $notesBefore = Thread::where('conversation_id', $conversationId)->where('type', Thread::TYPE_NOTE)->count();
+
+        $this->runJob($account, $this->numberChange($account, 'wamid.sys-orphan1', '34611222333', '34655444555'));
+
+        $this->assertEquals(
+            '+34655444555',
+            WhatsAppMessage::where('wamid', 'wamid.id-orphan1')->first()->contact_phone,
+            'the next reply would still go to the number its owner gave up'
+        );
+        $this->assertGreaterThan(
+            $notesBefore,
+            Thread::where('conversation_id', $conversationId)->where('type', Thread::TYPE_NOTE)->count(),
+            'the agent was not told the number changed'
+        );
+
+        if (CoreCompat::conversationsHaveChannelId()) {
+            $this->assertSame('+34655444555', (string) Conversation::find($conversationId)->channel_id);
+        }
+    }
+
+    /**
+     * The same refusal as when the channel row is there: if the new number
+     * already belongs to another customer, a webhook does not decide which
+     * of the two the person is.
+     */
+    public function test_without_a_channel_row_a_new_number_someone_else_holds_still_changes_nothing()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.id-orphan2', '34611222333', 'Hola'));
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.id-orphan3', '34655444555', 'Hola'));
+        CustomerChannel::where('channel', WhatsAppAccount::CHANNEL)->where('channel_id', '+34611222333')->delete();
+
+        $conversationId = WhatsAppMessage::where('wamid', 'wamid.id-orphan2')->first()->conversation_id;
+        $notesBefore    = Thread::where('conversation_id', $conversationId)->where('type', Thread::TYPE_NOTE)->count();
+
+        $this->runJob($account, $this->numberChange($account, 'wamid.sys-orphan2', '34611222333', '34655444555'));
+
+        $this->assertEquals(
+            '+34611222333',
+            WhatsAppMessage::where('wamid', 'wamid.id-orphan2')->first()->contact_phone
+        );
+        // All of it refused, not only the rows: the column and the note live
+        // in the same transaction, after the refusal (code review of 3.2.0).
+        $this->assertSame(
+            $notesBefore,
+            Thread::where('conversation_id', $conversationId)->where('type', Thread::TYPE_NOTE)->count(),
+            'a refused change still told the agent the number changed'
+        );
+        if (CoreCompat::conversationsHaveChannelId()) {
+            $this->assertSame('+34611222333', (string) Conversation::find($conversationId)->channel_id);
+        }
+    }
+
+    /**
+     * The same gap on the main path, where the channel row is there: the
+     * column is rewritten, so the conversation it names needs the note too.
+     * Fixed first on the other path only, and found on this one by the
+     * external review comparing the two (3.2.0).
+     */
+    public function test_a_conversation_known_only_by_the_column_gets_the_note_on_the_main_path_too()
+    {
+        if (!CoreCompat::conversationsHaveChannelId()) {
+            $this->markTestSkipped('this core has no conversations.channel_id column');
+        }
+
+        $account  = $this->createTestAccount();
+        $customer = new Customer();
+        $customer->first_name = 'Pau';
+        $customer->save();
+        $customer->addChannel(WhatsAppAccount::CHANNEL, '+34611222333');
+
+        $byHand = $this->conversationByHand($account, $customer, '+34611222333');
+
+        $this->runJob($account, $this->numberChange($account, 'wamid.sys-main-col', '34611222333', '34655444555'));
+
+        $this->assertSame('+34655444555', (string) $byHand->fresh()->channel_id);
+        $this->assertGreaterThan(
+            0,
+            Thread::where('conversation_id', $byHand->id)->where('type', Thread::TYPE_NOTE)->count(),
+            'the main path rewrote the column and did not tell the agent'
+        );
+    }
+
+    /**
+     * Without a channel row for the old number, the new one held by the very
+     * customer whose conversations carry the old one is not two people: both
+     * signals name the same record, which is the case the main path also
+     * lets through (external review of 3.2.0).
+     */
+    public function test_without_a_channel_row_a_new_number_the_same_customer_holds_still_moves()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.id-same1', '34611222333', 'Hola'));
+        $customer = Customer::getCustomerByChannel(WhatsAppAccount::CHANNEL, '+34611222333');
+        CustomerChannel::where('channel', WhatsAppAccount::CHANNEL)->where('channel_id', '+34611222333')->delete();
+        \Modules\MetaWhatsApp\Support\CustomerMatcher::linkChannel($customer, WhatsAppAccount::CHANNEL, '+34655444555');
+
+        $this->runJob($account, $this->numberChange($account, 'wamid.sys-same1', '34611222333', '34655444555'));
+
+        $this->assertEquals(
+            '+34655444555',
+            WhatsAppMessage::where('wamid', 'wamid.id-same1')->first()->contact_phone,
+            'the same customer holding the new number was treated as somebody else'
+        );
+    }
+
+    protected function conversationByHand(WhatsAppAccount $account, Customer $customer, string $phone): Conversation
+    {
+        $byHand = new Conversation();
+        $byHand->type           = Conversation::TYPE_CHAT;
+        $byHand->channel        = WhatsAppAccount::CHANNEL;
+        $byHand->channel_id     = $phone;
+        $byHand->state          = Conversation::STATE_PUBLISHED;
+        $byHand->status         = Conversation::STATUS_ACTIVE;
+        $byHand->subject        = 'PHPUnit, by hand';
+        $byHand->mailbox_id     = $account->mailbox_id;
+        $byHand->customer_id    = $customer->id;
+        $byHand->customer_email = '';
+        $byHand->source_via     = Conversation::PERSON_CUSTOMER;
+        $byHand->source_type    = Conversation::SOURCE_TYPE_API;
+        $byHand->preview        = 'x';
+        $byHand->save();
+
+        return $byHand;
+    }
+
+    /**
+     * A conversation an agent created holds the number in the core's column
+     * and has no message row of ours, so the note list cannot come from the
+     * message rows alone (code review of 3.2.0).
+     */
+    public function test_without_a_channel_row_a_conversation_known_only_by_the_column_gets_the_note()
+    {
+        if (!CoreCompat::conversationsHaveChannelId()) {
+            $this->markTestSkipped('this core has no conversations.channel_id column');
+        }
+
+        $account  = $this->createTestAccount();
+        $customer = new Customer();
+        $customer->first_name = 'Pau';
+        $customer->save();
+
+        $byHand = new Conversation();
+        $byHand->type           = Conversation::TYPE_CHAT;
+        $byHand->channel        = WhatsAppAccount::CHANNEL;
+        $byHand->channel_id     = '+34611222333';
+        $byHand->state          = Conversation::STATE_PUBLISHED;
+        $byHand->status         = Conversation::STATUS_ACTIVE;
+        $byHand->subject        = 'PHPUnit, by hand';
+        $byHand->mailbox_id     = $account->mailbox_id;
+        $byHand->customer_id    = $customer->id;
+        $byHand->customer_email = '';
+        $byHand->source_via     = Conversation::PERSON_CUSTOMER;
+        $byHand->source_type    = Conversation::SOURCE_TYPE_API;
+        $byHand->preview        = 'x';
+        $byHand->save();
+
+        $this->runJob($account, $this->numberChange($account, 'wamid.sys-orphan3', '34611222333', '34655444555'));
+
+        $this->assertSame('+34655444555', (string) $byHand->fresh()->channel_id);
+        $this->assertGreaterThan(
+            0,
+            Thread::where('conversation_id', $byHand->id)->where('type', Thread::TYPE_NOTE)->count(),
+            'the agent of a conversation known only by the column was not told the number changed'
+        );
+    }
+
+    /**
      * The customer record's phone list follows the number that changed.
      *
      * This asserted the opposite until the whole-branch review of the 3.0.0
@@ -569,6 +752,73 @@ class IdentityChangeTest extends TestCase
         $this->assertContains('+34930000000', $phones, 'a number this change says nothing about was rewritten');
         $this->assertContains('+34655444555', $phones);
         $this->assertNotContains('+34611222333', $phones);
+    }
+
+    /**
+     * A record whose list holds numbers but not the one that changed.
+     *
+     * MarkoD read this out of the 3.0.0 code on #60: the move only ever
+     * rewrote an entry that matched the old number, so a record like this one
+     * kept a list without the number every reply now goes to. It is reachable
+     * through an administrator who edited the list after the module filed the
+     * record, and through a core merge that combined two records.
+     */
+    public function test_a_record_without_the_old_number_still_gets_the_new_one()
+    {
+        $account  = $this->createTestAccount();
+        $customer = new Customer();
+        $customer->first_name = 'Office only';
+        $customer->setPhones([
+            ['value' => '+34930000000', 'type' => Customer::PHONE_TYPE_WORK],
+        ]);
+        $customer->save();
+        $customer->addChannel(WhatsAppAccount::CHANNEL, '+34611222333');
+
+        $this->runJob($account, $this->numberChange($account, 'wamid.sys60a', '34611222333', '34655444555'));
+
+        $phones = array_column(Customer::find($customer->id)->getPhones(), 'value');
+        $this->assertContains(
+            '+34655444555',
+            $phones,
+            'the record cannot reach the number every reply now goes to'
+        );
+        $this->assertContains('+34930000000', $phones, 'a number this change says nothing about was lost');
+    }
+
+    /**
+     * And it is not written twice.
+     *
+     * An administrator who knew about the change may have put the new number
+     * on the record by hand while the channel row still held the old one. The
+     * change then finds nothing to rewrite and must not add a second copy of
+     * a number that is already there.
+     */
+    public function test_a_number_already_written_in_by_hand_is_not_added_twice()
+    {
+        $account  = $this->createTestAccount();
+        $customer = new Customer();
+        $customer->first_name = 'Already updated';
+        // Written the way a person types it, with spaces, and that is the
+        // whole point of the fixture. With the module's number written in
+        // instead, the core's own filter collapses the second copy by itself
+        // and this test passes with the module's check removed, which is what
+        // it did until the review measured the core: an `in_array()` without
+        // strict comparison reads two bare numeric spellings as equal numbers
+        // and keeps anything with a separator in it.
+        $customer->setPhones([
+            ['value' => '+34 655 444 555', 'type' => Customer::PHONE_TYPE_MOBILE],
+        ]);
+        $customer->save();
+        $customer->addChannel(WhatsAppAccount::CHANNEL, '+34611222333');
+
+        $this->runJob($account, $this->numberChange($account, 'wamid.sys60b', '34611222333', '34655444555'));
+
+        $phones = array_column(Customer::find($customer->id)->getPhones(), 'value');
+        $this->assertEquals(
+            ['+34 655 444 555'],
+            $phones,
+            'the number was added a second time to a record that already carried it'
+        );
     }
 
     /** And a record with no phone at all gets the new one. */

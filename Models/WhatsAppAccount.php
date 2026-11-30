@@ -50,6 +50,7 @@ class WhatsAppAccount extends Model
         'auto_created_mailbox'  => 'boolean',
         'is_active'             => 'boolean',
         'usage_counter_enabled' => 'boolean',
+        'allow_core_email_copy'  => 'boolean',
         'templates'            => 'array',
         'reactivated_at'       => 'datetime',
         'groups_checked_at'    => 'datetime',

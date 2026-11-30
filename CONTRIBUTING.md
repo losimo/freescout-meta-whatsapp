@@ -119,6 +119,22 @@ vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php Modules/Me
 
 Tests run against the installation database with per-test rollback and leave no persistent data.
 
+### The guards
+
+Most of the suite tests behaviour. One file does not: `Tests/RegressionGuardsTest.php` reads the module's own source and fails when a rule about its shape is broken. One rule per thing that was reported, and nearly all of them say the same thing in different words, which is that one place decides something and every other place asks it. The same outbound check once sat copied in three jobs and was fixed one job at a time, which is how it came back reported four times (#18, #25, #28, #29).
+
+If one of them fails on your pull request, it is not a style complaint. The docblock above the failing test names the report that paid for the rule. If the rule itself is wrong, say so in the pull request and we will change it or drop it; what should not happen is the assertion being weakened until it passes.
+
+The ones you are most likely to meet:
+
+- a new cURL call site: no `curl_close()` anywhere in the module (#69);
+- a new outbound job: it delegates the account check, the contact-route check, the failure handling and the notification flush instead of carrying its own copy;
+- a note on a conversation: `Support/ConversationNote` writes it and nothing else does (#43, #55);
+- a refusal to deliver: logged at error level and not at warning, so it survives a `log_level` above warning (#18);
+- user-visible text, translations included: no em dashes (#20).
+
+Two further rules are checked in a file we do not publish, because your work cannot break either one: Catalan text reaching a log line, which is a list of Catalan words, and a table of Graph API expiry dates, which goes stale by the calendar rather than by anybody's change.
+
 ## Final note
 
 If you are unsure whether an idea fits the MVP, touches a sensitive path or may have security implications, open an issue before coding.

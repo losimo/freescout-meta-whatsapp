@@ -119,6 +119,22 @@ vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php Modules/Me
 
 Los tests trabajan contra la base de datos de la instalación con rollback por test y no dejan datos persistentes.
 
+### Las guardas
+
+Casi toda la suite prueba comportamiento. Un fichero no: `Tests/RegressionGuardsTest.php` lee el código fuente del módulo y falla cuando se rompe una regla sobre su forma. Hay una regla por cada cosa que alguien nos ha reportado, y casi todas dicen lo mismo de maneras distintas: que un solo lugar decide algo y todos los demás se lo preguntan. La misma comprobación de salida estuvo copiada en tres jobs y se arregló job a job, que es por lo que volvió reportada cuatro veces (#18, #25, #28, #29).
+
+Si una falla en tu PR, no es una queja de estilo. El docblock que tiene encima dice qué report pagó la regla. Si la regla está equivocada, dilo en la PR y la cambiamos o la retiramos; lo que no toca es rebajar la aserción hasta que pase.
+
+Las que es más probable que encuentres:
+
+- una llamada nueva a cURL: ningún `curl_close()` en ninguna parte del módulo (#69);
+- un job de salida nuevo: delega la comprobación de cuenta, la de vía de contacto, el manejo de fallos y el vaciado de notificaciones en lugar de llevar una copia propia;
+- una nota en una conversación: la escribe `Support/ConversationNote` y nadie más (#43, #55);
+- una negativa a entregar: se registra a nivel error y no a warning, para que sobreviva a un `log_level` por encima de warning (#18);
+- texto visible para el usuario, traducciones incluidas: ningún guion largo (#20).
+
+Dos reglas más se comprueban en un fichero que no publicamos, porque tu trabajo no puede romper ninguna de las dos: texto en catalán que llega al registro, que es una lista de palabras catalanas, y una tabla de fechas de retirada de la Graph API, que caduca con el calendario y no con el cambio de nadie.
+
 ## Nota final
 
 Si tienes dudas sobre si una idea encaja en el MVP, si toca una ruta sensible o si puede tener implicaciones de seguridad, abre una issue antes de programar.

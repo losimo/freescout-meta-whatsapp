@@ -18,6 +18,7 @@ use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\AgentNotifications;
+use Modules\MetaWhatsApp\Support\ConversationIdentity;
 use Modules\MetaWhatsApp\Support\ConversationNote;
 use Modules\MetaWhatsApp\Support\ConversationReopen;
 use Modules\MetaWhatsApp\Support\CoreCompat;
@@ -556,6 +557,16 @@ class ProcessInboundWebhook implements ShouldQueue
                     if ($phone !== null && $this->conversationHoldsAnotherNumber($candidate, $phone)) {
                         continue;
                     }
+                    // The same question asked of the core's own column, from
+                    // 1.8.253. The test above reads this module's message
+                    // rows, so it cannot answer for a conversation that has
+                    // none of them, and that is the conversation this column
+                    // exists for: one created by an agent or by a core path,
+                    // carrying the number and nothing else. Found by the
+                    // review of the change that started writing the column.
+                    if (ConversationIdentity::heldWithAnotherNumber($candidate, $phone)) {
+                        continue;
+                    }
                     $conversation = $candidate;
                     break;
                 }
@@ -617,6 +628,17 @@ class ProcessInboundWebhook implements ShouldQueue
                 if ($conversation->state == Conversation::STATE_DELETED) {
                     $conversation->state = Conversation::STATE_PUBLISHED;
                 }
+                // The number this conversation is held with, in the core's
+                // own column from 1.8.253. Before the save that is happening
+                // anyway rather than in a second write, and passing $phone
+                // straight through: a conversation held with a
+                // business-scoped ID alone passes null and keeps the column
+                // empty, which is the rule ConversationIdentity explains. On
+                // a reused conversation this is also where a number that was
+                // not known at the start arrives, once a message carries
+                // both identifiers.
+                ConversationIdentity::stamp($conversation, $phone);
+
                 $conversation->updateFolder();
                 $conversation->save();
 
@@ -1114,15 +1136,16 @@ class ProcessInboundWebhook implements ShouldQueue
         $customer->first_name = $userId;
         $customer->last_name  = '';
         $customer->save();
-        $customer->addChannel(WhatsAppAccount::CHANNEL_BSUID, $userId);
+        CustomerMatcher::linkChannel($customer, WhatsAppAccount::CHANNEL_BSUID, $userId);
 
         return $customer;
     }
 
     /**
-     * Aprèn el mapping BSUID→client quan telèfon i BSUID arriben junts.
-     * Període de transició de Meta: és el que permet reconèixer el client
-     * quan més endavant amagui el número.
+     * Learns which customer a BSUID belongs to, on the messages where a phone
+     * number and a BSUID arrive together. That overlap is Meta's transition
+     * period, and it is the whole reason the customer stays recognisable later
+     * on, once they adopt a username and the number stops being sent.
      */
     protected function learnBsuid(WhatsAppAccount $account, Customer $customer, string $userId): void
     {
@@ -1139,11 +1162,15 @@ class ProcessInboundWebhook implements ShouldQueue
             ->first();
 
         if (!$row) {
-            // addChannel és idempotent per al mateix client: actualitza la fila
-            // existent per (customer_id, channel) en lloc de duplicar-la. El
-            // UNIQUE(channel, channel_id) només cobreix la carrera entre
-            // clients diferents pel mateix BSUID.
-            $customer->addChannel(WhatsAppAccount::CHANNEL_BSUID, $userId);
+            // Through linkChannel() and never through addChannel() directly,
+            // which is what issue #61 was about. On a core below 1.8.253
+            // addChannel() overwrites the row it finds for (customer,
+            // channel), so a person with two WhatsApp numbers, who therefore
+            // has two BSUIDs, kept only whichever one arrived last. The
+            // UNIQUE(channel, channel_id) index never prevented several rows
+            // per customer: it only covers the race between two different
+            // customers holding the same BSUID.
+            CustomerMatcher::linkChannel($customer, WhatsAppAccount::CHANNEL_BSUID, $userId);
             return;
         }
 
@@ -1157,8 +1184,9 @@ class ProcessInboundWebhook implements ShouldQueue
             return;
         }
 
-        // Client real amb el mateix BSUID: anomalia (Meta regenera el BSUID en
-        // canviar de número). Mai fusionem dos clients humans automàticament.
+        // A real customer already holding this BSUID is an anomaly, since
+        // Meta regenerates the BSUID when the number changes. Two human
+        // customers are never merged automatically.
         Log::warning('[MetaWhatsApp] BSUID already linked to a different non-placeholder customer; no merge performed', [
             'account_id'        => $account->id,
             'bsuid_customer_id' => $row->customer_id,
@@ -1203,10 +1231,11 @@ class ProcessInboundWebhook implements ShouldQueue
             $conversation->changeCustomer('', $target);
         }
 
-        // Cas límit conegut: si el client destí ja tingués un altre BSUID
-        // après al canal 101, aquest re-point hi deixaria dues files. És
-        // improbable (Meta regenera el BSUID) i deliberadament no es gestiona
-        // en aquest increment.
+        // Re-pointing this row can leave the target customer holding two
+        // BSUIDs on channel 104. That used to be written here as an unhandled
+        // edge case, and on the wrong channel number at that: since #61 it is
+        // simply allowed, because a person with two WhatsApp numbers has two
+        // BSUIDs and the core keeps both from 1.8.253.
         $channelRow->customer_id = $target->id;
         $channelRow->save();
 
@@ -1248,7 +1277,7 @@ class ProcessInboundWebhook implements ShouldQueue
             $customer = Customer::find(array_shift($matchedIds));
             if ($customer) {
                 $this->otherMatchedCustomerIds = $matchedIds;
-                CustomerMatcher::linkPhoneChannel($customer, $phone);
+                CustomerMatcher::linkChannel($customer, WhatsAppAccount::CHANNEL, $phone);
                 return $customer;
             }
         }
@@ -1261,7 +1290,7 @@ class ProcessInboundWebhook implements ShouldQueue
             ['value' => $phone, 'type' => Customer::PHONE_TYPE_MOBILE],
         ]);
         $customer->save();
-        $customer->addChannel(WhatsAppAccount::CHANNEL, $phone);
+        CustomerMatcher::linkChannel($customer, WhatsAppAccount::CHANNEL, $phone);
 
         return $customer;
     }
@@ -1387,12 +1416,7 @@ class ProcessInboundWebhook implements ShouldQueue
         $oldRow = CustomerChannel::where('channel', $channel)->where('channel_id', $old)->first();
 
         if (!$oldRow) {
-            // No audit record either: an announcement about somebody who is
-            // not a contact of ours names nobody and changed nothing.
-            Log::info('[MetaWhatsApp] Identity change for a contact this module does not know', [
-                'account_id' => $account->id,
-                'channel'    => $channel,
-            ]);
+            $this->moveIdentityWithoutChannelRow($account, $channel, $column, $old, $new);
 
             return;
         }
@@ -1405,6 +1429,11 @@ class ProcessInboundWebhook implements ShouldQueue
                 'length'      => strlen($new),
             ]);
 
+            // No identifier on this row, with the switch on or off: the move
+            // was refused, so $old is not the identifier WhatsApp replaced,
+            // it is the one the contact still uses. Keeping a live value in
+            // the one place the erasure screen cannot reach would be the
+            // opposite of what the switch promises.
             IdentityChangeAudit::record(
                 $account,
                 $channel,
@@ -1430,6 +1459,8 @@ class ProcessInboundWebhook implements ShouldQueue
 
             // The one refusal that needs a person and not a log file: only a
             // manual merge resolves two records for the same human being.
+            // Refused as well, so no identifier here either: both records
+            // keep the ones they have, this one included.
             IdentityChangeAudit::record(
                 $account,
                 $channel,
@@ -1447,11 +1478,7 @@ class ProcessInboundWebhook implements ShouldQueue
         // the person's other numbers. One customer record can hold two
         // WhatsApp numbers since issue #59, each with its own conversation,
         // and a note about this change belongs in the one that moved.
-        $conversationIds = WhatsAppMessage::where($column, $old)
-            ->whereNotNull('conversation_id')
-            ->distinct()
-            ->pluck('conversation_id')
-            ->all();
+        $conversationIds = $this->conversationsHolding($channel, $column, $old);
 
         // One transaction, because a half-applied move is worse than none and
         // is not recoverable by a retry: the channel row would already point
@@ -1478,8 +1505,20 @@ class ProcessInboundWebhook implements ShouldQueue
                 // No note for a business-scoped id: an agent never sees one
                 // and never acts on one, so a note would only be noise in a
                 // thread they are reading for the customer's words.
+                //
+                // And nothing to rewrite below either: the core's column
+                // holds phone numbers only, for the reason in
+                // ConversationIdentity.
                 return;
             }
+
+            // The trap this issue closed in the module's own rows, reopened
+            // in the core's column: from 1.8.253 a conversation can say which
+            // number it is held with, and one left behind would answer to the
+            // number its owner has just given up. Inside the same transaction
+            // as the channel row, and selected by the column rather than by
+            // $conversationIds, which is read from message rows (MarkoD, #61).
+            ConversationIdentity::rewrite($old, $new);
 
             $customer = Customer::find($customerId);
             if ($customer) {
@@ -1492,13 +1531,143 @@ class ProcessInboundWebhook implements ShouldQueue
         // After the transaction and not inside it: this is a record of
         // something that did happen, and a rollback would leave nothing to
         // audit. The note is the one that has to live or die with the move.
-        IdentityChangeAudit::record($account, $channel, $customerId, IdentityChangeAudit::OUTCOME_APPLIED);
+        IdentityChangeAudit::record(
+            $account,
+            $channel,
+            $customerId,
+            IdentityChangeAudit::OUTCOME_APPLIED,
+            $old
+        );
 
         Log::info('[MetaWhatsApp] Identity change applied', [
             'account_id'  => $account->id,
             'channel'     => $channel,
             'customer_id' => $customerId,
         ]);
+    }
+
+    /**
+     * An identity change for an identifier no channel row holds any more.
+     *
+     * This used to be read as "somebody we do not know", and dropped. But the
+     * channel row is not the only place the old identifier lives: our message
+     * rows carry it, and so does the core's conversations.channel_id, and the
+     * reply path reads the first of those. A customer merge used to delete
+     * the row and leave both (closed in 3.2.0 by
+     * CustomerMatcher::adoptChannelRows(), but the row is the core's and can
+     * still go by routes this module does not see: another module, or a
+     * direct edit of the database; FreeScout itself has no route that
+     * deletes a customer, see docs/personal-data.md). Dropping the
+     * announcement then left every conversation of that person answering to
+     * a number its owner had given up, and that Meta may have handed to
+     * somebody else. Found by the external review of 3.2.0.
+     *
+     * So the module's own records move, with the note, inside one
+     * transaction like the main path. What does not happen here is anything
+     * that needs to know whose record this is: no channel row is written for
+     * the new number, no customer phone list is edited and no audit record is
+     * written, because without a channel row nothing names the person, and
+     * guessing it from a conversation would be exactly the inference #76 is
+     * asking about. The cost is stated rather than hidden: when the person
+     * next writes from the new number, nothing resolves it, so a new customer
+     * and conversation are created, as they already were before this path
+     * existed. What this path removes is the worse half: replies going to a
+     * number its owner has given up.
+     *
+     * An identifier we hold nowhere is still a stranger, and that answer is
+     * unchanged. And the main path's refusal when the new identifier already
+     * belongs to another customer, asked through the conversations since no
+     * row names the old one's owner (see the comment at the check): a
+     * webhook does not decide which of two records a person is.
+     */
+    protected function moveIdentityWithoutChannelRow(WhatsAppAccount $account, int $channel, string $column, string $old, string $new)
+    {
+        $heldInRows   = WhatsAppMessage::where($column, $old)->exists();
+        $heldInColumn = $channel === WhatsAppAccount::CHANNEL
+            && ConversationIdentity::countHeldWith([$old]) > 0;
+
+        if (!$heldInRows && !$heldInColumn) {
+            Log::info('[MetaWhatsApp] Identity change for a contact this module does not know', [
+                'account_id' => $account->id,
+                'channel'    => $channel,
+            ]);
+
+            return;
+        }
+
+        $conversationIds = $this->conversationsHolding($channel, $column, $old);
+
+        // The main path's refusal, asked the only way this path can ask it.
+        // There, the new identifier held by the same customer as the old one
+        // goes through and by anybody else is refused. Here no row names the
+        // old one's owner, so the conversations that carry it stand in: if
+        // they all belong to one customer and that customer is the one
+        // holding the new identifier, both signals name the same record and
+        // nothing is being guessed. Anything else is refused, the same as
+        // before (external review of 3.2.0).
+        $holder = CustomerChannel::where('channel', $channel)->where('channel_id', $new)->first();
+        if ($holder) {
+            $owners = $conversationIds
+                ? Conversation::whereIn('id', $conversationIds)->distinct()->pluck('customer_id')->all()
+                : [];
+
+            if (count($owners) !== 1 || (int) $owners[0] !== (int) $holder->customer_id) {
+                Log::warning('[MetaWhatsApp] Identity change refused: no customer holds the old identifier and the new one already belongs to a customer', [
+                    'account_id' => $account->id,
+                    'channel'    => $channel,
+                ]);
+
+                return;
+            }
+        }
+
+        DB::transaction(function () use ($channel, $column, $old, $new, $conversationIds) {
+            WhatsAppMessage::where($column, $old)->update([$column => $new]);
+
+            if ($channel !== WhatsAppAccount::CHANNEL) {
+                return;
+            }
+
+            ConversationIdentity::rewrite($old, $new);
+            $this->noteNumberChange($conversationIds);
+        });
+
+        Log::info('[MetaWhatsApp] Identity change applied to the module\'s own records: no customer held the old identifier', [
+            'account_id' => $account->id,
+            'channel'    => $channel,
+        ]);
+    }
+
+    /**
+     * The conversations an identifier change has to reach with its note, read
+     * before anything moves.
+     *
+     * From both places the identifier can live: our message rows, and for a
+     * phone number the core's conversations.channel_id, where a conversation
+     * an agent created holds it with no message row of ours. One method for
+     * both paths of moveIdentity(), because the gap this closes was fixed on
+     * one path first and found still open on the other by the external
+     * review of 3.2.0: the same rule written twice is how #18, #25, #28 and
+     * #29 happened.
+     *
+     * @return int[]
+     */
+    protected function conversationsHolding(int $channel, string $column, string $old): array
+    {
+        $ids = WhatsAppMessage::where($column, $old)
+            ->whereNotNull('conversation_id')
+            ->distinct()
+            ->pluck('conversation_id')
+            ->map(function ($id) {
+                return (int) $id;
+            })
+            ->all();
+
+        if ($channel === WhatsAppAccount::CHANNEL) {
+            $ids = array_merge($ids, ConversationIdentity::conversationIdsHeldWith([$old]));
+        }
+
+        return array_values(array_unique($ids));
     }
 
     /**

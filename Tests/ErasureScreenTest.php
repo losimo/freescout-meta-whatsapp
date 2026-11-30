@@ -112,6 +112,57 @@ class ErasureScreenTest extends TestCase
         );
     }
 
+    /**
+     * The row FreeScout 1.8.253 made necessary: the number a conversation is
+     * routed by is a place the administrator has to see before deciding, and
+     * it can be the only place left, because a conversation outlives the
+     * channel that created it.
+     *
+     * The label is asserted literally rather than through `__()` of the same
+     * key. A key that does not exist renders as itself, and `__()` in the
+     * test would render as itself too, so the two would agree while the
+     * screen showed a translation key to an administrator.
+     */
+    public function test_the_screen_counts_the_conversations_routed_by_the_number()
+    {
+        if (!\Modules\MetaWhatsApp\Support\CoreCompat::conversationsHaveChannelId()) {
+            $this->markTestSkipped('this core has no conversations.channel_id column');
+        }
+
+        $account = $this->createTestAccount();
+        $this->heldRow($account, '+34611100031');
+
+        $customer = new \App\Customer();
+        $customer->first_name = '+34611100031';
+        $customer->save();
+
+        $conversation = new \App\Conversation();
+        $conversation->type           = \App\Conversation::TYPE_CHAT;
+        $conversation->channel        = \Modules\MetaWhatsApp\Models\WhatsAppAccount::CHANNEL;
+        $conversation->channel_id     = '+34611100031';
+        $conversation->state          = \App\Conversation::STATE_PUBLISHED;
+        $conversation->status         = \App\Conversation::STATUS_ACTIVE;
+        $conversation->subject        = 'PHPUnit';
+        $conversation->mailbox_id     = $account->mailbox_id;
+        $conversation->customer_id    = $customer->id;
+        $conversation->customer_email = '';
+        $conversation->source_via     = \App\Conversation::PERSON_CUSTOMER;
+        $conversation->source_type    = \App\Conversation::SOURCE_TYPE_API;
+        $conversation->preview        = 'x';
+        $conversation->save();
+
+        $response = $this->actingAs($this->makeAdminUser())
+            ->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class)
+            ->post($this->url('/meta-whatsapp/erasure/search'), ['identifier' => '+34611100031']);
+
+        $response->assertStatus(200);
+        $this->assertStringContainsString(
+            'Conversations routed by the number',
+            $response->getContent(),
+            'the screen does not say that the number is also what FreeScout routes a reply by'
+        );
+    }
+
     public function test_the_search_says_nothing_held_for_an_identifier_never_seen_at_all()
     {
         $response = $this->actingAs($this->makeAdminUser())

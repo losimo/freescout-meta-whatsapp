@@ -28,14 +28,15 @@ class MailboxDeletionTest extends TestCase
 {
     use DatabaseTransactions;
 
-    /**
-     * Taking a channel down tells Meta to drop the webhook subscription,
-     * which must not leave the test runner: the account here carries a
-     * made-up token and the base URL is Meta's real one.
-     */
     /** @var int how many times the module reached for Meta */
     public $metaCalls = 0;
 
+    /**
+     * Taking a channel down tells Meta to drop the webhook subscription,
+     * which must not leave the test runner: the account here carries a
+     * made-up token and the base URL is Meta's real one. So the client is
+     * bound to a stub that counts the calls instead of making them.
+     */
     protected function setUp(): void
     {
         parent::setUp();

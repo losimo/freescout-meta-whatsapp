@@ -43,6 +43,10 @@
 
 {{ __('metawhatsapp::metawhatsapp.erasure_records_other_data', ['count' => $receipt['records_other_data']]) }}
 @endif
+@if(!empty($receipt['conversations']))
+
+{{ __('metawhatsapp::metawhatsapp.erasure_receipt_conversations', ['count' => $receipt['conversations']]) }}
+@endif
 
 {{ __('metawhatsapp::metawhatsapp.erasure_receipt_kept') }}
 
@@ -51,6 +55,7 @@
 - {{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_customer') }}
 - {{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_queue') }}
 - {{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_debuglog') }}
+- {{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_identityaudit') }}
 - {{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_portfolios') }}</pre>
                         @endif
                     </div>
@@ -70,6 +75,7 @@
                             <li>{{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_customer') }}</li>
                             <li>{{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_queue') }}</li>
                             <li>{{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_debuglog') }}</li>
+                            <li>{{ __('metawhatsapp::metawhatsapp.erasure_receipt_remains_identityaudit') }}</li>
                             {{-- An empty search under one identifier is exactly what a
                                  second, unlinked Meta portfolio for the same person
                                  looks like, so this line belongs here too. --}}
@@ -129,6 +135,23 @@
                                     @endif
                                 </td>
                             </tr>
+                            {{-- Only when there is something there, which also
+                                 keeps the row off the screen on a FreeScout
+                                 older than 1.8.253: the column it counts does
+                                 not exist below that release, so the answer
+                                 would be a zero about something the
+                                 installation does not have. --}}
+                            @if(!empty($summary['conversations']))
+                                <tr>
+                                    <th>{{ __('metawhatsapp::metawhatsapp.erasure_col_conversations') }}</th>
+                                    <td>
+                                        {{ $summary['conversations'] }}
+                                        <div class="help-block" style="margin:0">
+                                            {{ __('metawhatsapp::metawhatsapp.erasure_conversations_help') }}
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endif
                         </tbody>
                     </table>
 

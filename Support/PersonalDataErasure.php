@@ -73,6 +73,16 @@ class PersonalDataErasure
                 }
             }
 
+            // And the core's own routing column, which from FreeScout
+            // 1.8.253 holds the number a conversation is held with. It is the
+            // one place on this list that is not ours and not the customer's
+            // record, and an identifier that survived only there would have
+            // this screen answer "nothing held" about a number the core goes
+            // on handing out for replies.
+            foreach (ConversationIdentity::identifiersHeld($search) as $channelId) {
+                $found[] = $channelId;
+            }
+
             // And a record whose whole name is the identifier, which is the
             // one place it still sits after the v3.0.0 screen has run: that
             // version took the number off the rows, the links and the phone
@@ -138,6 +148,12 @@ class PersonalDataErasure
             'channel_rows'   => self::contactLinks($identifiers)->count(),
             'records'            => count($records),
             'records_other_data' => self::recordsHoldingOtherData($records, $identifiers, $phonesHeld),
+            // Shown before the button like the two above, and for the same
+            // reason: it can be the only thing left. The conversation
+            // survives its customer's record being merged away and its
+            // channel being deleted, and it carries the number the core
+            // hands out for replies.
+            'conversations'      => ConversationIdentity::countHeldWith($phonesHeld),
         ];
     }
 
@@ -154,7 +170,7 @@ class PersonalDataErasure
         return DB::transaction(function () use ($input) {
             $identifiers = self::resolveIdentifiers($input);
             if (empty($identifiers)) {
-                return ['identifiers' => [], 'messages' => 0, 'channel_rows' => 0];
+                return ['identifiers' => [], 'messages' => 0, 'channel_rows' => 0, 'conversations' => 0];
             }
 
             // Both read before anything is cleared: afterwards the columns
@@ -195,6 +211,12 @@ class PersonalDataErasure
             // other row alive with the identity in it.
             $channelRows = self::contactLinks($identifiers)->delete();
 
+            // The core's routing column, on the phone identifiers only
+            // because that is all it ever holds. Inside the same transaction
+            // as everything else, so the receipt's figures and the database
+            // cannot disagree.
+            $conversations = ConversationIdentity::clear($phones);
+
             // Last, because recordsHolding() reads the links above to decide
             // which of these identifiers is a phone number.
             $customerRecords = self::cleanCustomerRecords($recordIds, $phones, $identifiers);
@@ -205,10 +227,11 @@ class PersonalDataErasure
             // erasure does not reach, so a log line naming the person
             // would undo the work.
             Log::info('[MetaWhatsApp] Erasure: cleared identity from message rows, contact links and customer records', [
-                'messages'     => $messages,
-                'channel_rows' => $channelRows,
-                'records'      => $records,
-                'names'        => $names,
+                'messages'      => $messages,
+                'channel_rows'  => $channelRows,
+                'records'       => $records,
+                'names'         => $names,
+                'conversations' => $conversations,
             ]);
 
             return [
@@ -221,6 +244,7 @@ class PersonalDataErasure
                 // made, so the two figures can be compared. Afterwards the
                 // answer would be about what is left on the record.
                 'records_other_data' => $recordsOtherData,
+                'conversations'      => $conversations,
             ];
         });
     }
@@ -265,7 +289,15 @@ class PersonalDataErasure
             ->pluck('channel_id')
             ->all();
 
-        return array_values(array_unique(array_merge($fromRows, $fromLinks)));
+        // A third place that answers the question without guessing: the
+        // core's routing column on a conversation of this module's channel
+        // holds a phone number and never a business-scoped id, which is the
+        // rule ConversationIdentity keeps. It matters when it is the only
+        // place left, because an identifier not recognised as a phone number
+        // is never looked for on a customer record.
+        $fromConversations = ConversationIdentity::identifiersHeld($identifiers);
+
+        return array_values(array_unique(array_merge($fromRows, $fromLinks, $fromConversations)));
     }
 
     /**

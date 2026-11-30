@@ -123,6 +123,110 @@ class ErasureReceiptTest extends TestCase
     }
 
     /**
+     * The routing column the core added in 1.8.253 is a place the screen does
+     * reach, which is why it goes on the receipt rather than on the list of
+     * what remains. A line only when there was something there: on a core
+     * without the column the count is zero and the sentence would describe
+     * work that could not have happened.
+     */
+    public function test_the_receipt_counts_the_conversations_it_unrouted()
+    {
+        if (!\Modules\MetaWhatsApp\Support\CoreCompat::conversationsHaveChannelId()) {
+            $this->markTestSkipped('this core has no conversations.channel_id column');
+        }
+
+        $account = $this->createTestAccount();
+        WhatsAppMessage::create([
+            'wamid'         => 'wamid.ROUTE' . uniqid(),
+            'account_id'    => $account->id,
+            'contact_phone' => '+34600111444',
+            'direction'     => WhatsAppMessage::DIRECTION_INBOUND,
+            'status'        => WhatsAppMessage::STATUS_RECEIVED,
+        ]);
+
+        $customer = new \App\Customer();
+        $customer->first_name = '+34600111444';
+        $customer->save();
+        $customer->setPhones([['value' => '+34600111444', 'type' => \App\Customer::PHONE_TYPE_MOBILE]]);
+        $customer->save();
+
+        $conversation = new \App\Conversation();
+        $conversation->type           = \App\Conversation::TYPE_CHAT;
+        $conversation->channel        = \Modules\MetaWhatsApp\Models\WhatsAppAccount::CHANNEL;
+        $conversation->channel_id     = '+34600111444';
+        $conversation->state          = \App\Conversation::STATE_PUBLISHED;
+        $conversation->status         = \App\Conversation::STATUS_ACTIVE;
+        $conversation->subject        = 'PHPUnit';
+        $conversation->mailbox_id     = $account->mailbox_id;
+        $conversation->customer_id    = $customer->id;
+        $conversation->customer_email = '';
+        $conversation->source_via     = \App\Conversation::PERSON_CUSTOMER;
+        $conversation->source_type    = \App\Conversation::SOURCE_TYPE_API;
+        $conversation->preview        = 'x';
+        $conversation->save();
+
+        $content = $this->eraseThrough('+34600111444')->getContent();
+
+        $this->assertStringContainsString(
+            'from 1 conversation(s)',
+            $content,
+            'the receipt does not say that the number was taken out of the conversations the'
+                . ' core routes replies by, so a reader cannot tell it happened'
+        );
+    }
+
+    /**
+     * The receipt names FreeScout's activity log as well, from the release
+     * that lets a channel keep the replaced identifier there (#60).
+     *
+     * A receipt that sets out to enumerate what is left and omits a place
+     * holding the number is worse than no receipt, because the administrator
+     * hands it over believing it is complete. Found by the review of the
+     * change that added the switch, not by anybody using it.
+     */
+    public function test_the_receipt_names_the_activity_log_too()
+    {
+        $expected = [
+            'en' => 'activity log',
+            'ca' => "registre d'activitat",
+            'es' => 'registro de actividad',
+        ];
+
+        foreach ($expected as $locale => $words) {
+            $strings = include __DIR__ . '/../Resources/lang/' . $locale . '/metawhatsapp.php';
+
+            $this->assertArrayHasKey(
+                'erasure_receipt_remains_identityaudit',
+                $strings,
+                $locale . ' has no line about the activity log, so the key renders as itself'
+            );
+            $this->assertStringContainsString(
+                $words,
+                $strings['erasure_receipt_remains_identityaudit'],
+                $locale . ' does not name the activity log as a place this screen cannot reach'
+            );
+        }
+
+        // And it is on the receipt itself, not only in the language file. The
+        // list is only rendered when the run found something, so there has to
+        // be something to erase.
+        $account = $this->createTestAccount();
+        WhatsAppMessage::create([
+            'wamid'         => 'wamid.AUDIT' . uniqid(),
+            'account_id'    => $account->id,
+            'contact_phone' => '+34600111222',
+            'direction'     => WhatsAppMessage::DIRECTION_INBOUND,
+            'status'        => WhatsAppMessage::STATUS_RECEIVED,
+        ]);
+
+        $this->assertStringContainsString(
+            'Keep customer identifiers in audit records',
+            $this->eraseThrough('+34600111222')->getContent(),
+            'the receipt enumerates what is left without the activity log in the list'
+        );
+    }
+
+    /**
      * The sentence has to be there in every language the module speaks
      * itself, or an administrator reading in Catalan or Spanish gets the
      * old promise in a receipt they may forward.

@@ -4,6 +4,62 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.2.0 (2026-11-30)
+
+The second digit moves for two things an administrator sees: a new switch on
+the module's settings page, and a new line on the right-of-erasure screen. The FreeScout
+floor stays at 1.8.234, nothing already configured changes meaning, and no
+stored data changes meaning either: the new switch defaults to the behaviour
+of every previous release.
+
+Almost all of this release is one subject seen from both ends: a person who
+has more than one WhatsApp identity, and a person who changes the one they
+have. It comes from issues #60 and #61, both opened by
+[@MarkoD](https://github.com/MarkoD) reading the 3.1.x code, and from the
+answer the FreeScout team gave to the question #61 sent upstream.
+
+One thing to know before updating: on FreeScout 1.8.253 or newer this release
+starts filling the core's new `conversations.channel_id` column for
+conversations held with a phone number, which is how the core decides where a
+reply goes. Below that release the column does not exist and nothing is
+written.
+
+### One person with two WhatsApp numbers
+
+- **Fix**: a second WhatsApp ID of the same person replaced the first (#61). A person with two WhatsApp numbers has two business-scoped IDs, so this is the normal case and not an edge: each message from one of them overwrote the other's ID, and once that person hid their number behind a username their history split into a second customer, which is the duplicate issue #59 exists to prevent arriving through the other door. An identity change missed as well, because the row it looks for had just been overwritten. The phone side of the module had been protected since 3.1.0 and the WhatsApp ID side had not.
+- Both channels now go through one place, and nothing in the module calls the core's `addChannel()` directly any more. Where the behaviour differs between FreeScout versions the difference is measured rather than trusted: the gate reads a version number, because the method exists on both sides of the change and only its behaviour moved, so a test adds two identifiers through the core's own call, counts the rows it left and fails if the gate's answer disagrees with what this core really did.
+- **New**: from FreeScout 1.8.253 the module records on each conversation which number it is being held with (a conversation from before the update gets it with its next inbound message carrying a phone number), in the core's own `conversations.channel_id`. That column is the core's answer to the question #61 asked upstream: with two numbers on one customer, which of them does a reply go to. A conversation held with a business-scoped ID alone is deliberately left empty, because the core hands whatever is in that column to anybody asking about any channel, so an ID stored there would be given out as a phone number. The number arrives later if it was not known at the start, a number change moves it, and a conversation whose customer is corrected forgets it, because FreeScout's own "change customer" writes the new customer and nothing else and the column would go on naming the previous customer's number as the one a reply goes to.
+
+### When two customers are merged
+
+- **Fix**: merging two customers lost the absorbed one's WhatsApp identifiers. FreeScout's merge moves conversations, e-mails and the phone list, but not the channel rows, and then deletes the absorbed record together with them. A phone number came back on the next message through the phone list. A business-scoped ID has no such route, so the next message carrying only that ID created a new placeholder: the very duplicate the agent had just merged away. The module now moves its own rows, on channels 103 and 104, onto the surviving customer on the core's `customer.merged` hook, before the delete, on every FreeScout version this module supports. Another chat module's rows are left to the core. A survivor without a channel of its own, an e-mail-only record for example, also gets a WhatsApp flag, which the core's merge skips: the absorbed record's when it is a WhatsApp one, and otherwise its own oldest WhatsApp row. If moving the rows fails, the error is logged and the core finishes the merge as before. Found by [@MarkoD](https://github.com/MarkoD) on #61.
+- One effect you may notice after a merge: the surviving customer now holds both numbers straight away, so in a conversation with no inbound message, one started from a template for example, a reply is refused with the note that the customer has several WhatsApp numbers, where before the merge it went to the survivor's only number. That is the rule every customer with two numbers already follows, and before this release it arrived anyway with the absorbed number's next message.
+- **Fix**: a number change announced for a number that no customer row held any more was dropped as being about somebody unknown, while the module's own message rows still carried it, so the next reply went to a number its owner had given up and that Meta may have handed to somebody else. A merge was one way to get there. The module's own records now move, with the note to the agent, and the same refusal as before applies when the new number already belongs to another customer. The customer's phone list is not edited and no channel row is written for the new number on this path, because without a channel row nothing names whose record it is, and for the same reason no audit record is written; so when the person next writes from the new number a new customer is created, as it already was before. Conversations an agent created, which hold the number only in the core's column, get the note too. Found by reviewing this release before publishing it.
+- After an agent changes a conversation's customer, the module's own replies still go to the number that wrote, while the core's column is cleared and other modules are pointed at the new customer's number. The two disagree on purpose until [#76](https://github.com/losimo/freescout-meta-whatsapp/issues/76) settles what changing the customer means; the explanation in the code now says so instead of calling the fallback right by construction.
+
+### A number or a WhatsApp ID that changes
+
+- **Fix**: a number change did not reach a customer record that was not carrying the old number (#60). This one is a change in behaviour and not only a fix: the new number is now added to such a record, as a mobile, after checking that it is not on the list already. It is reachable through an administrator who edited the list after the module filed the record and through a core merge that combined two records, and the alternative was a profile that cannot reach the person this module is already writing to.
+- **Fix**: a record already holding the new number in another spelling ended up showing one number twice, where the spelling is one a person types: `+34 655 444 555` against `+34655444555`. FreeScout's own filter removes some repeats and not others, measured rather than assumed, and it keeps exactly the pair a human types. The same check now covers both the branch that rewrites a number and the branch that adds one, and neither of them touches a number this module was not told about.
+- **New**: *Keep customer identifiers in audit records* on the module's settings page, off by default and for the whole installation. With it on, the activity-log record of a number or WhatsApp ID change also keeps the identifier WhatsApp replaced. It is there for an installation that verifies each change by hand, which needs the value it is verifying against. Only a change that was actually applied keeps one; a refused change keeps nothing, because there the contact still uses that identifier.
+- The switch was built per channel first, which is what the issue asked for, and [@MarkoD](https://github.com/MarkoD) argued it back to one installation-wide decision on the same issue. A per-channel switch cannot be described truthfully: a second announcement of a change that has already been applied finds nothing left to move and writes no record, so which of your numbers Meta announces on would decide whether the identifier is kept, and Meta documents nothing about that. The records also live in one installation-wide log that one alert address receives. The name is general, with its boundary written down: audit records of a customer's identity and nothing else, never FreeScout's log files, never the module's detailed log, never the error and event records.
+- What the switch costs is in its own help text and in `docs/personal-data.md`, three facts rather than one: the right-of-erasure screen does not reach FreeScout's activity log, so an identifier kept there survives an erasure request made later; FreeScout never deletes those rows by itself, so they go only when an administrator clears the whole log; and with this log ticked under Settings » Alerts, FreeScout's log monitor puts each record's contents verbatim into the alert mail, where no erasure can recall it. The last two were found by [@MarkoD](https://github.com/MarkoD) and verified against the core before they were written down.
+
+### Elsewhere
+
+- **Fix**: on the channel form, a checkbox the administrator had just unticked came back ticked whenever something else on the form failed validation. They would correct the field that was really wrong, save, and the switch would still be on. It has affected the e-mail copy and usage counter switches in every version that has had them, and it was found on the identity switch above, where what comes back on by accident is a customer's identifier written where the erasure screen cannot reach it. The module's settings page had the same defect for the two switches it holds, the identity switch and the account events log, once the identity switch moved there: switching either of them off now lands on every save, and so does turning the detailed log off, while switching anything on lands only when the save succeeds, so a page that reports a failure has changed nothing else. A refusal because the log folder is not writable also leaves the retention and the note author as they were, where before it saved both first.
+
+### The right of erasure
+
+- **New**: the receipt names FreeScout's activity log among the places this screen cannot reach, which it has to from this release because the switch above can put a number there.
+- **New**: the screen and the receipt count the conversations whose routing number is removed. Without it the screen would have reported an identity gone while the core went on handing that number out as the one a reply goes to, and the search would have missed a number held nowhere else.
+
+### For contributors
+
+- The guard that keeps every write to `customer_channel` in one place now also catches a direct `CustomerChannel::create()`, the same insert the core's `addChannel()` ends in, and every other way Eloquent inserts a row there, `new CustomerChannel` included. Suggested by [@MarkoD](https://github.com/MarkoD) on #61.
+- The README's note on business portfolios now says portfolio where it said WABA, names the failures a split causes, and says parent business-scoped IDs are not supported. Corrections by [@MarkoD](https://github.com/MarkoD) on #61, checked against Meta's page.
+- **New**: 25 of the 27 internal guards are published, in `Tests/`, so a pull request runs the rules it can break: the ban on `curl_close()`, the log level for a refusal, one place writing the notes, and from this release one place touching each of the two columns above. The two that stayed behind are house style, and `CONTRIBUTING.md` says which part lives where. Found by [@MarkoD](https://github.com/MarkoD) checking a release commit against its own changelog (#74): the 3.1.1 notes credited a guard nobody outside could see or run.
+
 ## 3.1.1 (2026-11-28)
 
 One fix, for installations running PHP 8.5. Nothing else changes, and the

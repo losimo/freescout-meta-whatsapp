@@ -16,8 +16,7 @@ use App\Conversation;
  * unreachable from the outbound jobs (issue T04). Copying it into them is the
  * pattern that produced #28 and #29, where each outbound job carried its own
  * copy of the account check and fixing one left the others untouched. A guard
- * in Tests/Internal/RegressionGuardsTest.php fails if a job grows its own
- * copy again.
+ * in Tests/RegressionGuardsTest.php fails if a job grows its own copy again.
  */
 class ConversationReopen
 {

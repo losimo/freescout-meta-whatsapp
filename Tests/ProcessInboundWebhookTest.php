@@ -258,8 +258,7 @@ class ProcessInboundWebhookTest extends TestCase
      * was named after the raw business-scoped ID, which is a wall of digits
      * that tells the agent nothing about who is on the other side. Meta sends
      * the username in the same payload and we were not reading it.
-     */
-    /**
+     *
      * Was test_a_customer_with_no_phone_is_named_after_their_username, and
      * reversed on the reporter's argument in #59: a username is as arbitrary
      * as a profile name, and what they want to read on a customer with no
@@ -1615,9 +1614,8 @@ class ProcessInboundWebhookTest extends TestCase
     }
 
     /**
-     * Payload de Meta amb un status per a un wamid.
-     */
-    /**
+     * A Meta payload carrying one status for one wamid.
+     *
      * @param array $extra the rest of the status object, for the cases that
      *                     need Meta's error block or its recipient_id
      */

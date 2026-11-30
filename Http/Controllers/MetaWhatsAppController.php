@@ -15,6 +15,7 @@ use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\AccountEventLog;
 use Modules\MetaWhatsApp\Support\CoreCompat;
 use Modules\MetaWhatsApp\Support\DebugLog;
+use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 use Modules\MetaWhatsApp\Support\NoteAuthor;
 
 class MetaWhatsAppController extends Controller
@@ -70,6 +71,37 @@ class MetaWhatsAppController extends Controller
     {
         $this->requireAdmin();
 
+        // Three steps, in this order, and the order is the point.
+        //
+        // 1. Switching off, at once and on every save. An unticked box does
+        //    not travel in the request, and the screen draws both boxes from
+        //    the stored value rather than from old(): when they were written
+        //    after the checks below, a save sent back for any other field left
+        //    a box the administrator had just unticked switched on, and drawn
+        //    ticked again (whole-release review of 3.2.0). The identifier
+        //    switch decides whether a customer's identifier is written where
+        //    the erasure screen cannot reach, so off must always land.
+        // 2. Every check that can send the form back, before anything else is
+        //    written, so that a page reporting a failure has changed nothing
+        //    but step 1.
+        // 3. The rest, switching on included: turning something on is a
+        //    decision that must not land when the page says the save failed
+        //    (external review of the step 1 fix, which wrote both directions
+        //    first).
+        if (!$request->input('account_events')) {
+            \Option::set(AccountEventLog::OPTION_ENABLED, '');
+        }
+        if (!$request->input('audit_keep_identifiers')) {
+            IdentityChangeAudit::setKeepsIdentifiers(false);
+        }
+        // And the detailed log, the third "off" on this form: it writes
+        // message details to storage/logs, where the erasure screen does not
+        // reach, so turning it off lands on every save too (external review
+        // of 3.2.0; a stale note author used to stop it).
+        if ($request->input('debug_window') === 'off') {
+            DebugLog::disable();
+        }
+
         $request->validate([
             'debug_window'    => 'nullable|in:off,1,3,7,30,always',
             'debug_retention' => 'required|integer|min:0|max:365',
@@ -85,8 +117,9 @@ class MetaWhatsAppController extends Controller
         // answer has to be narrower than a row in that table: FreeScout
         // deletes a user by marking the row, and storing a deleted one would
         // save a setting that silently never applies. It also lets the screen
-        // say what was wrong instead of bouncing back with nothing. Nothing is
-        // written until it passes, so a bad id leaves every other field alone.
+        // say what was wrong instead of bouncing back with nothing. Nothing but
+        // a switch turned off is written until it passes, so a bad id leaves
+        // every other field alone.
         $noteAuthor = trim((string) $request->input('note_author', ''));
 
         if ($noteAuthor !== '' && !NoteAuthor::isSelectable((int) $noteAuthor)) {
@@ -94,6 +127,23 @@ class MetaWhatsAppController extends Controller
 
             return redirect()->route('metawhatsapp.settings');
         }
+
+        // Turning the detailed log on without being able to write to
+        // storage/logs is not harmless: the log is written before the message
+        // is processed, so Monolog throws and the job dies. The diagnostic
+        // tool would take the channel down, right when somebody is
+        // investigating a fault. Turning it off must always be possible.
+        // Checked here, with the others, so a refusal leaves the retention
+        // and the note author as they were; it used to run after both were
+        // saved (external review of 3.2.0).
+        if ($request->filled('debug_window') && $request->debug_window !== 'off' && !is_writable(storage_path('logs'))) {
+            \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.env_logs_detail'));
+
+            return redirect()->route('metawhatsapp.settings');
+        }
+
+        \Option::set(AccountEventLog::OPTION_ENABLED, $request->input('account_events') ? '1' : '');
+        IdentityChangeAudit::setKeepsIdentifiers((bool) $request->input('audit_keep_identifiers'));
 
         // The dropdown always travels, so an absent field is not somebody
         // choosing the empty option: it is a request that never carried this
@@ -105,26 +155,10 @@ class MetaWhatsAppController extends Controller
 
         DebugLog::setRetentionDays((int) $request->debug_retention);
 
-        // Una casella desmarcada no viatja al request, així que s'ha de decidir
-        // explícitament. Va abans del retorn primerenc de la finestra: qui ve
-        // només a canviar això també ho ha de poder desar.
-        \Option::set(AccountEventLog::OPTION_ENABLED, $request->input('account_events') ? '1' : '');
-
         // Buit vol dir "no toquis la finestra". Qui ve només a canviar els
         // dies de retenció no ha d'apagar el registre sense voler.
         if (!$request->filled('debug_window')) {
             \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.diagnostics_saved'));
-            return redirect()->route('metawhatsapp.settings');
-        }
-
-        // Engegar el registre detallat sense poder escriure a storage/logs
-        // no és inofensiu: el registre s'escriu abans de processar el
-        // missatge, així que Monolog llança i el job mor. L'eina de
-        // diagnòstic tombaria el canal, i just quan algú investiga una
-        // avaria. Apagar-lo sí que s'ha de poder fer sempre.
-        if ($request->debug_window !== 'off' && !is_writable(storage_path('logs'))) {
-            \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.env_logs_detail'));
-
             return redirect()->route('metawhatsapp.settings');
         }
 

@@ -88,6 +88,40 @@
                 </div>
             </div>
 
+            {{-- Issue #60. Whether the module may keep a customer's
+                 identifiers in the audit records it writes to FreeScout's
+                 activity log.
+
+                 Read from the helper and not through old(), like the account
+                 events box above: the controller turns it off before any of
+                 the checks on this form and turns it on only once they have
+                 all passed, so the stored value is what the last save
+                 decided, and a save the page reports as failed can only have
+                 switched it off.
+
+                 One setting for the whole installation, and the help text
+                 carries all three of its costs. MarkoD argued both on #60:
+                 a per-channel switch cannot be described truthfully, because
+                 which channel receives Meta's announcement decides, and the
+                 general name means the next record type that could carry an
+                 identifier reads this setting instead of adding a box of its
+                 own. --}}
+            <h4>{{ __('metawhatsapp::metawhatsapp.audit_section') }}</h4>
+
+            <div class="form-group">
+                <label class="col-sm-4 control-label">{{ __('metawhatsapp::metawhatsapp.audit_keep_identifiers_label') }}</label>
+                <div class="col-sm-8">
+                    <div class="checkbox">
+                        <label>
+                            <input type="checkbox" name="audit_keep_identifiers" value="1"
+                                   {{ \Modules\MetaWhatsApp\Support\IdentityChangeAudit::keepsIdentifiers() ? 'checked' : '' }}>
+                            {{ __('metawhatsapp::metawhatsapp.audit_keep_identifiers') }}
+                        </label>
+                    </div>
+                    <p class="help-block">{{ __('metawhatsapp::metawhatsapp.audit_keep_identifiers_help') }}</p>
+                </div>
+            </div>
+
             {{-- Issue #43. Who signs the module's automatic notes.
 
                  Read from the helper rather than from a view variable, like

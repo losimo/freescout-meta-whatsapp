@@ -302,6 +302,56 @@ class CustomerMatchingTest extends TestCase
     }
 
     /**
+     * The BSUID half of the rule above, which was missing until issue #61.
+     *
+     * A BSUID identifies one WhatsApp account inside one business portfolio,
+     * so a person with two WhatsApp numbers has two of them, and that is the
+     * normal case rather than an edge. Both have to stay linked: if the
+     * second overwrites the first, the person who later adopts a username on
+     * the overwritten account arrives as a stranger, with a new placeholder
+     * and a new conversation, which is issue #59 again through the other
+     * channel.
+     */
+    public function test_a_second_business_scoped_id_of_the_same_customer_keeps_both_links()
+    {
+        $account  = $this->createTestAccount();
+        $existing = $this->importedCustomer('+34611222333', 'Two', 'Identities');
+        $existing->setPhones([
+            ['value' => '+34611222333', 'type' => Customer::PHONE_TYPE_MOBILE],
+            ['value' => '+34655444555', 'type' => Customer::PHONE_TYPE_MOBILE],
+        ]);
+        $existing->save();
+
+        $first  = 'US.11111111111111111111';
+        $second = 'US.22222222222222222222';
+
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.b61a', '34611222333', 'Primer', [[
+            'wa_id'   => '34611222333',
+            'user_id' => $first,
+        ]]));
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.b61b', '34655444555', 'Segon', [[
+            'wa_id'   => '34655444555',
+            'user_id' => $second,
+        ]]));
+
+        $byFirst  = Customer::getCustomerByChannel(WhatsAppAccount::CHANNEL_BSUID, $first);
+        $bySecond = Customer::getCustomerByChannel(WhatsAppAccount::CHANNEL_BSUID, $second);
+
+        $this->assertNotNull($byFirst, 'the first business-scoped id stopped resolving to anybody');
+        $this->assertNotNull($bySecond, 'the second business-scoped id was never linked');
+        $this->assertEquals($existing->id, $byFirst->id);
+        $this->assertEquals($existing->id, $bySecond->id);
+
+        $this->assertEquals(
+            2,
+            CustomerChannel::where('customer_id', $existing->id)
+                ->where('channel', WhatsAppAccount::CHANNEL_BSUID)
+                ->count(),
+            'one person, two WhatsApp accounts, and the module kept one identifier'
+        );
+    }
+
+    /**
      * The other side of the same rule. A contact known only by their
      * business-scoped id has messages with no phone number on them, and when
      * Meta starts sending the phone too, that history has to continue in the
@@ -369,6 +419,50 @@ class CustomerMatchingTest extends TestCase
         $this->assertEquals(
             ['34611222333', '0034611222333'],
             CustomerMatcher::searchCandidates('+34 611 222 333')
+        );
+    }
+
+    /**
+     * The deduplication inside a number change reaches only the run that
+     * rewrites something.
+     *
+     * Found by the review of the deduplication itself. A record can hold one
+     * number twice because two people typed it two ways, and an announcement
+     * about a different number of the same person is not permission to tidy
+     * that up: the entry carries a type somebody chose, and this method
+     * promises that every number it was not told about is left alone.
+     */
+    public function test_an_announcement_about_another_number_leaves_a_double_spelling_alone()
+    {
+        // The second entry carries separators, because that is the pair the
+        // core really stores: its own filter collapses two bare numeric
+        // spellings and keeps this one. Measured on 1.8.253 while writing
+        // this test, which is also how the comment claiming the core compares
+        // byte for byte got corrected.
+        $customer = $this->importedCustomer('+34655444555');
+        $customer->setPhones([
+            ['value' => '+34655444555', 'type' => Customer::PHONE_TYPE_MOBILE],
+            ['value' => '+34 655 444 555', 'type' => Customer::PHONE_TYPE_WORK],
+        ]);
+        $customer->save();
+
+        $this->assertFalse(
+            CustomerMatcher::movePhone($customer, '+34611222333', '+34655444555'),
+            'nothing on the record is the number that changed, so nothing should change'
+        );
+
+        $this->assertSame(
+            [
+                ['value' => '+34655444555', 'type' => Customer::PHONE_TYPE_MOBILE],
+                ['value' => '+34 655 444 555', 'type' => Customer::PHONE_TYPE_WORK],
+            ],
+            array_map(
+                function ($phone) {
+                    return ['value' => $phone['value'], 'type' => (int) $phone['type']];
+                },
+                $customer->getPhones()
+            ),
+            'an entry an administrator typed was dropped by a change about another number'
         );
     }
 

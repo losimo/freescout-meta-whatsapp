@@ -4,6 +4,7 @@ namespace Modules\MetaWhatsApp\Support;
 
 use App\Conversation;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * What this module expects from FreeScout, and what it does when it does not
@@ -35,6 +36,12 @@ class CoreCompat
      * fed by APP_CHAT_CONVERSATION_REPLY_BY_EMAIL and on by default.
      */
     const CORE_CHAT_EMAIL_PARAMETER = 'app.chat_conversation_reply_by_email';
+
+    /**
+     * Where the core's addChannel() stopped overwriting a customer's
+     * identifier for a channel and started keeping several of them.
+     */
+    const CORE_ADD_CHANNEL_KEEPS_SEVERAL = '1.8.253';
 
     public static function coreVersion(): string
     {
@@ -99,5 +106,74 @@ class CoreCompat
     {
         return Config::has(self::CORE_CHAT_EMAIL_PARAMETER)
             && !Config::get(self::CORE_CHAT_EMAIL_PARAMETER);
+    }
+
+    /**
+     * Does the core's addChannel() keep more than one identifier per customer
+     * and channel?
+     *
+     * The only gate in this class that reads a version number instead of
+     * asking the object what it can do, and it has to: the method exists on
+     * both sides of the change and only its behaviour moved. Up to 1.8.252 it
+     * kept one row per (customer, channel) and overwrote the identifier, so
+     * learning a second one lost the first. From 1.8.253 it looks for the
+     * exact (customer, channel, channel_id) row, answers null when that row
+     * is already there and creates it when it is not, and its own docblock
+     * says "A customer can have several channel IDs for the same channel"
+     * (app/Customer.php:1642-1667, read on 1.8.253).
+     *
+     * The change came from asking rather than from waiting: upstream issue
+     * #5848 asked whether several identifiers per channel were supported, and
+     * the answer was to support them.
+     *
+     * CustomerMatcher::linkChannel() is the only caller. A test measures what
+     * the core running here actually does and compares it against this
+     * answer, so a wrong version number fails loudly instead of quietly
+     * losing a row.
+     */
+    public static function addChannelKeepsSeveral(): bool
+    {
+        return \Helper::checkAppVersion(self::CORE_ADD_CHANNEL_KEEPS_SEVERAL);
+    }
+
+    /**
+     * Does this core's `conversations` table carry the `channel_id` column?
+     *
+     * Asked of the database and not of the version number, and that is the
+     * difference between this gate and the one above. The column arrives with
+     * a migration, so a core whose files are newer than its database is a
+     * real state and not a hypothetical one: FreeScout's updater replaces the
+     * files first and runs the migrations afterwards, and in between the
+     * version reads 1.8.253 while the column is not there. Writing it then is
+     * a fatal query on every inbound message, which is the quietest possible
+     * way for an upgrade to go wrong.
+     *
+     * Asked once per process, because the answer costs a query against the
+     * database's own catalogue and the inbound path would ask for every
+     * message. What the cache costs is a queue worker that started before the
+     * migration ran and goes on believing the column is missing: it writes
+     * nothing, which is exactly the state of an older core, until the worker
+     * restarts. Not quite only that, with more than one worker: the stale one
+     * also skips rewrite() and the conversation-walk check, so a number change
+     * it handles leaves the old number in a column a fresh worker has been
+     * stamping, and that worker then skips the conversation for the new number
+     * and opens a second one (whole-release review of 3.2.0; reasoned, not
+     * reproduced). A single worker, FreeScout's usual setup, cannot meet it,
+     * because nothing else stamps. The core's own after-update command restarts them
+     * (`app/Console/Commands/AfterAppUpdate.php`, which calls
+     * `queue:restart`), and notes itself that a `queue:work` process can miss
+     * that signal.
+     *
+     * ConversationIdentity is the only caller, and a guard holds that.
+     */
+    public static function conversationsHaveChannelId(): bool
+    {
+        static $has = null;
+
+        if ($has === null) {
+            $has = Schema::hasColumn('conversations', 'channel_id');
+        }
+
+        return $has;
     }
 }

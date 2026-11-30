@@ -19,8 +19,8 @@ use Modules\MetaWhatsApp\Models\WhatsAppMessage;
  * The three outbound jobs each carried their own copy of the row writing,
  * differing only in the synthetic wamid and the attachment. That is the
  * shape that produced #28 and #29, so the copy lives here now and the jobs
- * pass what is theirs. A guard in Tests/Internal/RegressionGuardsTest.php
- * fails if a job writes one of these rows again on its own.
+ * pass what is theirs. A guard in Tests/RegressionGuardsTest.php fails if a
+ * job writes one of these rows again on its own.
  *
  * The note goes through OutboundGuard::noteRefusal() and not through a copy
  * of it: that is where the marker and the one-note-per-reply rule live, and

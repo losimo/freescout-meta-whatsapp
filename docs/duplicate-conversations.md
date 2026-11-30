@@ -57,8 +57,12 @@ are reachable by an ordinary agent.
 
 - **Merging two customers.** `Customer::mergeWith()` reassigns every
   conversation with a single bulk update on the query builder. No observer or
-  per-conversation event fires, so the module cannot even see it happen until
-  afterwards. If both customers had a conversation in the same WhatsApp
+  per-conversation event fires, so the module cannot see the conversations
+  move. The only hook is `customer.merged`, for the customer as a whole, and
+  from 3.2.0 the module uses it to move the absorbed record's WhatsApp
+  identifiers onto the survivor; before that, the core deleted them, and the
+  next message that carried only a business-scoped ID created a new
+  placeholder. If both customers had a conversation in the same WhatsApp
   mailbox, the merge leaves two. This is the most likely of the three, because
   merging two cards for one person is exactly the cleanup an agent does when a
   customer has written from two numbers. Worth knowing after such a merge: the

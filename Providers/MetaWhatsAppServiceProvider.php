@@ -42,6 +42,49 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
 
     protected function hooks()
     {
+        // A conversation that changes customer must not keep saying it is
+        // held with the previous customer's number. The core's own
+        // changeCustomer() writes the customer and nothing else, and from
+        // 1.8.253 getChannelId() hands that stale number out as the one a
+        // reply goes to. Our own reply path does not read the column, so this
+        // is for everybody else who does.
+        //
+        // A Laravel event and not an Eventy action, because the core offers
+        // no action here. Registering by class name does not autoload
+        // anything, so it is safe on a core where the event does not exist:
+        // it simply never fires.
+        \Event::listen(\App\Events\ConversationCustomerChanged::class, function ($event) {
+            if (!empty($event->conversation)) {
+                \Modules\MetaWhatsApp\Support\ConversationIdentity::forget($event->conversation);
+            }
+        });
+
+        // A merge deletes the absorbed customer's channel rows, and with them
+        // the only route a business-scoped ID has back to the person. Fired
+        // after the survivor is saved and before the absorbed customer is
+        // deleted, on every core this module supports.
+        //
+        // Caught, because this runs in the middle of the core's merge: the
+        // conversations have already moved and the absorbed customer is not
+        // deleted yet, so an exception here would stop the merge half way
+        // and show the agent an error. Failing to move our rows is what
+        // every merge did before this listener existed, so that is the
+        // fallback, and the log says it happened.
+        \Eventy::addAction('customer.merged', function ($survivor, $absorbed) {
+            if (!($survivor instanceof \App\Customer) || !($absorbed instanceof \App\Customer)) {
+                return;
+            }
+            try {
+                \Modules\MetaWhatsApp\Support\CustomerMatcher::adoptChannelRows($survivor, $absorbed);
+            } catch (\Throwable $e) {
+                \Log::error('[MetaWhatsApp] Customer merge: the WhatsApp identifiers could not be moved to the surviving customer', [
+                    'survivor_id' => $survivor->id,
+                    'absorbed_id' => $absorbed->id,
+                    'error'       => $e->getMessage(),
+                ]);
+            }
+        }, 20, 2);
+
         // Entrada al menú Gestionar (només admins).
         \Eventy::addAction('menu.manage.append', function () {
             if (auth()->user() && auth()->user()->isAdmin()) {

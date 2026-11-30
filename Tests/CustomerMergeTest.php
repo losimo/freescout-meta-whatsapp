@@ -1,0 +1,221 @@
+<?php
+
+namespace Modules\MetaWhatsApp\Tests;
+
+use App\Customer;
+use App\CustomerChannel;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Modules\MetaWhatsApp\Jobs\ProcessInboundWebhook;
+use Modules\MetaWhatsApp\Models\WhatsAppAccount;
+
+/**
+ * What a customer merge does to the module's identifiers (found by MarkoD on
+ * #61, and again by the external review of 3.2.0).
+ *
+ * FreeScout's Customer::mergeWith() moves conversations, emails and the phone
+ * list to the surviving record, but not the absorbed record's customer_channel
+ * rows, and then deletes the absorbed record, whose observer deletes every one
+ * of those rows. A phone number comes back on the next message through the
+ * phone list. A business-scoped ID has no such route, so the next message that
+ * carries only that ID created a new placeholder: the very duplicate the agent
+ * had just merged away.
+ *
+ * These go through the core's real mergeWith(), not a hand-fired hook, so they
+ * also catch the day the core changes the order of what it does there.
+ */
+class CustomerMergeTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    protected function runJob(WhatsAppAccount $account, array $payload)
+    {
+        (new ProcessInboundWebhook($account->id, $payload))->handle();
+    }
+
+    protected function bsuidOnly(WhatsAppAccount $account, string $wamid, string $bsuid): array
+    {
+        return $this->inboundPayload($account, $wamid, $bsuid, 'hola', [[
+            'user_id' => $bsuid,
+        ]]);
+    }
+
+    protected function ownerOf(int $channel, string $id): ?int
+    {
+        $row = CustomerChannel::where('channel', $channel)->where('channel_id', $id)->first();
+
+        return $row ? (int) $row->customer_id : null;
+    }
+
+    public function test_a_business_scoped_id_still_resolves_to_the_survivor_after_a_merge()
+    {
+        $account = $this->createTestAccount();
+
+        // A placeholder, created by a message that carried only the ID.
+        $this->runJob($account, $this->bsuidOnly($account, 'wamid.merge-bsuid-1', 'US.MERGE1'));
+        $placeholderId = $this->ownerOf(WhatsAppAccount::CHANNEL_BSUID, 'US.MERGE1');
+        $this->assertNotNull($placeholderId);
+
+        // The real record the agent recognises as the same person.
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-bsuid-2', '34611200001', 'hola'));
+        $survivor = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200001'));
+        $this->assertNotNull($survivor);
+
+        $survivor->mergeWith(Customer::find($placeholderId));
+
+        $this->assertSame(
+            (int) $survivor->id,
+            $this->ownerOf(WhatsAppAccount::CHANNEL_BSUID, 'US.MERGE1'),
+            'the merge took the business-scoped ID with the absorbed record'
+        );
+
+        $customersBefore = Customer::count();
+        $this->runJob($account, $this->bsuidOnly($account, 'wamid.merge-bsuid-3', 'US.MERGE1'));
+
+        $this->assertSame($customersBefore, Customer::count(), 'the next ID-only message created a duplicate');
+        $this->assertSame((int) $survivor->id, $this->ownerOf(WhatsAppAccount::CHANNEL_BSUID, 'US.MERGE1'));
+    }
+
+    /**
+     * Not only after the next message: straight after the merge, so that a
+     * number change Meta announces before the person writes again still finds
+     * the row it looks the old number up by.
+     */
+    public function test_a_phone_number_moves_with_the_merge_without_waiting_for_a_message()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-phone-1', '34611200002', 'hola'));
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-phone-2', '34622200002', 'hola'));
+
+        $absorbed = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200002'));
+        $survivor = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34622200002'));
+        $this->assertNotSame((int) $absorbed->id, (int) $survivor->id);
+
+        $survivor->mergeWith($absorbed);
+
+        $this->assertSame((int) $survivor->id, $this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200002'));
+        $this->assertSame((int) $survivor->id, $this->ownerOf(WhatsAppAccount::CHANNEL, '+34622200002'));
+    }
+
+    /**
+     * Another chat module's identifiers are not ours to move, the same rule
+     * as the rewrite and the erasure: the core deletes them as it always did.
+     */
+    public function test_another_channels_rows_are_left_to_the_core()
+    {
+        $absorbed = new Customer();
+        $absorbed->first_name = 'Absorbed';
+        $absorbed->save();
+        CustomerChannel::create($absorbed->id, 99, 'someone-elsewhere');
+
+        $survivor = new Customer();
+        $survivor->first_name = 'Survivor';
+        $survivor->save();
+
+        $survivor->mergeWith($absorbed);
+
+        $this->assertFalse(
+            CustomerChannel::where('channel', 99)->where('channel_id', 'someone-elsewhere')->exists(),
+            "another channel's row was moved instead of being left to the core"
+        );
+    }
+
+    /**
+     * The core keeps customers.channel / channel_id as a flag other modules
+     * read, and the merge skips them. A survivor that had none, for example
+     * an e-mail-only record, gets the absorbed record's WhatsApp flag; one
+     * that already had a flag keeps its own.
+     */
+    public function test_the_channel_flag_follows_only_onto_a_survivor_without_one()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-flag-1', '34611200003', 'hola'));
+        $absorbed = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200003'));
+
+        $emailOnly = new Customer();
+        $emailOnly->first_name = 'Email only';
+        $emailOnly->save();
+
+        $emailOnly->mergeWith($absorbed);
+        $emailOnly = $emailOnly->fresh();
+
+        $this->assertSame(WhatsAppAccount::CHANNEL, (int) $emailOnly->channel);
+        $this->assertSame('+34611200003', (string) $emailOnly->channel_id);
+
+        // And one with its own flag keeps it.
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-flag-2', '34622200003', 'hola'));
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-flag-3', '34633200003', 'hola'));
+        $keeper  = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34622200003'));
+        $another = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34633200003'));
+
+        $keeper->mergeWith($another);
+
+        $this->assertSame('+34622200003', (string) $keeper->fresh()->channel_id);
+    }
+
+    /**
+     * The absorbed customer's flag can belong to another chat module while it
+     * also holds a WhatsApp row. The flag is not ours to copy, but the row
+     * moves, and a survivor with no flag at all would then hold our rows with
+     * nothing saying so; nothing sets it later, because linkChannel() finds
+     * the row already there (whole-release review of 3.2.0).
+     */
+    public function test_a_survivor_without_a_flag_gets_one_from_the_rows_it_received()
+    {
+        $absorbed = new Customer();
+        $absorbed->first_name = 'Two channels';
+        $absorbed->save();
+        CustomerChannel::create($absorbed->id, 99, 'their-id');
+        CustomerChannel::create($absorbed->id, WhatsAppAccount::CHANNEL, '+34611200005');
+        Customer::where('id', $absorbed->id)->update(['channel' => 99, 'channel_id' => 'their-id']);
+        $absorbed = $absorbed->fresh();
+
+        $survivor = new Customer();
+        $survivor->first_name = 'No flag';
+        $survivor->save();
+
+        $survivor->mergeWith($absorbed);
+        $survivor = $survivor->fresh();
+
+        $this->assertSame(WhatsAppAccount::CHANNEL, (int) $survivor->channel);
+        $this->assertSame('+34611200005', (string) $survivor->channel_id);
+    }
+
+    /**
+     * The survivor's own rows count too: a survivor that already held a row
+     * of ours with no flag, merged with a customer that brings none, is
+     * flagged from its own row (external review of 3.2.0).
+     */
+    public function test_a_survivor_without_a_flag_gets_one_from_its_own_rows()
+    {
+        $survivor = new Customer();
+        $survivor->first_name = 'Own row, no flag';
+        $survivor->save();
+        CustomerChannel::create($survivor->id, WhatsAppAccount::CHANNEL, '+34611200006');
+
+        $absorbed = new Customer();
+        $absorbed->first_name = 'Brings nothing';
+        $absorbed->save();
+
+        $survivor->mergeWith($absorbed);
+
+        $this->assertSame('+34611200006', (string) $survivor->fresh()->channel_id);
+    }
+
+    /** Half a flag, a channel with no identifier, counts as none (code review of 3.2.0). */
+    public function test_a_survivor_with_half_a_flag_gets_the_absorbed_ones()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.merge-half-1', '34611200004', 'hola'));
+        $absorbed = Customer::find($this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200004'));
+
+        $half = new Customer();
+        $half->first_name = 'Half a flag';
+        $half->save();
+        Customer::where('id', $half->id)->update(['channel' => WhatsAppAccount::CHANNEL, 'channel_id' => null]);
+        $half = $half->fresh();
+
+        $half->mergeWith($absorbed);
+
+        $this->assertSame('+34611200004', (string) $half->fresh()->channel_id);
+    }
+}
