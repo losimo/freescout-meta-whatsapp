@@ -419,9 +419,11 @@
                                 <p class="form-control-static">
                                     @if($healthSnapshot['last_outbound'])
                                         {{ $healthSnapshot['last_outbound']->created_at->format('Y-m-d H:i') }}
-                                        {{-- A send nobody could confirm (#77) is the one status that is
-                                             not Meta's own word, so it is the one with a label. --}}
-                                        - {{ __('metawhatsapp::metawhatsapp.health_last_status') }}: {{ $healthSnapshot['last_outbound']->status === \Modules\MetaWhatsApp\Models\WhatsAppMessage::STATUS_SENDING ? __('metawhatsapp::metawhatsapp.health_status_sending') : $healthSnapshot['last_outbound']->status }}
+                                        {{-- Every status has its own label (#77), so a translated
+                                             "not confirmed yet" does not sit beside an English
+                                             "delivered". A status with no key shows as stored. --}}
+                                        @php($statusKey = 'metawhatsapp::metawhatsapp.health_status_' . $healthSnapshot['last_outbound']->status)
+                                        - {{ __('metawhatsapp::metawhatsapp.health_last_status') }}: {{ \Lang::has($statusKey) ? __($statusKey) : $healthSnapshot['last_outbound']->status }}
                                     @else
                                         {{ __('metawhatsapp::metawhatsapp.health_never') }}
                                     @endif

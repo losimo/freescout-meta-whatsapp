@@ -60,7 +60,7 @@ Effort legend (planned items only): S / M / L
 
 ## Webhook events other than messages
 
-Subscribing a number to Meta's webhooks subscribes it to every field, so all of these arrive whether or not the module reads them.
+Each of these arrives only if its field is enabled for the app in Meta's App Dashboard (see [Channel configuration → In Meta](../README.md#in-meta)). Subscribing the app to the Messaging account, which the module does for you, enables no field, so a field left off sends nothing. A field that is on arrives whether or not the module reads it.
 
 | Capability | Status | Note | Issue(s) | Effort |
 |---|---|---|---|---|

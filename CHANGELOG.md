@@ -4,6 +4,20 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.3.1 (2026-12-01)
+
+The third digit: fixes to what 3.3.0 already did, and nothing to configure.
+The FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253
+and `master`, which already carries the core's own fix for merges (#5863),
+expected in 1.8.254.
+
+- **Fix**: a closed conversation that a failed reply brings back to Active now counts in the sidebar (#80, found by [@MarkoD](https://github.com/MarkoD)). The core's `setStatus()` moves a conversation to its folder but recounts nothing, and the folder counts the sidebar shows only change when the mailbox recounts. The module now fires the core's `ConversationStatusChanged`, as FreeScout does after an agent changes a status, so the core's own listener recounts. The event carries no user, so no agent is named as the one who reopened it. A recount that throws is logged and costs neither the note nor the agent's notification (found by our review before release).
+- The health panel's last delivery status is in the viewer's language for every status (sent, delivered, read, failed), not only for *not confirmed yet* (#77, [@MarkoD](https://github.com/MarkoD)).
+- Three texts said more than the code does (#60, [@MarkoD](https://github.com/MarkoD)). The help for *Keep customer identifiers in audit records* now says that switching it off keeps the identifiers already written until the log is cleared. The erasure receipt says an administrator clears that whole log, because FreeScout cannot delete one row there. `docs/personal-data.md` says that any user who can see a customer can edit its phone list, not only an administrator.
+- `docs/capability-matrix.md` said that subscribing to Meta's webhook enables every field. It enables none: each field is enabled for the app in Meta's App Dashboard (#81, [@MarkoD](https://github.com/MarkoD)). Three code comments said the same and are corrected.
+- The Spanish strings now address the reader as *vosotros* throughout, like the Spanish README. Ten had used *usted* and two *tú*. An internal guard fails if one of those forms comes back.
+- Two merge tests asserted the old core's behaviour and failed on `master`. They now ask the core what its merge does instead of reading its version number, which `master` still reports as 1.8.253. The module's behaviour is unchanged; removing its merge workaround is tracked on #79.
+
 ## 3.3.0 (2026-11-30)
 
 The second digit moves for what an administrator sees: a new log,

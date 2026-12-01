@@ -3,6 +3,8 @@
 namespace Modules\MetaWhatsApp\Support;
 
 use App\Conversation;
+use App\Events\ConversationStatusChanged;
+use Illuminate\Support\Facades\Log;
 
 /**
  * When a failed delivery brings a conversation back into view (issue #19).
@@ -23,9 +25,14 @@ class ConversationReopen
     /**
      * Brings a conversation back to active after a delivery failure.
      *
-     * Uses the core's setStatus(), which also moves the conversation to the
-     * right folder; writing ->status directly would leave the sidebar
-     * counters out of step. The assigned agent is not touched: reactivating
+     * Uses the core's setStatus(), which moves the conversation to the right
+     * folder; writing ->status directly would leave it in Closed. Moving it
+     * recounts nothing, though: the sidebar reads the counts stored on each
+     * folder, and the core recounts them through ConversationStatusChanged,
+     * as ConversationsController does after a status change. That event
+     * carries no user, unlike the conversation.status_changed action, which
+     * the module stopped firing in 3.0.0 so that no agent is named as the
+     * one who reopened it (#80). The assigned agent is not touched: reactivating
      * puts the conversation back in view, and reassigning it would be
      * deciding for the team.
      */
@@ -53,5 +60,20 @@ class ConversationReopen
 
         $conversation->setStatus(Conversation::STATUS_ACTIVE);
         $conversation->save();
+
+        // The recount runs code that is not ours: the core's listener, a
+        // save per folder, and anything another module hangs on the event.
+        // A throw here used to reach the job's AgentNotifications::around(),
+        // which discards the note's notification, and skip the correction
+        // of the note's status label. The note and the reopen are what
+        // matter; a stale count is reported and left for the next recount.
+        try {
+            event(new ConversationStatusChanged($conversation));
+        } catch (\Throwable $e) {
+            Log::error('[MetaWhatsApp] The folder counters could not be recounted after a reopen', [
+                'conversation_id' => $conversation->id,
+                'error'           => Logger::describe($e),
+            ]);
+        }
     }
 }

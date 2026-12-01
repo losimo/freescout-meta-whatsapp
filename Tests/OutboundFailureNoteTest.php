@@ -286,6 +286,84 @@ class OutboundFailureNoteTest extends TestCase
     }
 
     /**
+     * #80. Reopening moves the conversation to the Active folder, but the
+     * sidebar reads the counts stored on each folder, and those change only
+     * when the mailbox recounts. The core recounts through the
+     * ConversationStatusChanged event; the reopen fired nothing, so the
+     * Active count stayed one short until something else recounted.
+     */
+    public function test_a_refusal_that_reopens_a_conversation_recounts_the_folders()
+    {
+        $account = $this->createTestAccount();
+        [$conversation, $thread, $attachment] = $this->makeReply($account);
+        $this->openWindow($account, $thread);
+
+        $conversation->setStatus(Conversation::STATUS_CLOSED);
+        $conversation->save();
+
+        $mailbox = $conversation->mailbox;
+        $mailbox->updateFoldersCounters();
+        $unassigned = \App\Folder::where('mailbox_id', $mailbox->id)
+            ->where('type', \App\Folder::TYPE_UNASSIGNED)
+            ->first();
+        $before = (int) $unassigned->active_count;
+
+        $this->mediaJob(
+            $account,
+            $thread,
+            $attachment,
+            ['ok' => true, 'media_id' => 'm1', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false],
+            ['ok' => false, 'wamid' => null, 'http_status' => 400, 'error_code' => 131026, 'error_message' => 'no', 'transient' => false]
+        )->handle();
+
+        $this->assertSame(Conversation::STATUS_ACTIVE, (int) $conversation->fresh()->status);
+        $this->assertSame(
+            $before + 1,
+            (int) $unassigned->fresh()->active_count,
+            'the conversation is active again but the sidebar still counts it as closed'
+        );
+    }
+
+    /**
+     * Fable's review of #80. The recount runs code that is not ours: the
+     * core's listener, every folder's save, and whatever another module has
+     * hung on the event. If it threw, the job's AgentNotifications::around()
+     * discarded the note's notification, and the note kept the closed label
+     * because the correction after the reopen never ran. The note and the
+     * reopen are the point; the count is not worth losing them for.
+     */
+    public function test_a_recount_that_throws_does_not_cost_the_note_its_label_or_the_job()
+    {
+        $account = $this->createTestAccount();
+        [$conversation, $thread, $attachment] = $this->makeReply($account);
+        $this->openWindow($account, $thread);
+
+        $conversation->setStatus(Conversation::STATUS_CLOSED);
+        $conversation->save();
+
+        \Event::listen(\App\Events\ConversationStatusChanged::class, function () {
+            throw new \RuntimeException('a listener of another module');
+        });
+
+        $this->mediaJob(
+            $account,
+            $thread,
+            $attachment,
+            ['ok' => true, 'media_id' => 'm1', 'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false],
+            ['ok' => false, 'wamid' => null, 'http_status' => 400, 'error_code' => 131026, 'error_message' => 'no', 'transient' => false]
+        )->handle();
+
+        $this->assertSame(Conversation::STATUS_ACTIVE, (int) $conversation->fresh()->status);
+        $note = $this->refusalNote($conversation);
+        $this->assertNotNull($note);
+        $this->assertSame(
+            Conversation::STATUS_ACTIVE,
+            (int) $note->status,
+            'the recount threw and the note stayed labelled closed'
+        );
+    }
+
+    /**
      * The review's finding, and the test written with it encoded the same
      * mistake: it passed a four-character caption, which never travels
      * separately, and then asserted the note no longer said the whole reply

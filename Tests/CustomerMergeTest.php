@@ -63,6 +63,29 @@ class CustomerMergeTest extends TestCase
         ]]);
     }
 
+    /**
+     * Whether this core's mergeWith() moves the absorbed customer's channel
+     * rows itself, as FreeScout master does from 7406d8e (#5863, expected in
+     * 1.8.254). Asked of the core's behaviour rather than its version number,
+     * because master still reports 1.8.253. Two customers with one row of a
+     * channel the module does not own, merged, and the row looked for.
+     */
+    protected function coreMovesChannelRows(): bool
+    {
+        $absorbed = new Customer();
+        $absorbed->first_name = 'Probe absorbed';
+        $absorbed->save();
+        CustomerChannel::create($absorbed->id, 98, 'probe-' . uniqid());
+
+        $survivor = new Customer();
+        $survivor->first_name = 'Probe survivor';
+        $survivor->save();
+
+        $survivor->mergeWith($absorbed);
+
+        return CustomerChannel::where('customer_id', $survivor->id)->where('channel', 98)->exists();
+    }
+
     protected function ownerOf(int $channel, string $id): ?int
     {
         $row = CustomerChannel::where('channel', $channel)->where('channel_id', $id)->first();
@@ -126,6 +149,10 @@ class CustomerMergeTest extends TestCase
      */
     public function test_another_channels_rows_are_left_to_the_core()
     {
+        if ($this->coreMovesChannelRows()) {
+            $this->markTestSkipped('this core moves every channel row on a merge itself (#5863); there is nothing left for the module to leave alone');
+        }
+
         $absorbed = new Customer();
         $absorbed->first_name = 'Absorbed';
         $absorbed->save();
@@ -196,8 +223,20 @@ class CustomerMergeTest extends TestCase
         $survivor->first_name = 'No flag';
         $survivor->save();
 
+        $coreMoves = $this->coreMovesChannelRows();
+
         $survivor->mergeWith($absorbed);
         $survivor = $survivor->fresh();
+
+        $this->assertSame((int) $survivor->id, $this->ownerOf(WhatsAppAccount::CHANNEL, '+34611200005'));
+
+        if ($coreMoves) {
+            // The core moved the rows and copied the absorbed customer's own
+            // flag, which is all getChannels() needs; the module adds nothing.
+            $this->assertSame(99, (int) $survivor->fresh()->channel, 'the core copies the absorbed flag (#5863)');
+
+            return;
+        }
 
         $this->assertFlag(WhatsAppAccount::CHANNEL, '+34611200005', $survivor);
     }

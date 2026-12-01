@@ -1747,4 +1747,33 @@ class RegressionGuardsTest extends TestCase
         $this->assertGreaterThan(50, $seen, 'too few log calls were found, so this guard checked nothing');
         $this->assertSame([], $offenders, 'a log line writes an identifier in the clear; write WhatsAppMessage::erasedWamid() under message_fingerprint instead, or leave it to Logger::debugData()');
     }
+
+    /**
+     * The Spanish strings address the reader as vosotros, like the Spanish
+     * README. Ten strings had drifted to usted and two to tú, found a few at
+     * a time by review (3.3.1). These are the forms they used; a string that
+     * reaches for one of them again fails here.
+     */
+    public function test_the_spanish_strings_address_the_reader_as_vosotros()
+    {
+        $source = file_get_contents(__DIR__ . '/../Resources/lang/es/metawhatsapp.php');
+
+        $forms = [
+            // usted
+            'Compruebe', 'Ponga', 'Pida', 'Responda', 'envíe', 'Vuelva', 'Abra',
+            'deje solo', 'Actívelo', 'verifica a mano', 'ha marcado', 'Su respuesta',
+            'su alojamiento', 'su proveedor', 'sus clientes',
+            // tú
+            'identificaste.', 'tu instalación', 'tengas',
+        ];
+
+        // Whole words only: "envíen" is a correct subjunctive, "envíe" is not.
+        foreach ($forms as $form) {
+            $this->assertSame(
+                0,
+                preg_match('/(?<![\\p{L}])' . preg_quote($form, '/') . '(?![\\p{L}])/u', $source),
+                'a Spanish string addresses the reader as usted or tú ("' . $form . '"); use vosotros'
+            );
+        }
+    }
 }

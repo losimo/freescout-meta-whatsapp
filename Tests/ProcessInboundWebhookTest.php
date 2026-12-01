@@ -33,8 +33,8 @@ class ProcessInboundWebhookTest extends TestCase
     }
 
     /**
-     * Subscribing a WABA subscribes it to every webhook field Meta offers,
-     * not just messages. Those other events carry no `metadata`, so they
+     * Any webhook field enabled for the app, not just messages, arrives on
+     * the same URL. Those other events carry no `metadata`, so they
      * used to trip the cross-channel misattribution guard and were logged
      * as a phone_number_id mismatch, which is a different problem entirely
      * and sends whoever reads the log looking for a channel misconfiguration

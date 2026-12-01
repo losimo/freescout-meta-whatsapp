@@ -9,9 +9,10 @@ use Modules\MetaWhatsApp\Support\CustomerMatcher;
 /**
  * Everything arriving on the webhook that is not a message or a status.
  *
- * Subscribing a WABA subscribes it to every field Meta offers, so template
- * status and category changes, quality ratings, account alerts and the rest
- * all land here. This class is where they are told apart, so that
+ * Every webhook field the administrator enables for the app in Meta's App
+ * Dashboard arrives on the same URL as messages (subscribing the app to the
+ * WABA enables none of them), so template status and category changes,
+ * quality ratings, account alerts and the rest all land here. This class is where they are told apart, so that
  * ProcessInboundWebhook does not grow a seventh responsibility.
  */
 class WebhookEventRouter

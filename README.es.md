@@ -84,6 +84,15 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.3.1
+
+- **Una conversación que una respuesta fallida vuelve a abrir ahora cuenta en el lateral** (#80). Volvía a Activas, pero los contadores de las carpetas se quedaban como estaban hasta que otra cosa del buzón los volvía a contar. Lo encontró [@MarkoD](https://github.com/MarkoD).
+- **El estado de entrega del panel de salud sale en vuestro idioma** para enviado, entregado, leído y fallido, y no solo para *aún sin confirmar* (#77).
+- **Tres textos corregidos** (#60, #81). Desactivar «Guarda los identificadores de los clientes en los registros de auditoría» conserva los identificadores ya escritos hasta que se vacía el registro, y FreeScout vacía ese registro entero, nunca una fila sola. Cualquier usuario que pueda ver un cliente puede editar su lista de teléfonos, no solo un administrador. Y los campos del webhook se activan en el panel de la app de Meta: suscribirse no activa ninguno.
+- Toda la interfaz en castellano trata ahora al lector de vosotros, como este README.
+
+No hace falta configurar nada, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
+
 ## Novedades en la v3.3.0
 
 - **Actualizad este módulo antes de actualizar FreeScout más allá de la 1.8.253** (#78). La próxima versión de FreeScout quita una columna que la 3.2.0 todavía lee: con ese núcleo la pantalla del derecho de supresión no puede responder ninguna solicitud, y cada fusión de clientes registra un fallo que no ha ocurrido. Esta versión pregunta a la base de datos si la columna existe en lugar de fiarse del número de versión, y se ha probado con el `master` de FreeScout y también con la 1.8.253 y la 1.8.252. Lo encontró [@MarkoD](https://github.com/MarkoD) el mismo día que el cambio llegó al núcleo.
@@ -109,10 +118,6 @@ Casi todo lo que hay aquí lo encontró o diseñó [@MarkoD](https://github.com/
 - **Una casilla que acaba de desmarcar ya no vuelve marcada** cuando otra cosa del formulario del canal no pasa la validación, que es como un interruptor podía quedarse encendido después de haberlo apagado.
 - **El recibo de borrado nombra el registro de actividad de FreeScout** entre los sitios a los que la pantalla no llega, y la pantalla cuenta las conversaciones a las que quita el número de encaminamiento, para que nada de lo que dice que ha desaparecido se siga entregando.
 - **25 de las 27 guardas internas del módulo ya viajan con él** (#74), así que una pull request ejecuta las reglas que puede romper. Lo pidió [@MarkoD](https://github.com/MarkoD), que vio que las notas de la 3.1.1 acreditaban una guarda que nadie de fuera de este repositorio podía ver ni ejecutar.
-
-## Novedades en la v3.1.1
-
-- **Corrección**: en PHP 8.5 el módulo no enviaba nada. `curl_close()` está desaprobada en esa versión, FreeScout convierte una desaprobación en excepción, y la llamada estaba después de la petición, así que Meta ya había aceptado el mensaje cuando el trabajo fallaba. La fila que registra un envío no se escribía nunca, así que la comprobación que evita enviar dos veces no podía saltar y cada uno de los tres intentos volvía a enviar el mensaje: quien lo recibía podía recibirlo tres veces mientras el agente leía que la respuesta había fallado. Reportado con la traza completa por [@szucher](https://github.com/szucher) (#69). Las instalaciones con PHP 8.4 o anterior nunca se vieron afectadas.
 
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

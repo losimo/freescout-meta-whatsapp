@@ -7,9 +7,9 @@ use Modules\MetaWhatsApp\Models\AccountEvent;
 use Modules\MetaWhatsApp\Support\WebhookEventRouter;
 
 /**
- * Subscribing a number to Meta's webhooks subscribes it to every field, so
- * template status changes, quality ratings and account alerts all arrive
- * alongside messages. The router is what tells them apart.
+ * Every field enabled for the app in Meta's App Dashboard arrives on the
+ * same webhook as messages, so template status changes, quality ratings and
+ * account alerts all arrive alongside them. The router is what tells them apart.
  */
 class WebhookEventRouterTest extends TestCase
 {

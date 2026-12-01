@@ -299,6 +299,46 @@ class WriteAheadTest extends TestCase
     }
 
     /**
+     * #77 follow-up. The other statuses printed as stored, so a Catalan or
+     * Spanish screen read a translated "not confirmed yet" for one send and
+     * an English "delivered" for the next.
+     */
+    public function test_the_health_panel_labels_every_status_in_the_viewers_language()
+    {
+        $account = $this->createTestAccount();
+        $thread  = $this->reply($account);
+
+        // FreeScout reads the interface language from the session, where the
+        // login puts the user's own (Localize middleware).
+        $admin = $this->makeAdminUser();
+
+        foreach ([
+            WhatsAppMessage::STATUS_SENT      => 'enviat',
+            WhatsAppMessage::STATUS_DELIVERED => 'lliurat',
+            WhatsAppMessage::STATUS_READ      => 'llegit',
+            WhatsAppMessage::STATUS_FAILED    => 'ha fallat',
+        ] as $status => $label) {
+            WhatsAppMessage::create([
+                'wamid'           => 'wamid.health-' . uniqid(),
+                'account_id'      => $account->id,
+                'conversation_id' => $thread->conversation_id,
+                'thread_id'       => $thread->id,
+                'contact_phone'   => self::PHONE,
+                'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
+                'status'          => $status,
+            ]);
+
+            $html = $this->actingAs($admin)
+                ->withSession(['user_locale' => 'ca'])
+                ->get($this->url('/meta-whatsapp/settings/' . $account->id . '/edit'))
+                ->assertStatus(200)
+                ->getContent();
+
+            $this->assertStringContainsString(e('Últim estat de lliurament: ' . $label), $html, $status);
+        }
+    }
+
+    /**
      * Meta's status can arrive before the job has saved the answer to its own
      * send: the status claims the row and moves it on, and the job is still
      * holding the copy it wrote as `sending`. Deciding on that copy would put

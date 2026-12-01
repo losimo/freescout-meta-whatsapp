@@ -84,6 +84,15 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.3.1
+
+- **A conversation that a failed reply reopens now counts in the sidebar** (#80). It went back to Active, but the folder counts stayed as they were until something else in the mailbox recounted. Found by [@MarkoD](https://github.com/MarkoD).
+- **The health panel's delivery status is in your language** for sent, delivered, read and failed, not only for *not confirmed yet* (#77).
+- **Three texts corrected** (#60, #81). Switching off *Keep customer identifiers in audit records* keeps the identifiers already written until the log is cleared, and FreeScout clears that log whole, never one row. Any user who can see a customer can edit its phone list, not only an administrator. And webhook fields are enabled in Meta's App Dashboard: subscribing enables none.
+- The Spanish translation now addresses the reader the same way everywhere.
+
+Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
+
 ## What's new in v3.3.0
 
 - **Update this module before you update FreeScout past 1.8.253** (#78). The next FreeScout release removes a column that 3.2.0 still reads: on that core the right-of-erasure screen cannot answer a request, and every customer merge logs a failure that did not happen. This release asks the database whether the column is there instead of trusting the version number, and was tested on FreeScout's `master` as well as on 1.8.253 and 1.8.252. Found by [@MarkoD](https://github.com/MarkoD) the day the change reached the core.
@@ -109,10 +118,6 @@ Almost every item above was found or designed by [@MarkoD](https://github.com/Ma
 - **A checkbox you had just unticked no longer comes back ticked** when something else on the channel form fails validation, which is how a switch could end up on after you had turned it off.
 - **The erasure receipt names FreeScout's activity log** among the places the screen cannot reach, and the screen counts the conversations whose routing number it removes, so nothing it reports as gone is still being handed out.
 - **25 of the module's 27 internal guards now ship with it** (#74), so a pull request runs the rules it can break. Asked for by [@MarkoD](https://github.com/MarkoD), who noticed that the 3.1.1 notes credited a guard nobody outside this repository could see or run.
-
-## What's new in v3.1.1
-
-- **Fix**: on PHP 8.5 the module sent nothing. `curl_close()` is deprecated in that version, FreeScout raises a deprecation as an exception, and the call sat after the request, so Meta had already accepted the message when the job failed. The row that records a send was never written, so the check against sending twice could not fire and each of the three attempts sent the message again: a recipient could receive it three times while the agent read that the reply had failed. Reported with a full stack trace by [@szucher](https://github.com/szucher) (#69). Installations on PHP 8.4 or older were never affected.
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

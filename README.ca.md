@@ -83,6 +83,15 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.3.1
+
+- **Una conversa que una resposta fallida torna a obrir ara compta al lateral** (#80). Tornava a Actives, però els comptadors de les carpetes es quedaven com estaven fins que alguna altra cosa de la bústia els tornava a comptar. Ho va trobar [@MarkoD](https://github.com/MarkoD).
+- **L'estat de lliurament del panell de salut surt en el vostre idioma** per a enviat, lliurat, llegit i ha fallat, i no només per a *encara sense confirmar* (#77).
+- **Tres textos corregits** (#60, #81). Apagar «Desa els identificadors dels clients als registres d'auditoria» conserva els identificadors ja escrits fins que es buida el registre, i el FreeScout buida aquell registre sencer, mai una fila sola. Qualsevol usuari que pugui veure un client en pot editar la llista de telèfons, no només un administrador. I els camps del webhook s'activen al tauler de l'app de Meta: subscriure-s'hi no n'activa cap.
+- La traducció castellana ara tracta el lector de la mateixa manera a tot arreu.
+
+No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
+
 ## Novetats a la v3.3.0
 
 - **Actualitzeu aquest mòdul abans d'actualitzar el FreeScout més enllà de la 1.8.253** (#78). La propera versió del FreeScout treu una columna que la 3.2.0 encara llegeix: amb aquell nucli la pantalla del dret de supressió no pot respondre cap sol·licitud, i cada fusió de clients registra una fallada que no ha passat. Aquesta versió pregunta a la base de dades si la columna hi és en lloc de fiar-se del número de versió, i s'ha provat amb el `master` del FreeScout i també amb la 1.8.253 i la 1.8.252. Ho va trobar [@MarkoD](https://github.com/MarkoD) el mateix dia que el canvi va arribar al nucli.
@@ -108,10 +117,6 @@ Gairebé tot el que hi ha aquí ho va trobar o dissenyar [@MarkoD](https://githu
 - **Una casella que acabeu de desmarcar ja no torna marcada** quan alguna altra cosa del formulari del canal no passa la validació, que és com un interruptor podia quedar encès després que l'haguéssiu apagat.
 - **El rebut d'esborrat anomena el registre d'activitat del FreeScout** entre els llocs on la pantalla no arriba, i la pantalla compta les converses a les quals treu el número d'encaminament, perquè res del que diu que ha desaparegut no es continuï lliurant.
 - **25 de les 27 guardes internes del mòdul ja viatgen amb ell** (#74), així que una pull request executa les regles que pot trencar. Ho va demanar [@MarkoD](https://github.com/MarkoD), que va veure que les notes de la 3.1.1 acreditaven una guarda que ningú de fora d'aquest repositori no podia veure ni executar.
-
-## Novetats a la v3.1.1
-
-- **Correcció**: a PHP 8.5 el mòdul no enviava res. El `curl_close()` hi està desaprovat, el FreeScout converteix una desaprovació en excepció, i la crida era després de la petició, o sigui que Meta ja havia acceptat el missatge quan la tasca fallava. La fila que registra un enviament no s'escrivia mai, així que la comprovació que evita enviar dues vegades no podia saltar i cadascun dels tres intents tornava a enviar el missatge: qui el rebia podia rebre'l tres vegades mentre l'agent llegia que la resposta havia fallat. Reportat amb la traça sencera per [@szucher](https://github.com/szucher) (#69). Les instal·lacions amb PHP 8.4 o anterior no n'han estat afectades mai.
 
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

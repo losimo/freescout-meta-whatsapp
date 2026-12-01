@@ -88,6 +88,10 @@ return [
     'health_last_outbound'         => 'Último intento de salida',
     'health_last_status'           => 'Último estado de entrega',
     'health_status_sending'        => 'aún sin confirmar: WhatsApp no ha dado ninguna respuesta clara',
+    'health_status_sent'           => 'enviado',
+    'health_status_delivered'      => 'entregado',
+    'health_status_read'           => 'leído',
+    'health_status_failed'         => 'fallido',
     'health_last_error'            => 'Último error',
     'health_last_reactivation'     => 'Última reactivación',
     'health_inactive_help'         => 'Con el canal inactivo no se puede enviar nada. Usa Probar conexión aquí abajo: si la prueba va bien, se reactiva automáticamente.',
@@ -131,7 +135,7 @@ return [
     'token_invalid_warning'       => 'Meta dice que este token de acceso ya no es válido. El canal se ha guardado, pero no se entregará nada hasta que lo sustituyáis.',
     'token_missing_scopes_warning' => 'A este token de acceso le faltan permisos: :scopes. Los envíos fallarán hasta que se concedan en Meta.',
     'credentials_broken_title'    => 'Las credenciales no se pueden descifrar',
-    'credentials_broken_detail'   => 'No es un error de Meta ni de red, y no se soluciona reintentando. El APP_KEY de FreeScout ha cambiado desde que se guardaron. Vuelva a introducir el token y el secreto abajo.',
+    'credentials_broken_detail'   => 'No es un error de Meta ni de red, y no se soluciona reintentando. El APP_KEY de FreeScout ha cambiado desde que se guardaron. Volved a introducir el token y el secreto abajo.',
     'health_token'                => 'Token de acceso',
     'health_token_unknown'        => 'Sin comprobar. Añadid el App ID de más arriba y guardad para saber cuándo caduca.',
     'health_token_never_expires'  => 'No caduca',
@@ -144,7 +148,7 @@ return [
     'failed_note_message'         => 'un mensaje sin texto',
 
     // Issue #59: el numero del remitente esta en mas de una ficha de cliente.
-    'not_sent_several_numbers'    => 'No se ha enviado nada a WhatsApp: este cliente tiene más de un número de WhatsApp en su ficha y esta conversación no tiene ningún mensaje entrante que diga a cuál hay que responder. Su respuesta está aquí en FreeScout, pero el cliente no la ha recibido. Abra la conversación que ha empezado el cliente, o deje solo el número correcto en su ficha.',
+    'not_sent_several_numbers'    => 'No se ha enviado nada a WhatsApp: este cliente tiene más de un número de WhatsApp en su ficha y esta conversación no tiene ningún mensaje entrante que diga a cuál hay que responder. Vuestra respuesta está aquí en FreeScout, pero el cliente no la ha recibido. Abrid la conversación que ha empezado el cliente, o dejad solo el número correcto en su ficha.',
     // Issue #60: Meta dice que el contacto ha cambiado de numero.
     'contact_number_changed'      => 'WhatsApp nos ha dicho que este contacto ha cambiado de número de teléfono. El enlace del canal y esta conversación se han movido al número nuevo, así que las respuestas de aquí le siguen llegando. Ninguno de los dos números se escribe en esta nota, porque una nota es uno de los pocos sitios donde una petición de supresión no puede llegar.',
     'contact_moved_to_customer'   => 'El contacto de WhatsApp de esta conversación ahora es del cliente al que se ha movido, así que sus siguientes mensajes llegan a este cliente y las respuestas de aquí siguen yendo al número que escribió. El cliente anterior conserva su lista de teléfonos y sus otras conversaciones. Ningún número se escribe en esta nota, porque una nota es uno de los pocos sitios donde una petición de supresión no puede llegar.',
@@ -245,11 +249,11 @@ return [
     // Comprobaciones de entorno: cosas que impiden que el módulo funcione y que
     // no son del módulo, dichas para que el administrador sepa qué mirar.
     'env_queue_stalled_title'       => 'No sale ni entra nada',
-    'env_queue_stalled_detail'      => 'FreeScout tiene trabajos esperando desde hace :minutes minutos, lo que significa que el worker de cola no se está ejecutando. Los mensajes de WhatsApp se encolan, así que una respuesta parece enviada en la conversación y no sale nunca. Compruebe que el cron del servidor ejecute el planificador de FreeScout cada minuto.',
+    'env_queue_stalled_detail'      => 'FreeScout tiene trabajos esperando desde hace :minutes minutos, lo que significa que el worker de cola no se está ejecutando. Los mensajes de WhatsApp se encolan, así que una respuesta parece enviada en la conversación y no sale nunca. Comprobad que el cron del servidor ejecute el planificador de FreeScout cada minuto.',
     'env_queue_sync_title'          => 'La cola se ejecuta dentro de la petición',
-    'env_queue_sync_detail'         => 'QUEUE_DRIVER está en sync, o sea que los mensajes se envían durante la petición web y no en segundo plano. El botón Deshacer de FreeScout deja de significar lo que dice: depende de un retardo que sync ignora, y el cliente ya tiene el mensaje. El contenido entrante también se descarga dentro de la entrega de Meta, que puede agotar el tiempo. Ponga QUEUE_DRIVER=database en el .env de FreeScout.',
+    'env_queue_sync_detail'         => 'QUEUE_DRIVER está en sync, o sea que los mensajes se envían durante la petición web y no en segundo plano. El botón Deshacer de FreeScout deja de significar lo que dice: depende de un retardo que sync ignora, y el cliente ya tiene el mensaje. El contenido entrante también se descarga dentro de la entrega de Meta, que puede agotar el tiempo. Poned QUEUE_DRIVER=database en el .env de FreeScout.',
     'env_curl_title'                => 'PHP no tiene curl',
-    'env_curl_detail'               => 'Este módulo habla con Meta por curl, y su alojamiento no lo tiene o lo tiene desactivado, así que no se puede enviar ni recoger nada. Pida a su proveedor que active la extensión curl.',
+    'env_curl_detail'               => 'Este módulo habla con Meta por curl, y vuestro alojamiento no lo tiene o lo tiene desactivado, así que no se puede enviar ni recoger nada. Pedid a vuestro proveedor que active la extensión curl.',
     'env_app_url_title'             => 'APP_URL no es https',
     'env_app_url_detail'            => 'Meta solo entrega a https con certificado público válido, así que la URL de webhook que aparece en la página del canal no funcionará tal como está. Corrija APP_URL en el .env de FreeScout y ejecute php artisan freescout:clear-cache.',
     'env_logs_title'                => 'El directorio de registros de FreeScout no es escribible',
@@ -269,7 +273,7 @@ return [
 
     'erasure_title'                        => 'Derecho de supresión (RGPD)',
     'erasure_link'                         => 'Atender una solicitud de supresión',
-    'erasure_help'                         => 'Busca lo que este módulo guarda de una persona, por número de teléfono o ID de WhatsApp, y elimínalo. Esto atiende la parte de WhatsApp de una solicitud; no deja tu instalación en regla, ni sustituye lo demás que tengas que hacer.',
+    'erasure_help'                         => 'Busca lo que este módulo guarda de una persona, por número de teléfono o ID de WhatsApp, y elimínalo. Esto atiende la parte de WhatsApp de una solicitud; no deja vuestra instalación en regla, ni sustituye lo demás que tengáis que hacer.',
     'erasure_identifier_placeholder'       => 'Número de teléfono o ID de WhatsApp',
     'erasure_search_button'                => 'Buscar',
     'erasure_no_results'                   => 'Este módulo no guarda nada con ese identificador.',
@@ -301,10 +305,10 @@ return [
     'audit_section'                 => 'Registros de auditoría',
     'audit_keep_identifiers_label'  => 'Identificadores de los clientes',
     'audit_keep_identifiers'        => 'Guarda los identificadores de los clientes en los registros de auditoría',
-    'audit_keep_identifiers_help'   => 'Apagado por defecto, y vale para toda la instalación. Todo cambio de identidad aplicado o rechazado para uno de sus clientes ya deja un registro en Gestiona » Registros, con la persona, la fecha, cuál de los identificadores ha cambiado y qué ha pasado, y sin ningún identificador dentro. Actívelo si verifica a mano los cambios de número y necesita el valor contra el que los verifica: el registro llevará también el identificador que WhatsApp ha sustituido, y solo ese, nunca el que está en uso ahora. Vale para los registros de auditoría de la identidad de un cliente y para nada más: nunca para los ficheros de registro de FreeScout, nunca para el registro detallado de este módulo, que es una decisión aparte, y nunca para los registros de errores y de eventos, que solo llevan códigos y títulos. Antes de activarlo, tres cosas. La pantalla de derecho de supresión de este módulo no llega al registro de actividad de FreeScout, así que un identificador guardado ahí sobrevive a una petición de borrado posterior. FreeScout no borra nunca esas filas por su cuenta: solo desaparecen cuando un administrador vacía el registro entero desde Gestiona » Registros. Y si ha marcado este registro en Configuración » Alertas, cada registro sale por correo con su contenido, y de ahí ningún borrado lo puede devolver.',
-    'erasure_receipt_remains_identityaudit' => 'Si en la configuración de este módulo está activado «Guarda los identificadores de los clientes en los registros de auditoría», el registro de actividad de FreeScout guarda el identificador sustituido cuando un contacto cambió de número o de WhatsApp ID. Esta pantalla no llega a ese registro: la fila solo desaparece si se borra en FreeScout, en Gestiona » Registros.',
-    'erasure_receipt_remains_portfolios'   => 'Si esta persona escribió desde dos portfolios de Meta distintos sin revelar nunca su número, esto no se puede resolver desde el módulo: no hay ningún registro que conecte los dos, así que solo se ha podido eliminar el lado que identificaste.',
-    'new_conversation_refused'             => 'Una conversación de WhatsApp solo la puede iniciar el cliente, así que este buzón no tiene formulario de conversación nueva. Responda dentro de una conversación existente, o envíe una plantilla aprobada si la ventana de 24 horas ya se ha cerrado.',
+    'audit_keep_identifiers_help'   => 'Apagado por defecto, y vale para toda la instalación. Todo cambio de identidad aplicado o rechazado para uno de vuestros clientes ya deja un registro en Gestiona » Registros, con la persona, la fecha, cuál de los identificadores ha cambiado y qué ha pasado, y sin ningún identificador dentro. Activadlo si verificáis a mano los cambios de número y necesitáis el valor contra el que los verificáis: el registro llevará también el identificador que WhatsApp ha sustituido, y solo ese, nunca el que está en uso ahora. Desactivarlo hace que los registros nuevos ya no lleven ninguno; los que se escribieron mientras estaba activado conservan el suyo hasta que se vacía el registro. Vale para los registros de auditoría de la identidad de un cliente y para nada más: nunca para los ficheros de registro de FreeScout, nunca para el registro detallado de este módulo, que es una decisión aparte, y nunca para los registros de errores y de eventos, que solo llevan códigos y títulos. Antes de activarlo, tres cosas. La pantalla de derecho de supresión de este módulo no llega al registro de actividad de FreeScout, así que un identificador guardado ahí sobrevive a una petición de borrado posterior. FreeScout no borra nunca esas filas por su cuenta: solo desaparecen cuando un administrador vacía el registro entero desde Gestiona » Registros. Y si habéis marcado este registro en Configuración » Alertas, cada registro sale por correo con su contenido, y de ahí ningún borrado lo puede devolver.',
+    'erasure_receipt_remains_identityaudit' => 'Si en la configuración de este módulo está activado «Guarda los identificadores de los clientes en los registros de auditoría», el registro de actividad de FreeScout guarda el identificador sustituido cuando un contacto cambió de número o de WhatsApp ID. Esta pantalla no llega a ese registro: la fila solo desaparece cuando un administrador vacía ese registro entero en FreeScout, en Gestiona » Registros.',
+    'erasure_receipt_remains_portfolios'   => 'Si esta persona escribió desde dos portfolios de Meta distintos sin revelar nunca su número, esto no se puede resolver desde el módulo: no hay ningún registro que conecte los dos, así que solo se ha podido eliminar el lado que identificasteis.',
+    'new_conversation_refused'             => 'Una conversación de WhatsApp solo la puede iniciar el cliente, así que este buzón no tiene formulario de conversación nueva. Responded dentro de una conversación existente, o enviad una plantilla aprobada si la ventana de 24 horas ya se ha cerrado.',
     'trademark_notice'                     => 'WhatsApp y Meta son marcas de Meta Platforms, Inc. Este módulo es un proyecto independiente, no está afiliado a Meta Platforms, Inc. ni cuenta con su respaldo, y usa esos nombres solo para decir a qué servicio se conecta.',
 
     // #67 and #62: what an agent is told about a Meta error, and the
