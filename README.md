@@ -54,7 +54,7 @@ If step 5 doesn't work, start with [Troubleshooting](#troubleshooting) and [When
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/en/erasure-screen.png"><img src="docs/en/erasure-screen.png" alt="Right of erasure screen"></a><br><sub>Answering a right-of-erasure request: what the module holds about one person, before deciding to erase it</sub></td>
-<td width="50%"></td>
+<td width="50%" valign="top"><a href="docs/en/template-picker.png"><img src="docs/en/template-picker.png" alt="Template picker"></a><br><sub>The template picker: each field with Meta's name for it and Meta's example as a hint, and a template it cannot send yet, with the reason</sub></td>
 </tr>
 </table>
 
@@ -84,6 +84,22 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.4.0
+
+- **Templates with named variables now work from the picker** (#83). A template written as `Hi {{first_name}}` showed no field and went out without its value. Each field now carries Meta's own name for it.
+- **The picker reads every approved template** (#84). It read only the first 100 entries, and each language counts as one, so on a busy account some templates never appeared and nothing said so. It now reads page by page, up to 1,000 entries or 15 seconds, and says when the list may be incomplete. A list it has read is kept for two minutes; **Refresh list** asks Meta again.
+- **Header and button variables have their own field** (#85): a text variable in the header and the variable at the end of a URL button. Meta's example for each field appears as a grey hint inside it and is never sent: every value is typed by the agent.
+- **What the picker cannot send yet, it says** (#85). A template with an image, video, document or location header, a named variable in the header, a button the picker cannot fill, or variables it cannot read reliably is listed with one line saying why, and without a send button.
+- **The server sends only what the template has.** The picker's form carries a signed description of each template, so a value for a field the template does not have is refused, and every value is checked for length and characters before anything is queued.
+- **Template sends now wait for each other across agents** (#86). When one agent sends a template, the others see it appear in the conversation without reloading, and their send buttons wait, saying who sent it and when, until Meta has accepted it and a minute has passed. If Meta refuses it, they can send again straight away. The send button also disables on the first click again: FreeScout's security policy had been blocking the script that did it.
+- **A template refused from the banner now says why** on the conversation page. Before, the page reloaded and nothing happened.
+- **A channel whose credentials cannot be read explains itself everywhere** (#87): the picker, **Test connection**, **Subscribe webhook**, saving the channel and both ways of sending a template show what to do instead of an error page, and a reply already queued fails at once with a note saying an administrator has to re-enter the token and secret.
+- **The app secret no longer travels in a URL** (#88). The token check sends it in a header, as every other request already did.
+
+Four things you may notice. A picker page opened before updating cannot send: open it again. Values are now trimmed, and an empty value, a line break or more than four spaces in a row is refused; a URL button's value is measured once encoded, so accented characters and emoji count for more. A template that Meta has not answered for blocks another one for up to ten minutes, and one that waited nearly that long in a stopped queue is not sent: the agent gets a note to check and send it again. And if Meta takes more than 15 seconds to answer the first page of templates, the picker shows an error instead of waiting.
+
+Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
+
 ## What's new in v3.3.1
 
 - **A conversation that a failed reply reopens now counts in the sidebar** (#80). It went back to Active, but the folder counts stayed as they were until something else in the mailbox recounted. Found by [@MarkoD](https://github.com/MarkoD).
@@ -107,17 +123,6 @@ Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeSc
 - Smaller fixes: the image preview appears only under WhatsApp media (#50), each page asks the database for its channel once (#54), throughput events Meta does not document are warnings (#66), the module card links to this repository (#70), and the settings page keeps what you chose when a save is sent back.
 
 Almost every item above was found or designed by [@MarkoD](https://github.com/MarkoD). The full list is in the [CHANGELOG](CHANGELOG.md).
-
-## What's new in v3.2.0
-
-- **One person with two WhatsApp numbers keeps one history** (#61). Somebody with two numbers has two business-scoped IDs, and the module kept only whichever had arrived last, so each message replaced the other identity. The history split in two the moment one of those numbers went behind a username, and an announced change of identity missed the row it was looking for. Found by [@MarkoD](https://github.com/MarkoD).
-- **Merging two customers keeps their WhatsApp identities.** FreeScout's merge deleted the absorbed record's WhatsApp links, so the next message that carried only a WhatsApp ID created the duplicate you had just merged away, and a number change announced before the person wrote again was lost. The module now moves those links onto the customer that stays. Found by [@MarkoD](https://github.com/MarkoD).
-- **On FreeScout 1.8.253 or newer, each conversation now records which number it is held with**, in a column the core added for exactly this question: where a reply goes when a customer holds more than one number. A change of number moves it and an erasure empties it. Below that release the column does not exist and nothing is written.
-- **A change of number now reaches a customer record that was not carrying the old one** (#60). The new number is added to that record, after checking that it is not already there in another spelling. Before, the record kept a list without the number every reply now goes to, which an agent reads and calls.
-- **Keep customer identifiers in audit records, a new switch on the module's settings page, off by default.** With it on, the activity-log record of a change of number or WhatsApp ID also keeps the identifier WhatsApp replaced, for an installation that verifies each change by hand. A change that was refused never keeps one, because there the contact still uses that identifier. The field says what the switch costs, three things rather than one: this module's right-of-erasure screen does not reach FreeScout's activity log, FreeScout never deletes those rows by itself, and if you have ticked this log under Settings » Alerts each record leaves by e-mail with its contents.
-- **A checkbox you had just unticked no longer comes back ticked** when something else on the channel form fails validation, which is how a switch could end up on after you had turned it off.
-- **The erasure receipt names FreeScout's activity log** among the places the screen cannot reach, and the screen counts the conversations whose routing number it removes, so nothing it reports as gone is still being handed out.
-- **25 of the module's 27 internal guards now ship with it** (#74), so a pull request runs the rules it can break. Asked for by [@MarkoD](https://github.com/MarkoD), who noticed that the 3.1.1 notes credited a guard nobody outside this repository could see or run.
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -347,7 +352,7 @@ These limitations are known and accepted within the current feature scope:
 - A customer who writes with a WhatsApp **username** and no phone number available is filed correctly, but **cannot be replied to**: this module sends by phone number only. The reply is refused with a visible note in the conversation. Meta documents sending to a business-scoped ID; this module does not implement it yet.
 - Inbound media has no size validation on this module's side beyond what Meta itself enforces before delivering the webhook.
 - No image/video gallery or carousel view — each attachment appears as its own row/thumbnail, same as any other FreeScout attachment.
-- Up to 5 statically-configured templates per account, or any APPROVED template fetched live via the dynamic picker (with `{{n}}` variables); no automatic sync/caching of the static list from Meta's catalog.
+- Up to 5 statically-configured templates per account, or any APPROVED template fetched live via the dynamic picker (named and positional body variables, a text header variable and URL button variables; a template the picker cannot fill is listed with the reason and cannot be sent from it); no automatic sync/caching of the static list from Meta's catalog.
 - Sending the recovery template is always **manual**, triggered by an agent from the conversation banner; there is no automatic retry outside the window.
 - `delivered` and `read` states are stored in the module database; only `read` is shown visually (via the thread's native "opened" indicator) — `delivered` is not shown in the conversation.
 - If Meta batches several events in a single delivery, each is routed by what it actually is: a message is attributed by its own phone number and discarded if it names a different one, while an account level fact reaches every active channel on the WABA it belongs to, and is discarded if it names another WABA. A fact about one business phone number, such as a throughput change or an alert naming that number, goes to the channel that owns it instead, including a channel you have switched off, since which channel a number belongs to is a question about identity. In practice Meta usually delivers separate webhooks per number, but keep this in mind with several numbers under the same App.

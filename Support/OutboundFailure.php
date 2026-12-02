@@ -31,6 +31,34 @@ use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 class OutboundFailure
 {
     /**
+     * The error code a job records when the channel's stored credentials
+     * cannot be decrypted (#87). Within the 20 characters the column keeps.
+     * Retrying cannot fix it, so the job records it and stops at once.
+     */
+    const CODE_CREDENTIALS_UNREADABLE = 'credentials_broken';
+
+    /**
+     * The error code the template job records when it started more than
+     * PendingTemplate::CEILING seconds after the agent pressed send (#86).
+     * By then another template may have gone out, so it sends nothing and
+     * is not retried.
+     */
+    const CODE_WAITED_TOO_LONG = 'waited_too_long';
+
+    /**
+     * The server-side line for that failure, in one copy for the three jobs.
+     * Ids only: nothing of the ciphertext or the exception is logged.
+     */
+    public static function logCredentialsUnreadable(int $accountId, int $threadId): void
+    {
+        \Illuminate\Support\Facades\Log::error(
+            '[MetaWhatsApp] Nothing sent: the channel credentials cannot be decrypted with the current APP_KEY. '
+            . CredentialsUnreadable::HINT,
+            ['account_id' => $accountId, 'thread_id' => $threadId]
+        );
+    }
+
+    /**
      * Records a failed send: the row, then the note.
      *
      * Reopening the conversation goes with the note, inside
@@ -155,6 +183,12 @@ class OutboundFailure
 
             case 'template-not-configured':
                 return ['not_sent_template_not_configured', []];
+
+            case self::CODE_CREDENTIALS_UNREADABLE:
+                return ['not_sent_credentials_unreadable', []];
+
+            case self::CODE_WAITED_TOO_LONG:
+                return ['not_sent_template_waited_too_long', []];
 
             case 'transient':
                 return [$aboutOneFile ? 'not_sent_file_retries_exhausted' : 'not_sent_retries_exhausted', []];

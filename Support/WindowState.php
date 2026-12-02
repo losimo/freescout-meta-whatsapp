@@ -49,11 +49,16 @@ class WindowState
             ->orderByDesc('id')
             ->value('contact_phone');
 
+        $pending = $inactive ? null : PendingTemplate::find($conversation->id);
+
         return view('metawhatsapp::partials/window_banner', [
             'conversation'  => $conversation,
             'account'       => $account,
             'phone'         => $phone,
             'accountActive' => !$inactive,
+            // #86: the same rule the send guard refuses with.
+            'pending'       => $pending,
+            'unconfirmed'   => $inactive || $pending ? null : PendingTemplate::unconfirmed($conversation->id),
         ])->render();
     }
 }

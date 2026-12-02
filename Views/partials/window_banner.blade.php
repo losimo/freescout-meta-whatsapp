@@ -11,6 +11,35 @@
         @endif
     </p>
 
+    {{-- #86: a template sent moments ago is still pending, so its buttons
+         wait. send-once.js gives them back at available-at without a
+         reload; the server refuses a second one until then regardless.
+         While Meta has not answered, available-at is the ceiling, and the
+         page asks the window-state endpoint again (pending-check) so it
+         does not stay disabled once Meta accepts. If the ceiling comes
+         first, the unconfirmed line shows in its place. --}}
+    @php
+        $pending     = ($accountActive ?? true) ? ($pending ?? null) : null;
+        $unconfirmed = ($accountActive ?? true) && !$pending ? ($unconfirmed ?? null) : null;
+        $availableAt = $pending ? \Modules\MetaWhatsApp\Support\PendingTemplate::availableAt($pending)->toIso8601String() : null;
+        $unresolved  = $pending && \Modules\MetaWhatsApp\Support\PendingTemplate::unresolved($pending);
+    @endphp
+    @if ($pending)
+        <p style="margin-top: 8px;" data-metawhatsapp-available-at="{{ $availableAt }}" data-metawhatsapp-pending-note
+            @if ($unresolved) data-metawhatsapp-pending-check="{{ route('metawhatsapp.window_state', ['id' => $conversation->id]) }}"@endif>
+            {{ \Modules\MetaWhatsApp\Support\PendingTemplate::line($pending) }}
+        </p>
+        @if ($unresolved)
+            <p style="margin-top: 8px; display: none;" data-metawhatsapp-unconfirmed-at="{{ $availableAt }}">
+                {{ \Modules\MetaWhatsApp\Support\PendingTemplate::unconfirmedLine($pending) }}
+            </p>
+        @endif
+    @elseif ($unconfirmed)
+        <p style="margin-top: 8px;">
+            {{ \Modules\MetaWhatsApp\Support\PendingTemplate::unconfirmedLine($unconfirmed) }}
+        </p>
+    @endif
+
     @php
         $templates = $account->getTemplateList();
         // La configuració del canal és només per a administradors: enllaçar-hi
@@ -40,11 +69,11 @@
         @foreach ($templates as $template)
             <form method="POST" action="{{ route('metawhatsapp.send_template', ['id' => $conversation->id]) }}"
                 style="margin-top: 8px; display: inline-block; margin-right: 6px;"
-                onsubmit="if (this.dataset.sent) return false; this.dataset.sent = '1'; this.querySelector('button[type=submit]').disabled = true;">
+                data-metawhatsapp-send-once @if ($pending) data-metawhatsapp-available-at="{{ $availableAt }}"@endif>
                 {{ csrf_field() }}
                 <input type="hidden" name="template_id" value="{{ $template['id'] }}">
                 <input type="hidden" name="template_language" value="{{ $template['language'] }}">
-                <button type="submit" class="btn btn-default btn-sm">
+                <button type="submit" class="btn btn-default btn-sm"@if ($pending) disabled @endif>
                     <i class="glyphicon glyphicon-send"></i>
                     {{ __('metawhatsapp::metawhatsapp.send_template_button', ['name' => $template['display_name']]) }}
                 </button>

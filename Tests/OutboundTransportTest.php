@@ -132,6 +132,23 @@ class OutboundTransportTest extends TestCase
     }
 
     /**
+     * The guard above counts `CURLOPT_TIMEOUT =>` and so cannot see a
+     * timeout set with curl_setopt(). Since 62e667c the template list sets
+     * one that way, deliberately: each page gets only what is left of its
+     * 15-second budget (#84), and nothing else in the client should. This
+     * counts the curl_setopt() form, so a third timeout cannot come in by
+     * changing how it is written.
+     */
+    public function test_only_the_template_list_shortens_a_timeout_with_curl_setopt()
+    {
+        $source = file_get_contents(__DIR__ . '/../Services/WhatsAppApiClient.php');
+
+        $this->assertSame(1, preg_match_all('/curl_setopt\(\s*\$\w+\s*,\s*CURLOPT_TIMEOUT\s*,/', $source), 'a timeout is set with curl_setopt() somewhere other than the template list');
+        $this->assertSame(1, preg_match_all('/curl_setopt\(\s*\$\w+\s*,\s*CURLOPT_CONNECTTIMEOUT\s*,/', $source), 'a connection timeout is set with curl_setopt() somewhere other than the template list');
+        $this->assertSame(1, preg_match_all('/\$this->pageTimeouts\s*=\s*\$this->pageTimeoutsFor\(/', $source), 'something other than listTemplates() sets the page timeouts');
+    }
+
+    /**
      * The second half of #72: the alias in one place, and the scripts' public
      * path from the core rather than written out. The page still loading
      * both scripts is held by SidebarMailboxEmailTest, which reads what the

@@ -319,6 +319,12 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                 $public    = \Module::getPublicPath(METAWHATSAPP_MODULE);
                 $scripts[] = $public . '/js/window-state.js';
                 $scripts[] = $public . '/js/sidebar-phone.js';
+                $scripts[] = $public . '/js/send-once.js';
+            } elseif (($route = \Route::current()) && $route->getName() === 'metawhatsapp.browse_templates') {
+                // The picker page (#86) is not one of the pages
+                // currentPageIsWhatsAppMailbox() knows, and its forms need
+                // the send-once script, nothing else.
+                $scripts[] = \Module::getPublicPath(METAWHATSAPP_MODULE) . '/js/send-once.js';
             }
             return $scripts;
         }, 20, 1);

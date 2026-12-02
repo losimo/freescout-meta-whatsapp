@@ -1776,4 +1776,65 @@ class RegressionGuardsTest extends TestCase
             );
         }
     }
+
+    /**
+     * Issue #86: no view carries an inline event handler.
+     *
+     * FreeScout sends a Content-Security-Policy with
+     * `script-src 'self' 'nonce-...'` (app/Misc/Helper.php:3260 in 1.8.253),
+     * which does not allow inline handlers: the browser drops them and logs a
+     * console error. The template forms' onsubmit sat unnoticed for several
+     * versions because the button simply never disabled. Behaviour that needs
+     * script goes in a file under Public/js, loaded through the `javascripts`
+     * filter, and the markup carries a data attribute.
+     */
+    public function test_no_view_carries_an_inline_event_handler()
+    {
+        $views = [];
+        $it    = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(__DIR__ . '/../Views', \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $file) {
+            if ($file->isFile()) {
+                $views[] = $file->getPathname();
+            }
+        }
+        $this->assertNotEmpty($views);
+
+        foreach ($views as $file) {
+            $this->assertSame(
+                0,
+                preg_match('/\son[a-z]+\s*=/i', file_get_contents($file), $m),
+                str_replace(realpath(__DIR__ . '/..') . '/', '', $file) . ' has an inline event handler (' . trim($m[0] ?? '')
+                    . '), which the Content-Security-Policy blocks (issue #86); use a data attribute and a file in Public/js'
+            );
+        }
+    }
+
+    /**
+     * Issue #86: one rule decides whether a template is still pending.
+     *
+     * The send guard, the banner and the picker each need it, and a second
+     * copy is how they would come to disagree: buttons enabled that the
+     * server then refuses, or the reverse after a definite failure. The rule
+     * lives in Support/PendingTemplate, and the `[WhatsApp template]%` query
+     * it is built on is written nowhere else. Views are walked too, since a
+     * Blade file ends in .php.
+     */
+    public function test_one_place_decides_whether_a_template_is_pending()
+    {
+        $holders = [];
+
+        foreach ($this->allModuleSourceFiles() as $file) {
+            $code  = $this->sourceWithoutComments(file_get_contents($file));
+            $count = preg_match_all('/WhatsApp template\\]%/', $code);
+            if ($count > 0) {
+                $holders[str_replace(realpath(__DIR__ . '/..') . '/', '', $file)] = $count;
+            }
+        }
+
+        $this->assertSame(
+            ['Support/PendingTemplate.php' => 1],
+            $holders,
+            'the "[WhatsApp template]%" query must live only in Support/PendingTemplate (#86); ask PendingTemplate::find()'
+        );
+    }
 }

@@ -53,7 +53,7 @@ Si el pas 5 no funciona, comença per [Resolució de problemes](#resolució-de-p
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/ca/erasure-screen.png"><img src="docs/ca/erasure-screen.png" alt="Pantalla de dret de supressió"></a><br><sub>Atenent una petició de dret de supressió: el que el mòdul guarda d'una persona, abans de decidir eliminar-ho</sub></td>
-<td width="50%"></td>
+<td width="50%" valign="top"><a href="docs/ca/template-picker.png"><img src="docs/ca/template-picker.png" alt="Selector de plantilles"></a><br><sub>El selector de plantilles: cada camp amb el nom que li dona Meta i el seu exemple com a pista, i una plantilla que encara no pot enviar, amb el motiu</sub></td>
 </tr>
 </table>
 
@@ -83,6 +83,22 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.4.0
+
+- **Les plantilles amb variables amb nom ara funcionen des del selector** (#83). Una plantilla escrita com `Hola, {{nom}}` no mostrava cap camp i sortia sense el valor. Ara cada camp porta el mateix nom que li dona Meta.
+- **El selector llegeix totes les plantilles aprovades** (#84). Només llegia les 100 primeres entrades, i cada idioma compta com una, així que en un compte amb moltes plantilles n'hi havia que no sortien mai, i res no ho deia. Ara les llegeix pàgina a pàgina, fins a 1.000 entrades o 15 segons, i avisa quan la llista pot ser incompleta. Una llista llegida es guarda dos minuts; **Actualitza la llista** torna a preguntar a Meta.
+- **Les variables de la capçalera i dels botons tenen camp propi** (#85): una variable de text a la capçalera i la variable del final d'un botó d'URL. L'exemple de Meta per a cada camp hi surt en gris com a pista i no s'envia mai: tots els valors els escriu l'agent.
+- **El que el selector encara no pot enviar, ho diu** (#85). Una plantilla amb una imatge, un vídeo, un document o una ubicació a la capçalera, una variable amb nom a la capçalera, un botó que el selector no pot omplir, o variables que no pot llegir amb seguretat, surt a la llista amb una línia que diu per què, i sense botó d'enviar.
+- **El servidor només envia el que la plantilla té.** El formulari del selector porta una descripció signada de cada plantilla, així que un valor per a un camp que la plantilla no té es refusa, i abans de posar res a la cua es comprova la llargada i els caràcters de cada valor.
+- **Els enviaments de plantilles s'esperen entre agents** (#86). Quan un agent envia una plantilla, els altres la veuen aparèixer a la conversa sense recarregar la pàgina, i els seus botons d'enviar esperen, dient qui l'ha enviada i quan, fins que Meta l'ha acceptada i ha passat un minut. Si Meta la refusa, poden tornar a enviar de seguida. El botó d'enviar també torna a desactivar-se al primer clic: la política de seguretat del FreeScout bloquejava el codi que ho feia.
+- **Una plantilla refusada des del bàner ara diu per què** a la pàgina de la conversa. Abans la pàgina es tornava a carregar i no passava res.
+- **Un canal amb unes credencials que no es poden llegir s'explica a tot arreu** (#87): el selector, **Provar connexió**, **Subscriure webhook**, desar el canal i les dues maneres d'enviar una plantilla diuen què cal fer en lloc d'una pàgina d'error, i una resposta que ja era a la cua falla de seguida amb una nota que diu que un administrador ha de tornar a introduir el token i el secret.
+- **El secret de l'app ja no viatja en una URL** (#88). La comprovació del token l'envia en una capçalera, com ja feien totes les altres peticions.
+
+Quatre coses que potser notareu. Una pàgina del selector oberta abans d'actualitzar no pot enviar: torneu-la a obrir. Ara es treuen els espais del principi i del final dels valors, i es refusa un valor buit, un salt de línia o més de quatre espais seguits; el valor d'un botó d'URL es mesura un cop codificat, així que els accents i els emojis hi compten més. Una plantilla que Meta encara no ha contestat bloqueja una altra fins a deu minuts, i una que ha esperat gairebé tot aquest temps en una cua aturada no s'envia: l'agent rep una nota perquè ho comprovi i la torni a enviar. I si Meta triga més de 15 segons a contestar la primera pàgina de plantilles, el selector mostra un error en lloc d'esperar.
+
+No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
+
 ## Novetats a la v3.3.1
 
 - **Una conversa que una resposta fallida torna a obrir ara compta al lateral** (#80). Tornava a Actives, però els comptadors de les carpetes es quedaven com estaven fins que alguna altra cosa de la bústia els tornava a comptar. Ho va trobar [@MarkoD](https://github.com/MarkoD).
@@ -106,17 +122,6 @@ No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat am
 - Correccions menors: la previsualització d'imatges surt només sota els fitxers de WhatsApp (#50), cada pàgina pregunta el canal a la base de dades una sola vegada (#54), els esdeveniments de cabal que Meta no documenta són avisos (#66), la targeta del mòdul enllaça a aquest repositori (#70), i la pàgina de configuració conserva el que heu triat quan un desament torna enrere.
 
 Gairebé tot el que hi ha aquí ho va trobar o dissenyar [@MarkoD](https://github.com/MarkoD). La llista completa és al [CHANGELOG](CHANGELOG.md).
-
-## Novetats a la v3.2.0
-
-- **Una persona amb dos números de WhatsApp manté un sol historial** (#61). Qui té dos números té dos identificadors de negoci, i el mòdul només conservava el que havia arribat últim, així que cada missatge substituïa l'altra identitat. L'historial es partia en dos tan bon punt un d'aquells números s'amagava darrere d'un nom d'usuari, i un canvi d'identitat anunciat no trobava la fila que buscava. Ho va trobar [@MarkoD](https://github.com/MarkoD).
-- **Fusionar dos clients conserva les seves identitats de WhatsApp.** La fusió del FreeScout esborrava els enllaços de WhatsApp del client absorbit, així que el següent missatge que només portava un identificador de WhatsApp creava el duplicat que acabaves de fusionar, i un canvi de número anunciat abans que la persona tornés a escriure es perdia. Ara el mòdul passa aquests enllaços al client que es queda. Ho va trobar [@MarkoD](https://github.com/MarkoD).
-- **Amb el FreeScout 1.8.253 o superior, cada conversa desa amb quin número es manté**, en una columna que el nucli va afegir justament per a aquesta pregunta: on va una resposta quan un client té més d'un número. Un canvi de número la mou i un esborrat la buida. Per sota d'aquella versió la columna no existeix i no s'escriu res.
-- **Un canvi de número ara arriba a una fitxa de client que no portava el número antic** (#60). El número nou s'afegeix a la fitxa, després de comprovar que no hi sigui ja escrit d'una altra manera. Abans la fitxa es quedava amb una llista sense el número al qual van totes les respostes, que és el número que un agent llegeix i truca.
-- **Desa els identificadors dels clients als registres d'auditoria, un interruptor nou a la pàgina de configuració del mòdul i desactivat per defecte.** Amb l'interruptor actiu, el registre d'activitat d'un canvi de número o d'identificador de WhatsApp conserva també l'identificador que WhatsApp ha substituït, per a una instal·lació que verifica cada canvi a mà. Un canvi refusat no en conserva cap, perquè allà el contacte encara fa servir aquell identificador. El camp diu què costa, i són tres coses i no una: la pantalla del dret de supressió d'aquest mòdul no arriba al registre d'activitat del FreeScout, el FreeScout no esborra mai aquelles files pel seu compte, i si heu marcat aquest registre a Configuració » Alertes cada registre surt per correu amb el seu contingut.
-- **Una casella que acabeu de desmarcar ja no torna marcada** quan alguna altra cosa del formulari del canal no passa la validació, que és com un interruptor podia quedar encès després que l'haguéssiu apagat.
-- **El rebut d'esborrat anomena el registre d'activitat del FreeScout** entre els llocs on la pantalla no arriba, i la pantalla compta les converses a les quals treu el número d'encaminament, perquè res del que diu que ha desaparegut no es continuï lliurant.
-- **25 de les 27 guardes internes del mòdul ja viatgen amb ell** (#74), així que una pull request executa les regles que pot trencar. Ho va demanar [@MarkoD](https://github.com/MarkoD), que va veure que les notes de la 3.1.1 acreditaven una guarda que ningú de fora d'aquest repositori no podia veure ni executar.
 
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -339,7 +344,7 @@ Aquestes limitacions són conegudes i acceptades dins l'abast actual de funciona
 - Un client que escriu amb un **nom d'usuari** de WhatsApp i sense telèfon disponible queda arxivat correctament, però **no se li pot respondre**: aquest mòdul envia només per número de telèfon. La resposta es refusa amb una nota visible a la conversa. Meta documenta l'enviament a un identificador d'àmbit de negoci; aquest mòdul encara no ho implementa.
 - La descàrrega de multimèdia entrant no té validació de mida pròpia del mòdul més enllà de la que Meta ja aplica abans d'entregar el webhook.
 - No hi ha vista de galeria o carrusel per a imatges/vídeos — cada adjunt apareix com una fila/miniatura independent, igual que qualsevol altre adjunt de FreeScout.
-- Fins a 5 plantilles configurades estàticament per compte, o qualsevol plantilla APPROVED obtinguda en viu via el selector dinàmic (amb variables `{{n}}`); sense sincronització/cache automàtica de la llista estàtica des del catàleg de Meta.
+- Fins a 5 plantilles configurades estàticament per compte, o qualsevol plantilla APPROVED obtinguda en viu via el selector dinàmic (variables del cos amb nom i posicionals, una variable de text a la capçalera i variables de botons d'URL; una plantilla que el selector no pot omplir surt a la llista amb el motiu i no s'hi pot enviar); sense sincronització/cache automàtica de la llista estàtica des del catàleg de Meta.
 - L'enviament de la plantilla de recuperació és sempre **manual**, iniciat per un agent des del banner de la conversa; no hi ha reintent automàtic fora de finestra.
 - Els estats `delivered` i `read` s'actualitzen a la base de dades del mòdul; només el `read` es mostra visualment (via l'indicador natiu "obert" del thread) — el `delivered` no es mostra a la conversa.
 - Si Meta agrupa diversos esdeveniments en un sol enviament de webhook, cadascun s'encamina segons què és realment: un missatge s'atribueix pel seu propi número de telèfon i es descarta si en porta un altre; un fet de nivell de compte arriba a tots els canals actius de la WABA a què pertany, i es descarta si porta una altra WABA. Un fet d'un sol número de telèfon de l'empresa, com un canvi de cabal o una alerta que anomena aquell número, va al canal que n'és propietari, també si el teniu apagat, perquè de qui és un número és una pregunta d'identitat. En la pràctica Meta sol enviar webhooks separats per número, però amb diversos números sota la mateixa App convé tenir-ho present.

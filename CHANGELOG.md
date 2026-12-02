@@ -4,6 +4,37 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.4.0 (2026-12-02)
+
+The second digit: the template picker changes what an agent sees and fills in,
+and template sends now wait for each other across agents. Nothing to
+configure, no migration, and the FreeScout floor stays at 1.8.234. Tested on
+FreeScout 1.8.252, 1.8.253 and `master`.
+
+### The template picker
+
+- **Fix**: templates with named parameters (`{{first_name}}`) showed no field in the picker and were sent without their values (#83). The picker now reads `parameter_format` and the markers themselves, labels each field with Meta's name for it, and sends `parameter_name` with each value. A positional template whose variables are all in the body sends exactly the payload it sent before.
+- **Fix**: the picker read only the first 100 entries of `message_templates`, one per template and language, and filtered the approved ones afterwards (#84). It now asks Meta for approved templates only and follows the `after` cursor, up to 10 pages (1,000 entries) or 15 seconds, whichever comes first; each page gets only the time left, so the picker answers before the web server gives up. The next page is always built from our own URL: the `paging.next` URL in Meta's answer is never requested, so the access token cannot be sent anywhere else. When the list stops at either limit, or Meta stops answering or returns a cursor it cannot follow, the picker says the list may be incomplete and how many pages it read. A complete list is kept for 120 seconds per channel; **Refresh list** reads it again, and a refresh that fails keeps the list already read. A first page that takes more than 15 seconds now gives an error instead of a long wait.
+- **Fix**: a text variable in the header and the variable of a URL button were sent empty (#85). Each now has its own field. A URL button's value is percent-encoded and measured against Meta's 2,000-character URL once encoded. In a named template the URL variable is named too, and is sent with `parameter_name`, as Meta's own example does. Meta's example for each field is shown only as a placeholder and is never filled in, signed or sent.
+- Templates the picker cannot fill are listed with the reason and no send button (#85): a media or location header, a named variable in the header (not confirmed against Meta yet), a button type other than URL, quick reply, phone number or voice call, a component the picker does not know, and variables it cannot read reliably (a repeated name, a gap in the numbering, named and positional mixed, or a marker it does not recognise).
+- The picker's form carries a signed description of the template, bound to the channel and the conversation and valid for 12 hours. The server sends only that template, accepts exactly its fields, and checks every value for length and for control characters before anything is queued. A picker page opened before this update cannot send and asks to be opened again.
+
+### Sending a template
+
+- **Fix**: a second template could reach the same customer (#86). The server refused one for 60 seconds after the previous, but a queue that ran late let a second agent send while the first job still waited, and both went out. A template now stays pending until Meta has accepted it and 60 seconds have passed since it was sent, or for at most ten minutes while Meta has not answered; a template Meta refused is not pending, so the agent can send again at once. After ten minutes an unanswered template no longer blocks, and the banner and the picker say it is unconfirmed, even if a newer template failed since; a template job that has not started within nine minutes is not sent, so a send in progress is over before another is allowed, and leaves a note asking the agent to check and send it again. One rule decides it for the server, the banner and the picker, and an internal guard fails if a second copy appears.
+- Other agents see a template without reloading: the audit note is pushed to their open pages through FreeScout's realtime updates, and their send buttons wait, saying who sent it and when. While Meta has not answered, an open page asks every ten seconds, so the buttons come back without a reload.
+- **Fix**: the send buttons of the picker and of the expired-window banner never disabled on click, because FreeScout's Content-Security-Policy blocks inline event handlers (#86). The handler is now a script of the module, and an internal guard fails if a view carries an inline handler again. A page restored by the browser's back button gets its buttons back.
+- **Fix**: a template the banner could not send said nothing: the conversation page reloaded and the agent did not know why. Every refusal now shows on the page.
+- A template job carries its components inside an existing property, so a worker still running 3.3.1 after a downgrade refuses it with a note and sends nothing, on any PHP version. A new property would have made PHP 8.2 fail to unserialize every template job, with no note to the agent. No job gains a property in this release.
+- The values in the audit note of a template send, and the static template's label, are escaped. FreeScout's purifier already stopped scripts, but a remote image survived.
+
+### Credentials and the token check
+
+- **Fix**: a channel whose stored credentials cannot be decrypted with the current `APP_KEY` gave a 500 on the picker, **Test connection**, **Subscribe webhook** and saving the channel, and both template actions said "Template sent" before the job failed (#87). Each now shows that the token and secret have to be entered again; saving still saves, which is how the administrator fixes it. A text, media or template job that meets such credentials fails at once with a note saying so, instead of three retries and a generic note, and an inbound file from such a channel arrives with the missing-file notice instead of stopping the message.
+- **Fix**: the token check sent the app token, which contains the App Secret, in the URL of `debug_token` (#88). It now goes in the `Authorization: Bearer` header, as Meta's own example does, and only the token being checked stays in the query. Reported by [@MarkoD](https://github.com/MarkoD) on #81.
+
+Most of the points above were reviewed or proposed by [@MarkoD](https://github.com/MarkoD) on #83 to #87.
+
 ## 3.3.1 (2026-12-01)
 
 The third digit: fixes to what 3.3.0 already did, and nothing to configure.

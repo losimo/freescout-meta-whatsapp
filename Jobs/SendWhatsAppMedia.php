@@ -14,6 +14,7 @@ use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\ErrorRecord;
 use Modules\MetaWhatsApp\Support\AgentNotifications;
+use Modules\MetaWhatsApp\Support\CredentialsUnreadable;
 use Modules\MetaWhatsApp\Support\DeliveryFailure;
 use Modules\MetaWhatsApp\Support\OutboundFailure;
 use Modules\MetaWhatsApp\Support\OutboundGuard;
@@ -210,7 +211,18 @@ class SendWhatsAppMedia implements ShouldQueue
             return;
         }
 
-        $client = $this->apiClient($account);
+        // Building the client reads the token, and a token the APP_KEY
+        // cannot decrypt (#87) is not something a retry fixes: the job would
+        // burn its three attempts and end on the generic retries note. It
+        // fails here, at once, before any row is written, with the note
+        // that says what to do.
+        try {
+            $client = $this->apiClient($account);
+        } catch (CredentialsUnreadable $e) {
+            OutboundFailure::logCredentialsUnreadable($account->id, $thread->id);
+            $this->recordFailure($account->id, $thread, OutboundFailure::CODE_CREDENTIALS_UNREADABLE);
+            return;
+        }
 
         $upload = $client->uploadMedia($attachment->getLocalFilePath(), $attachment->mime_type, $attachment->file_name);
         if (!$upload['ok']) {

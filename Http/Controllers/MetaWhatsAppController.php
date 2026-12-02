@@ -18,6 +18,9 @@ use Modules\MetaWhatsApp\Support\CoreCompat;
 use Modules\MetaWhatsApp\Support\DebugLog;
 use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 use Modules\MetaWhatsApp\Support\NoteAuthor;
+use Modules\MetaWhatsApp\Support\PendingTemplate;
+use Modules\MetaWhatsApp\Support\TemplateParameters;
+use Modules\MetaWhatsApp\Support\TemplateShapeToken;
 
 class MetaWhatsAppController extends Controller
 {
@@ -335,7 +338,10 @@ class MetaWhatsAppController extends Controller
         // sovint es passa per alt manualment). Best-effort: si falla, no
         // bloqueja la creació del compte — l'admin pot reintentar-ho des
         // del botó "Subscribe webhook" a l'edició.
-        $subscribeResult = app(WhatsAppApiClient::class, ['account' => $account])->subscribeWebhook();
+        $client          = $this->readableClient($account);
+        $subscribeResult = $client
+            ? $client->subscribeWebhook()
+            : ['ok' => false, 'error_message' => __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable')];
         if ($subscribeResult['ok']) {
             \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.account_created'));
         } else {
@@ -369,7 +375,16 @@ class MetaWhatsAppController extends Controller
             return;
         }
 
-        $result = app(WhatsAppApiClient::class, ['account' => $account])->checkToken();
+        // Unreadable credentials (#87): the save has already happened, which
+        // is how the administrator repairs them, so only the check is skipped
+        // and the page says why.
+        $client = $this->readableClient($account);
+        if (!$client) {
+            \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable'));
+            return;
+        }
+
+        $result = $client->checkToken();
 
         if (!$result['checked'] || !$result['ok']) {
             return;
@@ -544,7 +559,11 @@ class MetaWhatsAppController extends Controller
         $this->requireAdmin();
         $account = WhatsAppAccount::findOrFail($id);
 
-        $client = app(WhatsAppApiClient::class, ['account' => $account]);
+        $client = $this->readableClient($account);
+        if (!$client) {
+            \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable'));
+            return redirect()->route('metawhatsapp.edit', $id);
+        }
         $result = $client->testConnection();
 
         if ($result['ok']) {
@@ -595,7 +614,12 @@ class MetaWhatsAppController extends Controller
         $this->requireAdmin();
         $account = WhatsAppAccount::findOrFail($id);
 
-        $result = app(WhatsAppApiClient::class, ['account' => $account])->subscribeWebhook();
+        $client = $this->readableClient($account);
+        if (!$client) {
+            \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable'));
+            return redirect()->route('metawhatsapp.edit', $id);
+        }
+        $result = $client->subscribeWebhook();
 
         if ($result['ok']) {
             \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.webhook_subscribed_success'));
@@ -616,42 +640,64 @@ class MetaWhatsAppController extends Controller
     public function sendTemplate($id, \Illuminate\Http\Request $request)
     {
         [$conversation, $account, $phone] = $this->resolveModuleConversation($id);
+
+        $template = null;
+        $refusal  = $this->bannerTemplateRefusal($request, $conversation, $account, $phone, $template);
+        if ($refusal !== null) {
+            // The banner lives on the conversation page, which does not print
+            // the send_template error bag (only the picker does). The core's
+            // floating flash is rendered by its layout on every page, outside
+            // the banner, so the live refresh of the banner (window-state.js)
+            // can neither remove it nor show it a second time.
+            \Session::flash('flash_error_floating', $refusal);
+
+            return $this->refuseTemplate($refusal);
+        }
+
+        // Text de l'auditoria (issue #2, punt 3): el recovery_text llegible
+        // configurat per l'admin, si n'hi ha; si no, el nom de la plantilla.
+        // A row edited by hand may lack the key, which on PHP 8 is an
+        // ErrorException under FreeScout's error_reporting(-1), so a 500.
+        $thread = $this->createTemplateAuditThread($conversation, e(($template['recovery_text'] ?? null) ?: $template['id']));
+
+        SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $template['id'], $template['language']);
+
+        \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
+        return redirect()->back();
+    }
+
+    /**
+     * Every reason the banner's send is refused, in the order they are
+     * checked, as the message to show; null when the send may go ahead.
+     * $template is set to the template to send.
+     */
+    private function bannerTemplateRefusal(\Illuminate\Http\Request $request, Conversation $conversation, WhatsAppAccount $account, ?string $phone, &$template): ?string
+    {
+        if ($refusal = $this->unreadableCredentialsRefusal($account)) {
+            return $refusal;
+        }
         if (!$phone) {
-            return redirect()->back()
-                ->withErrors(['send_template' => __('metawhatsapp::metawhatsapp.template_no_phone')]);
+            return __('metawhatsapp::metawhatsapp.template_no_phone');
         }
 
         $templates = $account->getTemplateList();
         if (empty($templates)) {
-            return redirect()->back()
-                ->withErrors(['send_template' => __('metawhatsapp::metawhatsapp.template_not_configured')]);
+            return __('metawhatsapp::metawhatsapp.template_not_configured');
         }
 
-        // Amb una sola plantilla configurada el banner no envia template_id
-        // (compatibilitat amb el formulari d'una sola plantilla); amb
-        // diverses, cal que el botó premut identifiqui quina.
+        // With a single template configured the banner sends no template_id
+        // (compatible with the single-template form); with several, the
+        // button pressed has to say which one.
         if ($request->filled('template_id') && $request->filled('template_language')) {
             $template = $account->findTemplate($request->input('template_id'), $request->input('template_language'));
         } else {
             $template = count($templates) === 1 ? $templates[0] : null;
         }
         if (!$template) {
-            return redirect()->back()
-                ->withErrors(['send_template' => __('metawhatsapp::metawhatsapp.template_not_configured')]);
+            return __('metawhatsapp::metawhatsapp.template_not_configured');
         }
 
-        if ($guard = $this->guardTemplateWindowAndIdempotency($conversation, $account)) {
-            return $guard;
-        }
-
-        // Text de l'auditoria (issue #2, punt 3): el recovery_text llegible
-        // configurat per l'admin, si n'hi ha; si no, el nom de la plantilla.
-        $thread = $this->createTemplateAuditThread($conversation, $template['recovery_text'] ?: $template['id']);
-
-        SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $template['id'], $template['language']);
-
-        \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
-        return redirect()->back();
+        return $this->templateWindowOrPendingRefusal($conversation, $account);
     }
 
     /**
@@ -669,6 +715,10 @@ class MetaWhatsAppController extends Controller
         return response()->json([
             'clock'  => \Modules\MetaWhatsApp\Support\WindowState::renderClock($conversation, $account),
             'banner' => \Modules\MetaWhatsApp\Support\WindowState::renderBanner($conversation, $account),
+            // #86: a page waiting on a template Meta has not answered for
+            // asks again here (send-once.js), and gives its buttons back as
+            // soon as this says the template was accepted or failed.
+            'pending' => $account->is_active ? PendingTemplate::describe($conversation->id) : null,
         ]);
     }
 
@@ -683,41 +733,99 @@ class MetaWhatsAppController extends Controller
     {
         [$conversation, $account, $phone] = $this->resolveModuleConversation($id);
 
-        $result = app(WhatsAppApiClient::class, ['account' => $account])->listTemplates();
+        // The list is cached for two minutes per account and credentials
+        // (the key changes by itself when the WABA or the token does, and
+        // holds neither). Only a complete, successful list is stored, so a
+        // truncated or failed one is asked for again on the next open.
+        // ?refresh=1 skips the read and rewrites the entry. What is stored
+        // is the list as listTemplates() returns it: the shape token is
+        // added below, on every render, and never reaches the cache.
+        // A channel whose token cannot be decrypted (APP_KEY changed, or the
+        // database came from another install) is explained on the page (#87):
+        // no client is built, Meta is not called and nothing is cached.
+        try {
+            $key    = 'metawhatsapp:templates:' . $account->id . ':'
+                . sha1($account->waba_id . '|' . $account->readAccessToken());
+            $result = request()->query('refresh') === '1' ? null : \Cache::get($key);
 
-        return view('metawhatsapp::templates_picker', compact('conversation', 'account', 'phone', 'result'));
+            if (!is_array($result) || empty($result['ok']) || !isset($result['templates'])) {
+                $result = app(WhatsAppApiClient::class, ['account' => $account])->listTemplates();
+                if (!empty($result['ok']) && $result['incomplete'] === null) {
+                    \Cache::put($key, $result, now()->addSeconds(120));
+                }
+            }
+        } catch (\Modules\MetaWhatsApp\Support\CredentialsUnreadable $e) {
+            $result = [
+                'ok' => false, 'templates' => [], 'incomplete' => null, 'pages_read' => 0,
+                'error_message' => '', 'credentials_unreadable' => true,
+            ];
+        }
+
+        // A token per sendable template, bound to this conversation.
+        foreach ($result['templates'] as $i => $template) {
+            if (empty($template['blocked'])) {
+                $result['templates'][$i]['shape_token'] = TemplateShapeToken::issue(
+                    (int) $account->id,
+                    (int) $conversation->id,
+                    $template['name'],
+                    $template['language'],
+                    TemplateParameters::shape($template)
+                );
+            }
+        }
+
+        $pending     = PendingTemplate::find($conversation->id);
+        $unconfirmed = $pending ? null : PendingTemplate::unconfirmed($conversation->id);
+
+        return view('metawhatsapp::templates_picker', compact('conversation', 'account', 'phone', 'result', 'pending', 'unconfirmed'));
     }
 
     /**
-     * Enviament amb variables des del picker dinàmic. Mateixos guards de
-     * finestra/idempotència que sendTemplate(); a diferència d'aquell, el
-     * nom/idioma venen del request (qualsevol plantilla APPROVED del WABA,
-     * no només les configurades estàticament al compte).
+     * Sends a template from the live picker (#83, #85). Name, language and
+     * the fields to fill all come from the signed shape the picker put in the
+     * form (TemplateShapeToken), never from the form itself; the form only
+     * supplies the values, and only for exactly the fields that shape lists.
+     * Same window and idempotency guards as sendTemplate(), checked after the
+     * form and before anything is written or queued.
      */
     public function sendDynamicTemplate($id, \Illuminate\Http\Request $request)
     {
         [$conversation, $account, $phone] = $this->resolveModuleConversation($id);
+        if ($refusal = $this->unreadableCredentialsRefusal($account)) {
+            return $this->refuseTemplate($refusal);
+        }
         if (!$phone) {
-            return redirect()->back()
-                ->withErrors(['send_template' => __('metawhatsapp::metawhatsapp.template_no_phone')]);
+            return $this->refuseTemplate(__('metawhatsapp::metawhatsapp.template_no_phone'));
         }
 
-        $name     = trim((string) $request->input('template_name'));
-        $language = trim((string) $request->input('template_language'));
-        if ($name === '' || $language === '') {
-            return redirect()->back()
-                ->withErrors(['send_template' => __('metawhatsapp::metawhatsapp.template_not_configured')]);
+        $send = $this->templateSendFromRequest($request, $account, $conversation);
+        if ($send instanceof \Symfony\Component\HttpFoundation\Response) {
+            return $send;
         }
 
-        if ($guard = $this->guardTemplateWindowAndIdempotency($conversation, $account)) {
-            return $guard;
+        if ($refusal = $this->templateWindowOrPendingRefusal($conversation, $account)) {
+            return $this->refuseTemplate($refusal);
         }
 
-        $variables = array_values(array_map('strval', (array) $request->input('variables', [])));
-        $label     = $name . (empty($variables) ? '' : ' (' . implode(', ', $variables) . ')');
-        $thread    = $this->createTemplateAuditThread($conversation, $label);
+        // The note is a thread body, shown as HTML to every agent. The
+        // purifier drops scripts but keeps an <img>, so a value could load a
+        // remote image for each of them: escape what the agent typed. The
+        // "[WhatsApp template]" prefix the idempotency guard matches is ours
+        // and stays as it is.
+        $label  = e($send['name']) . (empty($send['values']) ? '' : ' (' . implode(', ', array_map('e', $send['values'])) . ')');
+        $thread = $this->createTemplateAuditThread($conversation, $label);
 
-        SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $name, $language, $variables);
+        if ($send['components'] === null) {
+            // The shape 3.3.1 sent: no fields, or positional body fields
+            // only. Same job, same bytes to Meta.
+            SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $send['name'], $send['language'], $send['values']);
+        } else {
+            SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, null, null, null, [
+                'name'       => $send['name'],
+                'language'   => $send['language'],
+                'components' => $send['components'],
+            ]);
+        }
 
         \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
 
@@ -729,6 +837,162 @@ class MetaWhatsAppController extends Controller
         // and sendTemplate() keeps ->back() because the banner it answers
         // already lives on the conversation.
         return redirect()->route('conversations.view', ['id' => $conversation->id]);
+    }
+
+    /**
+     * Reads the picker form against the signed shape. Returns what to send,
+     * ['name', 'language', 'values' (in field order), 'components' (null for
+     * the 3.3.1 job shape)], or the redirect that refuses it. Nothing is
+     * written or queued here, so a refusal leaves no trace.
+     *
+     * In order: a missing or unreadable token (which is also what a picker
+     * page from before 3.4.0 posts) asks for the list to be opened again; a
+     * blocked shape is not sent; the posted fields must be exactly the
+     * shape's fields, as strings; each value is trimmed and checked with the
+     * signed max_length. The empty string arrives as null, because the core
+     * runs ConvertEmptyStringsToNull, so null counts as an empty value.
+     *
+     * @return array|\Illuminate\Http\RedirectResponse
+     */
+    private function templateSendFromRequest(\Illuminate\Http\Request $request, WhatsAppAccount $account, Conversation $conversation)
+    {
+        $refuse = function ($key) {
+            return $this->refuseTemplate(__('metawhatsapp::metawhatsapp.' . $key));
+        };
+
+        $token  = $request->input('template_token');
+        $signed = is_string($token) && $token !== ''
+            ? TemplateShapeToken::read($token, (int) $account->id, (int) $conversation->id)
+            : null;
+        if ($signed === null) {
+            return $refuse('template_picker_reload');
+        }
+
+        $shape = $signed['shape'];
+        if (!empty($shape['blocked'])) {
+            return $refuse('template_not_configured');
+        }
+
+        $posted = $request->input('values', []);
+        if ($posted === null) {
+            $posted = [];
+        }
+        if (!is_array($posted)) {
+            return $refuse('template_picker_reload');
+        }
+
+        $received = [];
+        foreach ($posted as $slot => $entries) {
+            if (!is_array($entries)) {
+                return $refuse('template_picker_reload');
+            }
+            foreach ($entries as $key => $value) {
+                if ($value !== null && !is_string($value)) {
+                    return $refuse('template_picker_reload');
+                }
+                $received[$slot . '.' . $key] = $value;
+            }
+        }
+
+        $ids = [];
+        foreach ($shape['fields'] as $field) {
+            $ids[] = $field['id'];
+        }
+        $receivedIds = array_map('strval', array_keys($received));
+        sort($ids);
+        sort($receivedIds);
+        if ($ids !== $receivedIds) {
+            return $refuse('template_picker_reload');
+        }
+
+        $values = [];
+        foreach ($shape['fields'] as $field) {
+            $value   = trim((string) $received[$field['id']]);
+            $problem = TemplateParameters::validateValue($field['slot'], $value, $field['max_length']);
+            if ($problem === 'empty') {
+                return $refuse('template_value_missing');
+            }
+            if ($problem !== null) {
+                return $refuse('template_value_invalid');
+            }
+            $values[$field['id']] = $value;
+        }
+
+        $legacy = true;
+        foreach ($shape['fields'] as $field) {
+            if ($field['slot'] !== 'body' || $shape['format'] !== 'positional' || !ctype_digit($field['key'])) {
+                $legacy = false;
+            }
+        }
+
+        if ($legacy) {
+            $ordered = $shape['fields'];
+            usort($ordered, function ($a, $b) {
+                return (int) $a['key'] - (int) $b['key'];
+            });
+            $variables = [];
+            foreach ($ordered as $field) {
+                $variables[] = $values[$field['id']];
+            }
+
+            return ['name' => $signed['name'], 'language' => $signed['language'], 'values' => $variables, 'components' => null];
+        }
+
+        try {
+            $components = TemplateParameters::components($shape, $values);
+        } catch (\InvalidArgumentException $e) {
+            return $refuse('template_picker_reload');
+        }
+
+        return [
+            'name'       => $signed['name'],
+            'language'   => $signed['language'],
+            'values'     => array_values($values),
+            'components' => $components,
+        ];
+    }
+
+    /**
+     * The client for an account, or null when its stored token or secret
+     * cannot be decrypted (#87). Asked up front so the caller can explain it
+     * instead of answering with a 500; the catch is the second line, for
+     * credentials that change between the check and the construction.
+     */
+    private function readableClient(WhatsAppAccount $account): ?WhatsAppApiClient
+    {
+        if (!$account->credentialsAreReadable()) {
+            return null;
+        }
+
+        try {
+            return app(WhatsAppApiClient::class, ['account' => $account]);
+        } catch (\Modules\MetaWhatsApp\Support\CredentialsUnreadable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Both send actions refuse a channel whose credentials cannot be read
+     * (#87) before anything is written or queued: the job could not send it,
+     * and an audit thread would say a template went out when none can.
+     * Returns the message to refuse with, or null.
+     */
+    private function unreadableCredentialsRefusal(WhatsAppAccount $account): ?string
+    {
+        if ($account->credentialsAreReadable()) {
+            return null;
+        }
+
+        return __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable');
+    }
+
+    /**
+     * Back to the page the form was posted from, with the refusal in the
+     * send_template error bag. Every template refusal goes through here.
+     */
+    private function refuseTemplate(string $message): \Illuminate\Http\RedirectResponse
+    {
+        return redirect()->back()->withErrors(['send_template' => $message]);
     }
 
     /**
@@ -764,24 +1028,22 @@ class MetaWhatsAppController extends Controller
     }
 
     /**
-     * Re-check de finestra al servidor (el banner/picker es pot haver
-     * renderitzat fa temps) + idempotència de 60s contra doble enviament.
-     * Retorna una RedirectResponse d'error, o null si tot està bé.
+     * Checks the window again on the server (the banner or the picker may
+     * have been rendered long ago) and refuses a template while another one
+     * is pending (PendingTemplate, #86). Returns the message to refuse
+     * with, or null when the send may go ahead.
      */
-    private function guardTemplateWindowAndIdempotency(Conversation $conversation, WhatsAppAccount $account)
+    private function templateWindowOrPendingRefusal(Conversation $conversation, WhatsAppAccount $account): ?string
     {
         if (!WhatsAppMessage::windowExpired($conversation->id, $account)) {
-            return redirect()->back()
-                ->withErrors(['send_template' => __('metawhatsapp::metawhatsapp.template_window_open')]);
+            return __('metawhatsapp::metawhatsapp.template_window_open');
         }
 
-        $recentTemplateSent = Thread::where('conversation_id', $conversation->id)
-            ->where('body', 'like', '[WhatsApp template]%')
-            ->where('created_at', '>=', now()->subSeconds(60))
-            ->exists();
-        if ($recentTemplateSent) {
-            return redirect()->back()
-                ->withErrors(['send_template' => __('metawhatsapp::metawhatsapp.template_already_sent')]);
+        // Same rule as the banner and the picker (#86): a template blocks
+        // another one until Meta has accepted it (then for 60 seconds) or
+        // failed it, or until PendingTemplate::CEILING passes.
+        if (PendingTemplate::find($conversation->id)) {
+            return __('metawhatsapp::metawhatsapp.template_already_sent');
         }
 
         return null;
@@ -815,7 +1077,33 @@ class MetaWhatsAppController extends Controller
         $thread->created_by_user_id = auth()->id();
         $thread->save();
 
+        $this->announceTemplateThread($conversation, $thread);
+
         return $thread;
+    }
+
+    /**
+     * Pushes the audit thread to the pages other agents have open (#86), the
+     * way AgentNotifications does for the module's notes. The core only does
+     * this by itself for customer threads and drafts, so without it another
+     * agent saw no template and active buttons, and window-state.js, which
+     * refreshes the banner on RealtimeConvNewThread, was never asked to.
+     *
+     * The template is already written and about to be queued: a broadcast
+     * that fails must not turn that into an error page, and the server guard
+     * still refuses a second template whatever the other page shows.
+     */
+    private function announceTemplateThread(Conversation $conversation, Thread $thread): void
+    {
+        try {
+            Conversation::refreshConversations($conversation, $thread);
+        } catch (\Throwable $e) {
+            \Log::warning('[MetaWhatsApp] Could not push the template audit thread to open pages', [
+                'conversation_id' => $conversation->id,
+                'thread_id'       => $thread->id,
+                'error'           => \Modules\MetaWhatsApp\Support\Logger::describe($e),
+            ]);
+        }
     }
 
     /**

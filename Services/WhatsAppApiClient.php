@@ -3,6 +3,7 @@
 namespace Modules\MetaWhatsApp\Services;
 
 use Modules\MetaWhatsApp\Support\MetaErrorCodes;
+use Modules\MetaWhatsApp\Support\TemplateParameters;
 use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Support\Logger as MetaWhatsAppLogger;
@@ -109,16 +110,24 @@ class WhatsAppApiClient
      * $bodyParams són els valors de les variables {{1}}, {{2}}... del cos,
      * en ordre — buit per a plantilles sense variables (comportament previ,
      * payload idèntic sense la clau 'components').
+     * $components (3.4.0): when not null, the caller has built the whole
+     * components array (header, body, buttons, named parameters) and it goes
+     * to Meta verbatim, with no key at all when empty; $bodyParams is then
+     * ignored. When null, the path above, unchanged.
      * Mateix retorn estructurat que sendText().
      */
-    public function sendTemplate(string $to, string $name, string $lang, array $bodyParams = [], ?string $callbackData = null): array
+    public function sendTemplate(string $to, string $name, string $lang, array $bodyParams = [], ?string $callbackData = null, ?array $components = null): array
     {
         $template = [
             'name'     => $name,
             'language' => ['code' => $lang],
         ];
 
-        if (!empty($bodyParams)) {
+        if ($components !== null) {
+            if (!empty($components)) {
+                $template['components'] = $components;
+            }
+        } elseif (!empty($bodyParams)) {
             $template['components'] = [[
                 'type'       => 'body',
                 'parameters' => array_map(function ($value) {
@@ -137,55 +146,234 @@ class WhatsAppApiClient
     }
 
     /**
-     * Llista les plantilles APPROVED del WABA del compte (Graph API
-     * /{waba_id}/message_templates), amb el cos i el nombre de variables
-     * {{n}} detectades — base del picker dinàmic (issue #2, punt 2 complet).
-     * Descarta PENDING/REJECTED: no s'han d'oferir per enviar.
+     * Most pages listTemplates() will read. 10 pages of 100 is up to 1,000
+     * entries: our own bound on one page load, not Meta's. A verified
+     * portfolio may have up to 6,000 templates per Messaging account
+     * (whatsapp-business-accounts.md:16, templates_overview.md:241-243).
+     * Above the bound the picker says the list may be incomplete instead of
+     * looping.
+     */
+    const TEMPLATE_PAGE_LIMIT = 10;
+
+    /**
+     * Overall time budget, in seconds, for reading the template list (#84).
+     * The real constraint is the agent's own request: each page may take up
+     * to APP_CURL_TIMEOUT, so ten pages in sequence can outlast PHP's or the
+     * web server's timeout. Whichever of this and TEMPLATE_PAGE_LIMIT comes
+     * first stops the reading, with the same 'ceiling' result. It is checked
+     * before each new page, and each page runs with a total and a connection
+     * timeout of the smaller of the configured value and the budget left
+     * (one second at least), so the whole read ends within the budget plus
+     * about one second, whatever APP_CURL_TIMEOUT is (before: up to 55 s by
+     * default, unbounded if raised). A page that times out is an ordinary
+     * page failure: 'error' on a later page, with the list so far.
+     */
+    const TEMPLATE_TIME_BUDGET = 15;
+
+    /**
+     * The clock of the time budget, apart so that a test can move it.
+     */
+    protected function now(): float
+    {
+        return microtime(true);
+    }
+
+    /**
+     * The timeouts curlHandle() applies on top of the core's, or null for
+     * every request but a page of the template list (#84).
      *
-     * Retorn: ['ok', 'templates' => [['name','language','category','body','variable_count'],...],
-     * 'http_status','error_code','error_message','transient'] — mateix
-     * esperit estructurat que la resta del client.
+     * @var array|null ['timeout' => int, 'connect' => int]
+     */
+    protected $pageTimeouts = null;
+
+    /**
+     * The timeouts for one page of the template list, given the seconds of
+     * the budget already spent (#84): the administrator's value or what is
+     * left of the budget, whichever is smaller, never under one second. A
+     * configured value of 0 means no limit, so the budget alone applies.
+     *
+     * @return array ['timeout' => int, 'connect' => int]
+     */
+    protected function pageTimeoutsFor(float $elapsed): array
+    {
+        $left       = (int) ceil(self::TEMPLATE_TIME_BUDGET - $elapsed);
+        $timeout    = (int) config('app.curl_timeout');
+        $connect    = (int) config('app.curl_connect_timeout');
+        $timeout    = $timeout > 0 ? min($timeout, $left) : $left;
+        $connect    = $connect > 0 ? min($connect, $left) : $left;
+
+        return ['timeout' => max(1, $timeout), 'connect' => max(1, $connect)];
+    }
+
+    /**
+     * Lists the APPROVED templates of the account's WABA (Graph API
+     * /{waba_id}/message_templates), page after page, each one described by
+     * TemplateParameters: what it needs filled in, or why it cannot be sent
+     * from here (#83, #84, #85).
+     *
+     * Paging (templates_template-management.md:146-152): the response carries
+     * `paging.cursors.after` and `paging.next`. The next request is always
+     * built here, from our own base URL plus `&after=` and the cursor,
+     * url-encoded. `paging.next` is never requested: it is a URL that came
+     * from a response, and the Bearer token would go with it. It only says
+     * that there is more. Reading continues while `next` is present and
+     * `after` is a non-empty cursor not seen before, up to
+     * TEMPLATE_PAGE_LIMIT pages or TEMPLATE_TIME_BUDGET seconds, whichever
+     * comes first; either stop is `incomplete` 'ceiling'.
+     *
+     * The status filter `status=approved` is in Meta's documented request
+     * (templates_template-management.md:213-216); the `APPROVED` check on
+     * each row stays, so a server that ignores the filter still cannot offer
+     * a pending or rejected template.
+     *
+     * Meta pairs `next` with `cursors.after`
+     * (templates_template-management.md:146-152). So `next` present while the
+     * cursor is missing, not a string, empty or already seen is a broken
+     * answer, not the end: 'error' and a warning with a short reason.
+     * `incomplete` is null only when `next` is absent.
+     *
+     * An error on page 1 is returned as before, with no templates. An error
+     * on a later page keeps what was read: ok true, `incomplete` 'error', and
+     * a warning with the account, the HTTP status and the pages read, never
+     * the token or a URL (the cursor is in the URL).
+     *
+     * Return: ['ok', 'templates' => [['name','language','category','body',
+     * 'variable_count','header_text','format','fields','blocked'],...],
+     * 'pages_read' => int, 'incomplete' => null|'ceiling'|'error',
+     * 'http_status','error_code','error_message','transient'].
      */
     public function listTemplates(): array
     {
-        $url = rtrim(config('metawhatsapp.api_base', 'https://graph.facebook.com'), '/')
+        $firstUrl = rtrim(config('metawhatsapp.api_base', 'https://graph.facebook.com'), '/')
             . '/' . self::API_VERSION . '/' . $this->account->waba_id
-            . '/message_templates?fields=name,language,status,category,components&limit=100';
+            . '/message_templates?fields=name,language,status,category,components,parameter_format&limit=100&status=approved';
 
-        $result = $this->curlGet($url, ['Authorization: Bearer ' . $this->accessToken]);
-        if (!$result['ok']) {
-            return $result + ['templates' => []];
-        }
+        $templates  = [];
+        $pagesRead  = 0;
+        $incomplete = null;
+        $seen       = [];
+        $url        = $firstUrl;
+        $last       = null;
+        $startedAt  = $this->now();
 
-        $data      = json_decode($result['body'], true) ?: [];
-        $templates = [];
-        foreach ($data['data'] ?? [] as $row) {
-            if (($row['status'] ?? '') !== 'APPROVED') {
-                continue;
+        while (true) {
+            $this->pageTimeouts = $this->pageTimeoutsFor($this->now() - $startedAt);
+            try {
+                $result = $this->curlGet($url, ['Authorization: Bearer ' . $this->accessToken]);
+            } finally {
+                $this->pageTimeouts = null;
             }
 
-            $body = '';
-            foreach ($row['components'] ?? [] as $component) {
-                if (($component['type'] ?? '') === 'BODY') {
-                    $body = $component['text'] ?? '';
-                    break;
+            if (!$result['ok']) {
+                if ($pagesRead === 0) {
+                    return $result + ['templates' => [], 'pages_read' => 0, 'incomplete' => null];
                 }
+                Log::warning('[MetaWhatsApp] Template list stopped on a later page', [
+                    'account_id'  => $this->account->id,
+                    'http_status' => isset($result['http_status']) ? $result['http_status'] : null,
+                    'pages_read'  => $pagesRead,
+                ]);
+                $incomplete = 'error';
+                break;
             }
-            preg_match_all('/\{\{\s*(\d+)\s*\}\}/', $body, $matches);
 
-            $templates[] = [
-                'name'           => $row['name'] ?? '',
-                'language'       => $row['language'] ?? '',
-                'category'       => $row['category'] ?? '',
-                'body'           => $body,
-                'variable_count' => count(array_unique($matches[1] ?? [])),
-            ];
+            $pagesRead++;
+            $last = $result;
+            $data = json_decode($result['body'], true) ?: [];
+
+            foreach (isset($data['data']) && is_array($data['data']) ? $data['data'] : [] as $row) {
+                if (!is_array($row) || (isset($row['status']) ? $row['status'] : '') !== 'APPROVED') {
+                    continue;
+                }
+                // A row without a readable name and language cannot be sent.
+                if (!isset($row['name'], $row['language']) || !is_string($row['name']) || !is_string($row['language'])) {
+                    continue;
+                }
+                $templates[] = self::describeTemplateRow($row);
+            }
+
+            $paging = isset($data['paging']) && is_array($data['paging']) ? $data['paging'] : [];
+            $after  = isset($paging['cursors']['after']) ? $paging['cursors']['after'] : null;
+            $more   = !empty($paging['next']);
+            if (!$more) {
+                break;
+            }
+            $reason = null;
+            if (!is_string($after) || $after === '') {
+                $reason = 'cursor_missing';
+            } elseif (isset($seen[$after])) {
+                $reason = 'cursor_repeated';
+            }
+            if ($reason !== null) {
+                Log::warning('[MetaWhatsApp] Template list stopped: Meta sent a next page without a usable cursor', [
+                    'account_id' => $this->account->id,
+                    'pages_read' => $pagesRead,
+                    'reason'     => $reason,
+                ]);
+                $incomplete = 'error';
+                break;
+            }
+            if ($pagesRead >= self::TEMPLATE_PAGE_LIMIT) {
+                $incomplete = 'ceiling';
+                break;
+            }
+            if ($this->now() - $startedAt >= self::TEMPLATE_TIME_BUDGET) {
+                $incomplete = 'ceiling';
+                break;
+            }
+
+            $seen[$after] = true;
+            $url          = $firstUrl . '&after=' . rawurlencode($after);
         }
 
         return [
             'ok' => true, 'templates' => $templates,
-            'http_status' => $result['http_status'], 'error_code' => null,
+            'pages_read' => $pagesRead, 'incomplete' => $incomplete,
+            'http_status' => $last ? $last['http_status'] : 200, 'error_code' => null,
             'error_message' => null, 'transient' => false,
+        ];
+    }
+
+    /** One approved row of Meta's template list, as the picker needs it. */
+    private static function describeTemplateRow(array $row): array
+    {
+        $components = isset($row['components']) && is_array($row['components']) ? $row['components'] : [];
+        $body       = '';
+        $headerText = '';
+        foreach ($components as $component) {
+            if (!is_array($component)) {
+                continue;
+            }
+            $type = isset($component['type']) && is_string($component['type']) ? strtoupper($component['type']) : '';
+            $text = isset($component['text']) && is_string($component['text']) ? $component['text'] : '';
+            if ($type === 'BODY' && $body === '') {
+                $body = $text;
+            }
+            if ($type === 'HEADER' && $headerText === ''
+                && (!isset($component['format']) || (is_string($component['format']) && strtoupper($component['format']) === 'TEXT'))) {
+                $headerText = $text;
+            }
+        }
+
+        if (isset($row['parameter_format']) && !is_string($row['parameter_format'])) {
+            $description = ['format' => 'positional', 'fields' => [], 'blocked' => ['reason' => 'variables']];
+        } else {
+            $description = TemplateParameters::describe(
+                $components,
+                isset($row['parameter_format']) ? $row['parameter_format'] : null
+            );
+        }
+
+        return [
+            'name'           => $row['name'],
+            'language'       => $row['language'],
+            'category'       => isset($row['category']) && is_string($row['category']) ? $row['category'] : '',
+            'body'           => $body,
+            'variable_count' => count($description['fields']),
+            'header_text'    => $headerText,
+            'format'         => $description['format'],
+            'fields'         => $description['fields'],
+            'blocked'        => $description['blocked'],
         ];
     }
 
@@ -389,19 +577,26 @@ class WhatsAppApiClient
     }
 
     /**
-     * Salut del testimoni d'accés: quan caduca, si encara és viu i quins
-     * permisos porta.
+     * Health of the access token: when it expires, whether it is still alive
+     * and which permissions it carries.
      *
-     * Meta no accepta que el testimoni s'autentiqui a si mateix: `access_token`
-     * ha de ser un testimoni d'aplicació, `<APP_ID>|<APP_SECRET>`. Per això
-     * cal l'App ID, i per això aquest mètode retorna 'checked' => false quan
-     * el compte no en té, en comptes de fer una crida que sabem que fallarà.
+     * Meta does not accept the token vouching for itself: the calling token
+     * must be an app token, `<APP_ID>|<APP_SECRET>`. That is why the App ID is
+     * needed, and why this method returns 'checked' => false when the account
+     * has none, instead of making a call we know will fail.
      *
-     * Retorn afegit al format estructurat de sempre:
-     *   checked     bool    s'ha pogut preguntar
-     *   valid       bool    Meta diu que el testimoni és viu
-     *   expires_at  ?int    unixtime, o null si no caduca mai (Meta hi posa 0)
-     *   scopes      array   permisos concedits
+     * The app token travels in `Authorization: Bearer`, never in the URL, so
+     * the App Secret does not end up in proxy or web server logs or in error
+     * messages that quote the URL. Meta documents debug_token this way
+     * (docs/referencia/meta-whatsapp-docs-2026-11-22/permissions.md:37-38,
+     * copy of 2026-11-22). Only `input_token` stays in the query, because
+     * debug_token takes it only as a parameter.
+     *
+     * Return added to the usual structured format:
+     *   checked     bool    it could be asked
+     *   valid       bool    Meta says the token is alive
+     *   expires_at  ?int    unixtime, or null if it never expires (Meta sends 0)
+     *   scopes      array   granted permissions
      */
     public function checkToken(): array
     {
@@ -417,10 +612,9 @@ class WhatsAppApiClient
 
         $url = rtrim(config('metawhatsapp.api_base', 'https://graph.facebook.com'), '/')
             . '/' . self::API_VERSION . '/debug_token'
-            . '?input_token=' . urlencode($this->accessToken)
-            . '&access_token=' . urlencode($appToken);
+            . '?input_token=' . urlencode($this->accessToken);
 
-        $result = $this->curlGet($url, []);
+        $result = $this->curlGet($url, ['Authorization: Bearer ' . $appToken]);
         $result['checked'] = true;
         $result['valid']      = null;
         $result['expires_at'] = null;
@@ -638,6 +832,12 @@ class WhatsAppApiClient
         $ch = curl_init($url);
         \Helper::setCurlDefaultOptions($ch);
         curl_setopt_array($ch, $options);
+        if ($this->pageTimeouts !== null) {
+            // Set only while a page of the template list is read (#84), so
+            // that the page cannot outlast what is left of its budget.
+            curl_setopt($ch, CURLOPT_TIMEOUT, $this->pageTimeouts['timeout']);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $this->pageTimeouts['connect']);
+        }
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 

@@ -2502,7 +2502,22 @@ class ProcessInboundWebhook implements ShouldQueue
             return ['ok' => false, 'caption' => $caption, 'type' => $type];
         }
 
-        $result = $this->apiClient($account)->downloadMedia($mediaId);
+        // A token the APP_KEY cannot decrypt (#87) means the file cannot be
+        // fetched, and it must not cost the message: it lands with the usual
+        // missing-file notice, like any other failed download.
+        try {
+            $client = $this->apiClient($account);
+        } catch (\Modules\MetaWhatsApp\Support\CredentialsUnreadable $e) {
+            Log::error('[MetaWhatsApp] Inbound media not downloaded: the channel token cannot be decrypted. '
+                . \Modules\MetaWhatsApp\Support\CredentialsUnreadable::HINT, [
+                'account_id'          => $account->id,
+                'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
+                'type'                => $type,
+            ]);
+            return ['ok' => false, 'caption' => $caption, 'type' => $type];
+        }
+
+        $result = $client->downloadMedia($mediaId);
         if (!$result['ok']) {
             Log::error('[MetaWhatsApp] Failed to download inbound media, attachment not stored', [
                 'account_id' => $account->id,

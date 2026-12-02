@@ -12,10 +12,12 @@ use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\AgentNotifications;
+use Modules\MetaWhatsApp\Support\CredentialsUnreadable;
 use Modules\MetaWhatsApp\Support\DeliveryFailure;
 use Modules\MetaWhatsApp\Support\OutboundFailure;
 use Modules\MetaWhatsApp\Support\OutboundGuard;
 use Modules\MetaWhatsApp\Support\OutboundRecord;
+use Modules\MetaWhatsApp\Support\PendingTemplate;
 
 /**
  * Mirall de SendWhatsAppMessage per al mecanisme de recuperació: envia una
@@ -52,6 +54,12 @@ class SendWhatsAppTemplate implements ShouldQueue
     protected $variables;
 
     /**
+     * Key inside $variables under which the controller's send payload
+     * travels (see the constructor docblock).
+     */
+    const SEND_KEY = '__metawhatsapp_send_v1';
+
+    /**
      * $templateId/$templateLanguage identifiquen quina plantilla cal enviar.
      * Si es deixen null, s'agafa la primera plantilla configurada
      * del compte (comptes d'una sola plantilla, compatibilitat amb crides
@@ -72,8 +80,31 @@ class SendWhatsAppTemplate implements ShouldQueue
      * precisament per enviar qualsevol plantilla aprovada al WABA, no
      * només les cinc configurades. La confiança recau en qui té accés a
      * la conversa, no en una validació que no existeix.
+     *
+     * 3.4.0: $variables stays for the labels and for jobs queued before
+     * 3.4.0. $send is what the picker built:
+     * ['name' => string, 'language' => string, 'components' => array]. When it
+     * is not null the constructor forces $templateId and $templateLanguage to
+     * null and stores [self::SEND_KEY => $send] as $variables, whatever the
+     * other arguments were, and run() sends exactly that name, language and
+     * components. A 3.3.1 worker reading such a job sees `$this->variables !==
+     * null`, takes its dynamic branch, gets an empty name
+     * (`$templateName = $this->templateId;`), reaches
+     * `if (empty($templateName) || empty($templateLang))`, writes the
+     * template-not-configured failure and sends nothing (checked against
+     * commit 0451cac, the published v3.3.1). A payload of the wrong shape is
+     * treated the same way here, with no fallback.
+     *
+     * There is deliberately NO new property (2026-12-02). A 3.3.1 worker
+     * unserializing a job with a property its class does not declare triggers
+     * PHP 8.2's "Creation of dynamic property" deprecation; FreeScout runs
+     * with error_reporting(-1), so the deprecation becomes an ErrorException
+     * in the queue's unserialize, the job fails three times and the agent is
+     * told nothing. A declared property is serialized even when null, so
+     * every job would have been hit. A guard test lists the declared
+     * properties for that reason.
      */
-    public function __construct(int $accountId, int $threadId, string $toPhone, ?string $templateId = null, ?string $templateLanguage = null, ?array $variables = null)
+    public function __construct(int $accountId, int $threadId, string $toPhone, ?string $templateId = null, ?string $templateLanguage = null, ?array $variables = null, ?array $send = null)
     {
         $this->accountId        = $accountId;
         $this->threadId         = $threadId;
@@ -81,6 +112,11 @@ class SendWhatsAppTemplate implements ShouldQueue
         $this->templateId       = $templateId;
         $this->templateLanguage = $templateLanguage;
         $this->variables        = $variables;
+        if ($send !== null) {
+            $this->templateId       = null;
+            $this->templateLanguage = null;
+            $this->variables        = [self::SEND_KEY => $send];
+        }
     }
 
     /**
@@ -171,10 +207,40 @@ class SendWhatsAppTemplate implements ShouldQueue
             return;
         }
 
+        // #86: after PendingTemplate::CEILING an unanswered template stops
+        // blocking another one, so a second agent may already have sent. A
+        // queue that was stopped and resumes would then deliver both. A job
+        // that waited that long sends nothing and says so; the agent decides
+        // whether it is still needed. Before the row and the client, so
+        // nothing can reach Meta. Measured on the audit thread, which is
+        // written when the agent pressed send: the job carries no timestamp
+        // of its own and must not gain a property (see the constructor).
+        if ($this->waitedTooLong($thread)) {
+            $this->recordFailure($account->id, $thread, OutboundFailure::CODE_WAITED_TOO_LONG);
+            return;
+        }
+
         // Diferència (a): sense plantilla identificable no hi ha res legal
         // a enviar fora de la finestra de 24 h.
         $bodyParams = [];
-        if ($this->variables !== null) {
+        $components = null;
+        if ($this->templateId === null
+            && is_array($this->variables)
+            && array_key_exists(self::SEND_KEY, $this->variables)
+        ) {
+            $send = $this->variables[self::SEND_KEY];
+            // Built by the controller. Anything of the wrong shape is "not
+            // configured" and sends nothing; it never falls back to the old
+            // slots, which are empty on purpose for these jobs.
+            $valid = is_array($send)
+                && isset($send['name'], $send['language'], $send['components'])
+                && is_string($send['name']) && $send['name'] !== ''
+                && is_string($send['language']) && $send['language'] !== ''
+                && is_array($send['components']);
+            $templateName = $valid ? $send['name'] : null;
+            $templateLang = $valid ? $send['language'] : null;
+            $components   = $valid ? $send['components'] : null;
+        } elseif ($this->variables !== null) {
             // Dinàmica: nom/idioma ja validats pel controlador contra el
             // catàleg APPROVED en viu de Meta (vegeu docblock constructor).
             $templateName = $this->templateId;
@@ -204,7 +270,18 @@ class SendWhatsAppTemplate implements ShouldQueue
 
         // The row first, then the call (#77), as in the text job.
         // The client before the row, as in the text job.
-        $client = $this->makeClient($account);
+        // Building the client reads the token, and a token the APP_KEY
+        // cannot decrypt (#87) is not something a retry fixes: the job would
+        // burn its three attempts and end on the generic retries note. It
+        // fails here, at once, before any row is written, with the note
+        // that says what to do.
+        try {
+            $client = $this->makeClient($account);
+        } catch (CredentialsUnreadable $e) {
+            OutboundFailure::logCredentialsUnreadable($account->id, $thread->id);
+            $this->recordFailure($account->id, $thread, OutboundFailure::CODE_CREDENTIALS_UNREADABLE);
+            return;
+        }
         $row    = OutboundRecord::begin($account->id, $thread, $this->toPhone, WhatsAppMessage::CATEGORY_TEMPLATE);
         // Anything that throws between the row and Meta's answer: the row
         // stays `sending`, and the worker's retry comes within seconds, well
@@ -218,7 +295,8 @@ class SendWhatsAppTemplate implements ShouldQueue
                 $templateName,
                 $templateLang,
                 $bodyParams,
-                $row->wamid
+                $row->wamid,
+                $components
             );
         } catch (\Throwable $e) {
             OutboundRecord::unconfirmed($row, $thread, get_class($e));
@@ -274,6 +352,18 @@ class SendWhatsAppTemplate implements ShouldQueue
     protected function makeClient(WhatsAppAccount $account): WhatsAppApiClient
     {
         return app(WhatsAppApiClient::class, ['account' => $account]);
+    }
+
+    /**
+     * True when the agent pressed send more than PendingTemplate::JOB_DEADLINE
+     * seconds ago: a minute before PendingTemplate::CEILING, the point at
+     * which the banner and the picker let another template through, so a send
+     * that starts in time is over before that point.
+     */
+    protected function waitedTooLong(Thread $thread): bool
+    {
+        return $thread->created_at !== null
+            && $thread->created_at->lt(now()->subSeconds(PendingTemplate::JOB_DEADLINE));
     }
 
     /** See the same method in the text job: the shared part is OutboundFailure (T04). */
