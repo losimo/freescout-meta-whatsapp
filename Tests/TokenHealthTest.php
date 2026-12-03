@@ -121,6 +121,9 @@ class TokenHealthTest extends TestCase
     {
         $account = $this->createTestAccount();
         $account->app_id = '1234567890';
+        // A good check Meta answered with expires_at = 0, which is stored as
+        // no date. Since #88 the good check itself has to be on record.
+        $account->token_checked_at = now();
         $account->token_expires_at = null;
 
         $this->assertEquals('never', $account->tokenExpiryState());
@@ -131,6 +134,8 @@ class TokenHealthTest extends TestCase
     {
         $account = $this->createTestAccount();
         $account->app_id = '1234567890';
+        // A good check on record (#88): a date only counts after one.
+        $account->token_checked_at = now();
 
         $account->token_expires_at = now()->addDays(10);
         $this->assertEquals('expires', $account->tokenExpiryState());

@@ -31,6 +31,13 @@ class MetaWhatsAppController extends Controller
      */
     const REQUIRED_SCOPES = ['whatsapp_business_messaging', 'whatsapp_business_management'];
 
+    /**
+     * How much of Meta's message a refused token check shows (#88). Meta's
+     * messages run to a sentence or two; this keeps a whole one and stops an
+     * unexpected body from filling the page.
+     */
+    const TOKEN_CHECK_MESSAGE_LIMIT = 300;
+
     public function settings()
     {
         $this->requireAdmin();
@@ -387,10 +394,15 @@ class MetaWhatsAppController extends Controller
         $result = $client->checkToken();
 
         if (!$result['checked'] || !$result['ok']) {
+            $this->tokenCheckRefused($account, $result);
             return;
         }
 
         $account->token_expires_at = $result['expires_at'] ? \Carbon\Carbon::createFromTimestamp($result['expires_at']) : null;
+        $account->token_checked_at = now();
+        // #94: kept until a check Meta answers finds the token valid, so the
+        // panel does not say "Does not expire" for a token Meta calls dead.
+        $account->token_invalid_at = $result['valid'] === false ? now() : null;
         $account->save();
 
         if ($result['valid'] === false) {
@@ -404,6 +416,41 @@ class MetaWhatsAppController extends Controller
                 'scopes' => implode(', ', $missing),
             ]));
         }
+    }
+
+    /**
+     * A token check Meta did not answer (#88): a mistyped or rotated App
+     * Secret, an outage, a network error. It used to return without a word,
+     * and the panel then said "Does not expire".
+     *
+     * The old date and the moment of the last good check are cleared, so the
+     * panel says the token is not confirmed instead of repeating a date that
+     * may belong to a token that was just replaced. The log line carries
+     * Meta's code and message and nothing else: never the URL, the headers,
+     * the token or the secret. Meta's message is cut and escaped before it
+     * reaches the page, because the core prints floating flashes as HTML.
+     */
+    private function tokenCheckRefused(WhatsAppAccount $account, array $result): void
+    {
+        $account->token_expires_at = null;
+        $account->token_checked_at = null;
+        $account->token_invalid_at = null;
+        $account->save();
+
+        $message = mb_substr(trim((string) ($result['error_message'] ?? '')), 0, self::TOKEN_CHECK_MESSAGE_LIMIT);
+        if ($message === '') {
+            $message = __('metawhatsapp::metawhatsapp.test_connection_unknown_error');
+        }
+
+        \Log::warning('[MetaWhatsApp] Meta refused the token check', [
+            'account_id'    => $account->id,
+            'error_code'    => $result['error_code'] ?? null,
+            'error_message' => $message,
+        ]);
+
+        \Session::flash('flash_warning_floating', __('metawhatsapp::metawhatsapp.token_check_failed_warning', [
+            'message' => e($message),
+        ]));
     }
 
     public function edit($id)
@@ -983,7 +1030,20 @@ class MetaWhatsAppController extends Controller
             return null;
         }
 
-        return __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable');
+        return $this->credentialsUnreadableMessage();
+    }
+
+    /**
+     * What a user is told when a channel's credentials cannot be read. The
+     * channel settings are admin-only, so an agent is told to ask an
+     * administrator instead of being sent to a 403 (#87). The same split as
+     * $canConfigure in the banner and the picker.
+     */
+    private function credentialsUnreadableMessage(): string
+    {
+        return auth()->user() && auth()->user()->isAdmin()
+            ? __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable')
+            : __('metawhatsapp::metawhatsapp.credentials_unreadable_agent');
     }
 
     /**

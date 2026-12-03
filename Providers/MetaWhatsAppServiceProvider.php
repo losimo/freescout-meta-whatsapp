@@ -694,27 +694,40 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Primer reply que de debò hauria sortit, rellegit de BD. Mateix filtre
-     * que el bucle d'enviament: notes internes i threads retirats amb undo
-     * no compten.
+     * The reply this event is for, read again from the database, or null
+     * when there is nothing to send: an internal note, or a reply withdrawn
+     * with undo.
+     *
+     * Issue #89. The core hands the hook every customer and message thread
+     * of the conversation, newest first, and drops only the ones written
+     * after the event's own reply (app/Listeners/SendReplyToCustomer.php:41-61,
+     * read on 1.8.252, 1.8.253 and core master). So the event's reply is the
+     * first element and everything after it is history. The hook used to
+     * walk the whole list and dispatch any reply without an outbound row,
+     * and every way a reply can lose or never get one (a channel deleted
+     * and created again on the same mailbox, a refusal that writes no row,
+     * an imported conversation) turned the next reply into a resend of the
+     * agent's history. Only the first element is looked at now, and no
+     * earlier reply is ever dispatched from here again.
      */
-    protected function firstPublishedMessage($replies): ?\App\Thread
+    protected function eventReply($replies): ?\App\Thread
     {
-        foreach ($replies as $reply) {
-            $fresh = \App\Thread::find($reply->id ?? null);
-            if ($fresh
-                && $fresh->type == \App\Thread::TYPE_MESSAGE
-                && $fresh->state == \App\Thread::STATE_PUBLISHED
-            ) {
-                return $fresh;
-            }
+        $first = collect($replies)->first();
+        $fresh = \App\Thread::find($first->id ?? null);
+
+        if (!$fresh
+            || $fresh->type != \App\Thread::TYPE_MESSAGE
+            || $fresh->state != \App\Thread::STATE_PUBLISHED
+        ) {
+            return null;
         }
 
-        return null;
+        return $fresh;
     }
 
     /**
-     * Encua l'enviament WhatsApp de cada reply pendent d'una conversa chat.
+     * Queues the WhatsApp send of the reply this event is for (#89), and of
+     * no other.
      *
      * TriggerAction serialitza els paràmetres com a array pla: els models
      * arriben com a snapshot del moment del reply, NO re-hidratats. Tot el
@@ -746,44 +759,90 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
     /** The hook itself. Everything it writes is flushed by the wrapper above. */
     protected function dispatchOutboundReplies($conversation, $replies)
     {
-        $account = WhatsAppAccount::where('mailbox_id', $conversation->mailbox_id)->first();
+        // The conversation as it is now, not the snapshot the queue carried:
+        // the agent may have moved it to another mailbox during the undo
+        // delay, and the reply has to leave on the channel of the mailbox it
+        // is in, not of the one it left (3.5.0 review).
+        $current = \App\Conversation::find($conversation->id);
+        if (!$current) {
+            return;
+        }
+
+        $account = WhatsAppAccount::where('mailbox_id', $current->mailbox_id)->first();
         if (!$account) {
-            return; // A chat conversation of some other channel.
+            // A mailbox with no channel. A conversation stamped with our
+            // channel is ours whose channel an administrator deleted: the
+            // reply cannot leave and nothing will send it later, so the
+            // agent is told (3.5.0 review, DeepSeek). It used to return here
+            // in silence, and the reply looked delivered.
+            //
+            // A conversation made before 19 August 2026 carries no stamp, and
+            // its reply must not be lost in silence either (see
+            // mayReplyOverWhatsApp()). Without the stamp, a WhatsApp number on
+            // the customer is what makes it clearly ours: a channel teardown
+            // keeps those. With neither, it may be another module's chat, and
+            // nothing is said (3.5.0 second review).
+            $stamped   = (int) $current->channel === WhatsAppAccount::CHANNEL;
+            $unstamped = $current->channel === null
+                && $current->customer_id
+                && \App\CustomerChannel::where('customer_id', $current->customer_id)
+                    ->where('channel', WhatsAppAccount::CHANNEL)
+                    ->exists();
+            if ($stamped || $unstamped) {
+                $fresh = $this->eventReply($replies);
+                if ($fresh) {
+                    \Log::error('[MetaWhatsApp] Reply not sent: the mailbox has no WhatsApp channel any more', [
+                        'conversation_id' => $current->id,
+                        'mailbox_id'      => $current->mailbox_id,
+                    ]);
+                    \Modules\MetaWhatsApp\Support\OutboundGuard::noteRefusal(
+                        $fresh,
+                        'metawhatsapp::metawhatsapp.not_sent_channel_deleted'
+                    );
+                }
+            }
+
+            return;
+        }
+
+        // A WhatsApp mailbox does not make a conversation ours (#89). A chat
+        // conversation of another module moved into it kept that module's
+        // channel, and with a customer holding one WhatsApp number its
+        // replies went out over WhatsApp. Checked before anything is sent or
+        // noted.
+        //
+        // The narrower rule, mayReplyOverWhatsApp(), and not isOurs(): a
+        // conversation without a channel stays ours here, so that an older
+        // conversation whose rows were deleted does not lose the reply in
+        // silence. See the docblock there.
+        if (!\Modules\MetaWhatsApp\Support\ConversationIdentity::mayReplyOverWhatsApp($current)) {
+            return;
+        }
+
+        $fresh = $this->eventReply($replies);
+        if (!$fresh) {
+            return; // Nothing to send, so nothing to refuse either.
         }
 
         // T28. The lookup used to ask for is_active = true, so a channel an
         // administrator had switched off took the return above, the one that
-        // means "not ours". It is ours, stopped. Every refusal this module
-        // knows how to report lives inside the outbound jobs, and none of
-        // them is dispatched from here, so the agent wrote a reply, pressed
-        // send, saw it in the conversation, and nothing happened anywhere:
-        // no note, no log, no row.
+        // means "not ours". It is ours, stopped, and the agent who pressed
+        // send has to be told.
         //
-        // No failed row is written on purpose. Writing one would also stop
-        // these replies from being re-dispatched when the channel comes
-        // back, which is a different question with a real trade-off (a
-        // backlog delivered days late and out of context, against replies
-        // that are never sent at all unless the agent sends them again).
-        // That one is our finding 4 and belongs to its own ticket, decided
-        // rather than arrived at as a side effect.
-        //
-        // Its own note, and not the one the jobs use. The core hands this
-        // hook every message thread of the conversation and not only the
-        // new one (core, app/Listeners/SendReplyToCustomer.php:41 in
-        // 1.8.252), and the loop below dispatches any reply with no row of
-        // its own, so a reply refused here does go out once the channel is
-        // back and the agent writes again. The jobs' note asks the agent to
-        // send the message again, which is right where a failed row was
-        // written and nothing will re-dispatch it, and on this path it asked
-        // for the duplicate: the customer would get the same answer twice.
+        // Since #89 a refused reply does not go out by itself when the
+        // channel comes back: only the event's own reply is ever dispatched
+        // from here. So the note is the jobs' note, which says the reply was
+        // not sent and has to be sent again once the connection is back, and
+        // no failed row is written, because nothing would re-dispatch the
+        // reply for a row to stop (decision 6 of the 3.5.0 spec).
         if (!$account->is_active) {
             \Log::error('[MetaWhatsApp] Reply not sent: the channel is inactive', [
                 'conversation_id' => $conversation->id,
                 'account_id'      => $account->id,
             ]);
             \Modules\MetaWhatsApp\Support\OutboundGuard::noteRefusal(
-                $this->firstPublishedMessage($replies),
-                'metawhatsapp::metawhatsapp.not_sent_channel_inactive_kept'
+                $fresh,
+                'metawhatsapp::metawhatsapp.not_sent_channel_inactive'
             );
 
             return;
@@ -814,7 +873,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                     'numbers'         => $numbers->count(),
                 ]);
                 \Modules\MetaWhatsApp\Support\OutboundGuard::noteRefusal(
-                    $this->firstPublishedMessage($replies),
+                    $fresh,
                     'metawhatsapp::metawhatsapp.not_sent_several_numbers'
                 );
 
@@ -829,88 +888,72 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             // Sense telèfon no hi ha res a on enviar, però l'agent ja ha
             // escrit i premut enviar: el thread queda a la conversa i sembla
             // lliurat. La nota és l'única cosa que li ho desmenteix.
-            //
-            // El thread es torna a llegir de BD i no es fa servir el de
-            // $replies, que és un snapshot sense re-hidratar (vegeu la
-            // capçalera del mètode), i s'aplica el mateix filtre que el
-            // bucle de sota: si no hi ha cap missatge publicat, no hi havia
-            // res per enviar i la nota sobraria.
             \Modules\MetaWhatsApp\Support\OutboundGuard::noteRefusal(
-                $this->firstPublishedMessage($replies),
+                $fresh,
                 'metawhatsapp::metawhatsapp.not_sent_no_phone'
             );
             return;
         }
 
-        foreach ($replies as $reply) {
-            $fresh = \App\Thread::find($reply->id);
-            if (!$fresh
-                || $fresh->type != \App\Thread::TYPE_MESSAGE
-                || $fresh->state != \App\Thread::STATE_PUBLISHED
-            ) {
-                continue; // Notes internes i threads retirats per undo.
+        $attachments = $fresh->attachments;
+
+        if ($attachments->isEmpty()) {
+            // Any row, not only a text row: a reply with no files now may
+            // have had one, with the text as its caption, that no longer
+            // resolves (code review of #77).
+            if (\Modules\MetaWhatsApp\Support\OutboundRecord::anyExists($fresh->id)) {
+                return; // Already sent, or failed for good.
+            }
+            \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
+            return;
+        }
+
+        // Multimèdia (A3): un missatge de WhatsApp per adjunt (Meta no
+        // permet més d'un objecte multimèdia per missatge). El text de
+        // la resposta viatja com a caption del primer adjunt.
+        //
+        // Two reasons it cannot: Meta takes no caption on audio, and a
+        // caption over MAX_CAPTION characters has the whole message
+        // refused. Both end the same way, with the text dispatched as a
+        // message of its own, so they are one condition and they are
+        // decided here.
+        //
+        // The length rule lives here and not inside the media job, which
+        // is where the review found it: there it ran before the upload,
+        // and a transient error brought the worker back with the caption
+        // restored from the serialized payload, so the text could be
+        // dispatched twice or, if the first attempt died earlier still,
+        // never. Here it is decided once per reply, from the thread, with
+        // no retry around it.
+        $text         = trim(\Helper::htmlToText($fresh->body));
+        $firstIsAudio = \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::mediaCategory($attachments->first()->mime_type) === 'audio';
+        $textRides    = $text !== ''
+            && !$firstIsAudio
+            && mb_strlen($text) <= \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::MAX_CAPTION;
+
+        // Deliberately without a window check of its own, after the
+        // fourth review round showed what one costs here. Deciding it in
+        // the request rather than in the job takes a snapshot: with the
+        // window shut no text job was queued, and if the customer wrote
+        // in before the media job ran, the file went out and the agent's
+        // words were dropped with nothing to say so. It would also make
+        // the module stricter than Meta on an administrator's own margin,
+        // refusing a text that Meta might still have taken. Meta decides,
+        // and its refusal leaves a note like any other.
+        if ($text !== '' && !$textRides
+            && !\Modules\MetaWhatsApp\Support\OutboundRecord::textExists($fresh->id)
+        ) {
+            \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
+        }
+
+        foreach ($attachments as $index => $attachment) {
+            if (\Modules\MetaWhatsApp\Support\OutboundRecord::attachmentExists($fresh->id, (int) $attachment->id)) {
+                continue; // Already sent, or failed for good.
             }
 
-            $attachments = $fresh->attachments;
+            $caption = ($index === 0 && $textRides) ? $text : null;
 
-            if ($attachments->isEmpty()) {
-                // Any row, not only a text row: a reply with no files now may
-                // have had one, with the text as its caption, that no longer
-                // resolves (code review of #77).
-                if (\Modules\MetaWhatsApp\Support\OutboundRecord::anyExists($fresh->id)) {
-                    continue; // Already sent, or failed for good.
-                }
-                \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
-                continue;
-            }
-
-            // Multimèdia (A3): un missatge de WhatsApp per adjunt (Meta no
-            // permet més d'un objecte multimèdia per missatge). El text de
-            // la resposta viatja com a caption del primer adjunt.
-            //
-            // Two reasons it cannot: Meta takes no caption on audio, and a
-            // caption over MAX_CAPTION characters has the whole message
-            // refused. Both end the same way, with the text dispatched as a
-            // message of its own, so they are one condition and they are
-            // decided here.
-            //
-            // The length rule lives here and not inside the media job, which
-            // is where the review found it: there it ran before the upload,
-            // and a transient error brought the worker back with the caption
-            // restored from the serialized payload, so the text could be
-            // dispatched twice or, if the first attempt died earlier still,
-            // never. Here it is decided once per reply, from the thread, with
-            // no retry around it.
-            $text         = trim(\Helper::htmlToText($fresh->body));
-            $firstIsAudio = \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::mediaCategory($attachments->first()->mime_type) === 'audio';
-            $textRides    = $text !== ''
-                && !$firstIsAudio
-                && mb_strlen($text) <= \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::MAX_CAPTION;
-
-            // Deliberately without a window check of its own, after the
-            // fourth review round showed what one costs here. Deciding it in
-            // the request rather than in the job takes a snapshot: with the
-            // window shut no text job was queued, and if the customer wrote
-            // in before the media job ran, the file went out and the agent's
-            // words were dropped with nothing to say so. It would also make
-            // the module stricter than Meta on an administrator's own margin,
-            // refusing a text that Meta might still have taken. Meta decides,
-            // and its refusal leaves a note like any other.
-            if ($text !== '' && !$textRides
-                && !\Modules\MetaWhatsApp\Support\OutboundRecord::textExists($fresh->id)
-            ) {
-                \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
-            }
-
-            foreach ($attachments as $index => $attachment) {
-                if (\Modules\MetaWhatsApp\Support\OutboundRecord::attachmentExists($fresh->id, (int) $attachment->id)) {
-                    continue; // Already sent, or failed for good.
-                }
-
-                $caption = ($index === 0 && $textRides) ? $text : null;
-
-                \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::dispatch($account->id, $fresh->id, $phone, $attachment->id, $caption);
-            }
+            \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::dispatch($account->id, $fresh->id, $phone, $attachment->id, $caption);
         }
     }
 

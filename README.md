@@ -84,6 +84,19 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.5.0
+
+- **Only the reply you just sent goes to the customer** (#89). An earlier reply that had no send record went out again the next time anyone wrote in the conversation: after a channel was deleted and created again, the agent's whole history in older conversations; and a reply refused while the channel was off, or while the customer had no number or several, went out late with the next one. Now a reply goes out when it is written, or not at all: it never comes back later with another one.
+- **A reply refused while the channel was off stays refused.** When the channel is back it does not go out by itself; the agent's note says so and asks for it to be sent again.
+- **A conversation moved between mailboxes is answered on the right number.** A reply goes out on the channel of the mailbox the conversation is in when it leaves, and a WhatsApp conversation in a mailbox whose channel was deleted gets a note instead of a reply that looks delivered. A chat conversation of another module moved into a WhatsApp mailbox is not answered over WhatsApp.
+- **The health panel tells the truth about the access token** (#88, #94). "Does not expire" now appears only when Meta has said so. If Meta refuses the check, the page shows Meta's message and the panel says the token is not confirmed yet; if Meta says the token is not valid, the panel says so and asks for a new one.
+- **An agent who meets unreadable credentials is asked to call an administrator** (#87), instead of being sent to a settings page only an administrator can open.
+- Smaller fixes: a template marker with spaces inside the braces, such as `{{ name }}`, or a repeated `{{1}}`, is listed with the reason and no send button (#83): Meta reads the first as plain text, and WhatsApp Manager does not accept the second; and a reinstatement is no longer filed as an error when Meta pads its state with spaces (#66).
+
+One thing you may notice: a channel with an App ID and a permanent access token shows *Not confirmed with Meta yet* until you save it once after updating, because nothing stored before tells a permanent token apart from a check that failed.
+
+Two small database changes, which only add columns, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
+
 ## What's new in v3.4.0
 
 - **Templates with named variables now work from the picker** (#83). A template written as `Hi {{first_name}}` showed no field and went out without its value. Each field now carries Meta's own name for it.
@@ -108,21 +121,6 @@ Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeSc
 - The Spanish translation now addresses the reader the same way everywhere.
 
 Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
-
-## What's new in v3.3.0
-
-- **Update this module before you update FreeScout past 1.8.253** (#78). The next FreeScout release removes a column that 3.2.0 still reads: on that core the right-of-erasure screen cannot answer a request, and every customer merge logs a failure that did not happen. This release asks the database whether the column is there instead of trusting the version number, and was tested on FreeScout's `master` as well as on 1.8.253 and 1.8.252. Found by [@MarkoD](https://github.com/MarkoD) the day the change reached the core.
-- **A reply Meta has accepted is never sent twice** (#74, #77). The record of a send is now written before the request leaves, so a failure after Meta's answer no longer makes the worker send the message again. When the request left and no clear answer came back, the module does not guess: the agent gets a note to check with the customer, and the channel's health panel says *not confirmed yet*. One change you may notice: a brief overload at Meta that used to recover on its own by retrying now asks an agent to check, which is the price of never sending the same message twice. Designed by [@MarkoD](https://github.com/MarkoD).
-- **The agent's note for a Meta error now says what to do** (#67). It carries Meta's code, its title and its explanation, and ends with one of: send a template, send it again later, check the file, nothing to do, or wait for an administrator. Before, it said to read the server log, which an agent usually cannot.
-- **A new log for administrators, `metawhatsapp_errors`**, which you can tick under **Settings » Alerts** to be e-mailed. It takes the errors that point at the account, the number, a template or a limit; failures for messages the module has no record of (#65); account restrictions and bans; a message lost because this FreeScout cannot hold the sender's WhatsApp ID (#75); and a delivery signed with a secret no channel holds, which is how a changed app secret shows up (#58). Each record holds Meta's code and title and nothing that identifies a customer. It has its own switch on the module's settings page, on by default.
-- **An error Meta reports for the number itself**, such as `130429`, the rate limit, was dropped without one line in the log (#62). It is now logged, and the channel's health panel shows it as *Last error for the number* until a send goes through or a message arrives.
-- **Change customer now takes the WhatsApp number with it** (#76). After an agent moves a WhatsApp conversation to another customer, the number that wrote and its WhatsApp ID move to the customer the agent chose, that customer's phone list gets the number if it was missing, and a note says so. The next message from that number arrives on the chosen customer, and changing back moves it back. The previous customer keeps their phone list and their other conversations; that part stays open on #76.
-- **Requests to Meta go through FreeScout's proxy and timeouts** (#72). Behind `APP_PROXY` nothing could be sent before. Certificate checks stay on, so behind a proxy that inspects TLS, add its certificate to the server's trust store.
-- **FreeScout's log no longer carries Meta's message ID** (#71), which contains the customer's phone number. A fingerprint takes its place, and the README shows how to get from it to the conversation. The payloads Meta sends are written only to the detailed log you switch on.
-- **A WhatsApp account shared with a second app** no longer has its account events refused (#58), and **modules that adjust conversations through FreeScout's filters** now reach WhatsApp conversations too (#56).
-- Smaller fixes: the image preview appears only under WhatsApp media (#50), each page asks the database for its channel once (#54), throughput events Meta does not document are warnings (#66), the module card links to this repository (#70), and the settings page keeps what you chose when a save is sent back.
-
-Almost every item above was found or designed by [@MarkoD](https://github.com/MarkoD). The full list is in the [CHANGELOG](CHANGELOG.md).
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

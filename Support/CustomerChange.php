@@ -55,12 +55,9 @@ class CustomerChange
 
     protected static function apply(Conversation $conversation, $previousCustomerId): void
     {
-        // Stamped with our channel, or older than v3.0.0, which did not stamp
-        // it, and recognised by our own rows (code review of #76). Another
-        // chat module's conversation is neither.
-        $ours = (int) $conversation->channel === WhatsAppAccount::CHANNEL
-            || (!$conversation->channel && WhatsAppMessage::lastInbound($conversation->id));
-        if (!$ours) {
+        // Another chat module's conversation is left alone (code review of
+        // #76). The rule lives in ConversationIdentity::isOurs().
+        if (!ConversationIdentity::isOurs($conversation)) {
             return;
         }
 

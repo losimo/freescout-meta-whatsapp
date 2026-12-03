@@ -104,7 +104,9 @@ class TemplateParametersTest extends TestCase
 
     public function test_describe_detects_named_from_text_when_format_is_missing()
     {
-        $d = TemplateParameters::describe([$this->body('Hello {{ first_name }}')], null);
+        // No spaces inside the braces since 3.5.0: Meta keeps `{{ name }}` as
+        // text (#83); changed with the maintainer's approval.
+        $d = TemplateParameters::describe([$this->body('Hello {{first_name}}')], null);
 
         $this->assertSame('named', $d['format']);
         $this->assertSame(['body.first_name'], $this->ids($d));
@@ -184,12 +186,17 @@ class TemplateParametersTest extends TestCase
         $this->assertSame(['reason' => 'variables'], $acrossParts['blocked']);
     }
 
-    public function test_describe_repeated_positional_counts_once()
+    /**
+     * WhatsApp Manager refuses a repeated positional, as it refuses a
+     * repeated name (MarkoD, #83), so since 3.5.0 such a text is blocked.
+     * Until 3.4.0 this test pinned that it counted once; changed with the
+     * maintainer's approval.
+     */
+    public function test_describe_repeated_positional_is_blocked()
     {
         $d = TemplateParameters::describe([$this->body('{{1}} then {{2}} then {{1}}')], 'positional');
 
-        $this->assertSame(['body.1', 'body.2'], $this->ids($d));
-        $this->assertNull($d['blocked']);
+        $this->assertSame(['reason' => 'variables'], $d['blocked']);
     }
 
     public function test_describe_media_header_blocks_with_media_kind()

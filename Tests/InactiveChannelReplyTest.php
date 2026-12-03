@@ -131,6 +131,11 @@ class InactiveChannelReplyTest extends TestCase
         $other->out_method = \App\Mailbox::OUT_METHOD_PHP_MAIL;
         $other->save();
         $conversation->mailbox_id = $other->id;
+        // Another module's stamp, so the conversation is what the name says
+        // even though its customer also has a WhatsApp number. Set in 3.5.0
+        // with the maintainer's approval: without it the conversation was an
+        // older WhatsApp one, which now gets a note.
+        $conversation->channel    = 999;
         $conversation->save();
 
         $this->dispatchReplies($conversation, [$thread]);
@@ -153,19 +158,17 @@ class InactiveChannelReplyTest extends TestCase
     }
 
     /**
-     * The note on this path must not ask the agent to send the reply again,
-     * because nothing here throws the reply away.
+     * The note on this path asks the agent to send the reply again once the
+     * connection is back.
      *
-     * The core hands this hook every message thread of the conversation and
-     * not only the new one (core, app/Listeners/SendReplyToCustomer.php:41),
-     * and the dispatch loop sends any reply that has no row of its own. So
-     * a reply refused with the channel off is dispatched the next time the
-     * agent writes with the channel on, and an agent who had followed the
-     * jobs' note and typed it again would have the customer read the same
-     * answer twice. The case below is the mechanism; this one is the
-     * sentence.
+     * Since #89 (3.5.0) the hook dispatches only the reply the event is for,
+     * so a reply refused with the channel off never goes out by itself when
+     * the channel comes back. The note says so: nothing was sent, and the
+     * agent has to send it again. Before 3.5.0 this test pinned the opposite
+     * ("not discarded"), because every earlier reply without a row was
+     * dispatched again; changed with the maintainer's approval.
      */
-    public function test_the_note_on_this_path_does_not_ask_for_the_reply_to_be_sent_again()
+    public function test_the_note_on_this_path_asks_for_the_reply_to_be_sent_again()
     {
         Queue::fake();
         $account = $this->createTestAccount(['is_active' => false]);
@@ -176,19 +179,19 @@ class InactiveChannelReplyTest extends TestCase
         $note = $this->refusalNote($conversation);
         $this->assertNotNull($note);
         $this->assertEquals(
-            'metawhatsapp::metawhatsapp.not_sent_channel_inactive_kept',
+            'metawhatsapp::metawhatsapp.not_sent_channel_inactive',
             $note->getMeta(OutboundGuard::META_REFUSED_REASON),
-            'this path left the note the outbound jobs use, which asks for a second send'
+            'this path does not ask for the reply to be sent again, and nothing will send it by itself'
         );
     }
 
     /**
-     * And the mechanism itself, which is what makes that note a lie: the
-     * reply refused while the channel was off is dispatched when it comes
-     * back. Pinned because the sentence above depends on it, so if this ever
-     * changes the sentence has to change with it.
+     * And the mechanism: the reply refused while the channel was off is not
+     * dispatched when it comes back and the agent writes again. Only the new
+     * reply goes (#89). Before 3.5.0 this test pinned that both went;
+     * changed with the maintainer's approval.
      */
-    public function test_a_reply_refused_with_the_channel_off_is_dispatched_once_it_is_back()
+    public function test_a_reply_refused_with_the_channel_off_is_not_dispatched_once_it_is_back()
     {
         Queue::fake();
         $account = $this->createTestAccount(['is_active' => false]);
@@ -200,6 +203,17 @@ class InactiveChannelReplyTest extends TestCase
         $account->is_active = true;
         $account->save();
 
+        $second = $this->laterReply($conversation);
+
+        // The shape the core passes: the new reply first, then the older ones.
+        $this->dispatchReplies($conversation, [$second, $first]);
+
+        $this->assertSame([$second->id], $this->queuedThreadIds(), 'the reply refused while the channel was off went out by itself');
+    }
+
+    /** A second agent reply in the same conversation, as the core would save it. */
+    protected function laterReply($conversation): Thread
+    {
         $second = new Thread();
         $second->conversation_id    = $conversation->id;
         $second->user_id            = 1;
@@ -213,10 +227,20 @@ class InactiveChannelReplyTest extends TestCase
         $second->created_by_user_id = 1;
         $second->save();
 
-        // The shape the core passes: the new reply and the older ones.
-        $this->dispatchReplies($conversation, [$second, $first]);
+        return $second;
+    }
 
-        Queue::assertPushed(SendWhatsAppMessage::class, 2);
+    /** The thread id of every SendWhatsAppMessage job queued so far. */
+    protected function queuedThreadIds(): array
+    {
+        $ids = [];
+        foreach (Queue::pushed(SendWhatsAppMessage::class) as $job) {
+            $property = new \ReflectionProperty($job, 'threadId');
+            $property->setAccessible(true);
+            $ids[] = (int) $property->getValue($job);
+        }
+
+        return $ids;
     }
 
     /**
@@ -249,18 +273,22 @@ class InactiveChannelReplyTest extends TestCase
     // -----------------------------------------------------------------
 
     /**
-     * The other side of the dispatch, and the reason this matters.
+     * The other side of the dispatch.
      *
      * The channel can go off in the seconds between the dispatcher letting a
      * reply through and the job running, and then the refusal is reported
-     * from inside the job instead. That path used to write a failed row, and
-     * the dispatcher skips any reply thread that already has an outbound row
-     * (MetaWhatsAppServiceProvider: "Ja enviat (o fallit definitivament)"),
-     * so the reply above went out when the channel came back while this one
-     * never did. Same event, two endings, and the customer's answer hanging
-     * on which side of the dispatch the channel happened to go off.
+     * from inside the job instead. Both paths must end the same way: since
+     * #89 (3.5.0) neither reply goes out by itself when the channel comes
+     * back, and both notes ask the agent to send it again. Before 3.5.0
+     * these two tests pinned that both were dispatched again and both notes
+     * said "not discarded"; changed with the maintainer's approval.
+     *
+     * The second dispatch passes a new reply first, as the core does: the
+     * event's reply is always the newest. Passing the refused reply alone
+     * would make it the event's reply, which is not what happens when the
+     * agent writes again.
      */
-    public function test_a_reply_refused_inside_the_job_is_also_dispatched_once_it_is_back()
+    public function test_a_reply_refused_inside_the_job_is_not_dispatched_once_it_is_back()
     {
         Queue::fake();
         $account = $this->createTestAccount(['is_active' => false]);
@@ -275,17 +303,19 @@ class InactiveChannelReplyTest extends TestCase
         $account->is_active = true;
         $account->save();
 
-        $this->dispatchReplies($conversation, [$thread]);
+        $second = $this->laterReply($conversation);
+        $this->dispatchReplies($conversation, [$second, $thread]);
 
-        Queue::assertPushed(SendWhatsAppMessage::class, 1);
+        $this->assertSame([$second->id], $this->queuedThreadIds(), 'the reply the job refused went out by itself');
     }
 
     /**
-     * And it has to say the same thing, because the agent cannot tell which
-     * path caught their reply. Both notes now report a reply that is still
-     * pending rather than one to be written again.
+     * The job's note asks for the reply to be sent again. The hook's note is
+     * checked through the real core path in ReplyHookEventReplyOnlyTest;
+     * renamed in 3.5.0 so the name claims only the path it checks, with the
+     * maintainer's approval.
      */
-    public function test_both_paths_say_the_reply_is_still_pending()
+    public function test_the_job_path_asks_for_the_reply_to_be_sent_again()
     {
         Queue::fake();
         $account = $this->createTestAccount(['is_active' => false]);
@@ -294,9 +324,9 @@ class InactiveChannelReplyTest extends TestCase
         (new SendWhatsAppMessage($account->id, $thread->id, '+34611222333'))->handle();
 
         $this->assertStringContainsString(
-            __('metawhatsapp::metawhatsapp.not_sent_channel_inactive_kept'),
+            e(__('metawhatsapp::metawhatsapp.not_sent_channel_inactive')),
             (string) $this->refusalNote($conversation)->body,
-            'the job path asks the agent to write the reply again, which would send it twice'
+            'the job path does not ask for the reply to be sent again'
         );
     }
 

@@ -4,6 +4,7 @@ namespace Modules\MetaWhatsApp\Support;
 
 use App\Conversation;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
+use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 
 /**
  * The number a conversation is being held with, in the core's own column.
@@ -308,5 +309,49 @@ class ConversationIdentity
     {
         return Conversation::where('channel', WhatsAppAccount::CHANNEL)
             ->whereIn('channel_id', $identifiers);
+    }
+
+    /**
+     * Whether this conversation is one of this module's.
+     *
+     * Stamped with our channel, or older than v3.0.0, which did not stamp
+     * it, and recognised by an inbound row of our own (code review of #76).
+     * A chat conversation of another module is neither, even when it sits
+     * in a mailbox a WhatsApp channel is linked to, because an agent moved it
+     * there (#89).
+     *
+     * The "Change customer" follow-up asks it, to decide whether there is
+     * enough evidence to move an identity: when unsure, it moves nothing.
+     * The reply hook must NOT use it: see mayReplyOverWhatsApp().
+     */
+    public static function isOurs(Conversation $conversation): bool
+    {
+        if ((int) $conversation->channel === WhatsAppAccount::CHANNEL) {
+            return true;
+        }
+
+        return !$conversation->channel && WhatsAppMessage::lastInbound($conversation->id) !== null;
+    }
+
+    /**
+     * Whether a reply written in this conversation may go out over WhatsApp.
+     *
+     * The reply hook uses a narrower ownership rule than CustomerChange.
+     *
+     * A conversation without a channel is treated as ours, because older
+     * conversations may not have a channel and deleting and recreating a
+     * channel removes its message rows.
+     *
+     * The hook only ignores a conversation when it belongs to another module.
+     *
+     * isOurs() answers a different question (is there enough evidence to
+     * move an identity?), and with it a conversation created before the
+     * module stamped its channel (commit 1747e3e, 2026-08-19) whose rows a
+     * channel teardown deleted would stop sending with no note at all: the
+     * agent's reply would be lost in silence (3.5.0 review of #89).
+     */
+    public static function mayReplyOverWhatsApp(Conversation $conversation): bool
+    {
+        return !$conversation->channel || (int) $conversation->channel === WhatsAppAccount::CHANNEL;
     }
 }

@@ -56,6 +56,10 @@ class WindowState
             'account'       => $account,
             'phone'         => $phone,
             'accountActive' => !$inactive,
+            // #87: buttons a click could only get refused are not offered.
+            // Asked only here, once the banner is going to show at all, and
+            // not for a stopped channel, whose message already takes over.
+            'credentialsReadable' => $inactive || $account->credentialsAreReadable(),
             // #86: the same rule the send guard refuses with.
             'pending'       => $pending,
             'unconfirmed'   => $inactive || $pending ? null : PendingTemplate::unconfirmed($conversation->id),

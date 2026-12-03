@@ -48,8 +48,14 @@
             @endif
 
             @if(!empty($result['credentials_unreadable']))
+                {{-- The channel settings are admin-only: an agent is told
+                     to ask an administrator instead of going to a 403 (#87). --}}
                 <div class="alert alert-danger">
-                    {{ __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable') }}
+                    @if(auth()->user() && auth()->user()->isAdmin())
+                        {{ __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable') }}
+                    @else
+                        {{ __('metawhatsapp::metawhatsapp.credentials_unreadable_agent') }}
+                    @endif
                 </div>
             @elseif(!$result['ok'])
                 <div class="alert alert-danger">

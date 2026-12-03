@@ -487,7 +487,7 @@ class WebhookEventRouter
                 // one that cannot start them.
                 'restriction_types' => $restrictions ? implode(', ', $restrictions) : null,
                 'violation_type'    => $value['violation_info']['violation_type'] ?? null,
-                'ban_state'         => $value['ban_info']['waba_ban_state'] ?? null,
+                'ban_state'         => self::banState($value),
                 'ban_date'          => $value['ban_info']['waba_ban_date'] ?? null,
             ]
         );
@@ -501,10 +501,22 @@ class WebhookEventRouter
     protected static function accountUpdateSeverity(string $event, array $value): string
     {
         if ($event === 'DISABLED_UPDATE') {
-            return ($value['ban_info']['waba_ban_state'] ?? null) === 'REINSTATE' ? 'info' : 'error';
+            return self::banState($value) === 'REINSTATE' ? 'info' : 'error';
         }
 
         return self::ACCOUNT_UPDATE_SEVERITY[$event] ?? 'warning';
+    }
+
+    /**
+     * The ban state trimmed, or null when there is none, like every other
+     * value this router maps to a severity (#66, MarkoD's note). Untrimmed,
+     * a reinstatement padded with a space was filed as an error.
+     */
+    protected static function banState(array $value): ?string
+    {
+        $state = trim((string) ($value['ban_info']['waba_ban_state'] ?? ''));
+
+        return $state !== '' ? $state : null;
     }
 
     /**

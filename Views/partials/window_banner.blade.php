@@ -58,6 +58,19 @@
                 {{ __('metawhatsapp::metawhatsapp.account_inactive_notice_agent') }}
             @endif
         </p>
+    @elseif (!($credentialsReadable ?? true))
+        {{-- #87: the token or secret cannot be decrypted, so every template
+             send would be refused. The settings are admin-only: an agent is
+             told to ask an administrator instead of going to a 403. --}}
+        <p style="margin-top: 8px;">
+            @if ($canConfigure)
+                <a href="{{ route('metawhatsapp.edit', ['id' => $account->id]) }}">
+                    {{ __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable') }}
+                </a>
+            @else
+                {{ __('metawhatsapp::metawhatsapp.credentials_unreadable_agent') }}
+            @endif
+        </p>
     @elseif (!empty($templates) && $phone)
         {{-- Un botó per plantilla configurada (issue #2, punt 2: multi-idioma).
              Amb una sola plantilla, template_id/template_language no calen:
@@ -110,7 +123,7 @@
         $isAdmin        = auth()->user() && auth()->user()->isAdmin();
         $showPicker     = $phone && ($isAdmin || empty($templates));
     @endphp
-    @if ($showPicker && ($accountActive ?? true))
+    @if ($showPicker && ($accountActive ?? true) && ($credentialsReadable ?? true))
         <p style="margin-top: 8px;">
             <a href="{{ route('metawhatsapp.browse_templates', ['id' => $conversation->id]) }}">
                 {{ __('metawhatsapp::metawhatsapp.browse_templates_link') }}

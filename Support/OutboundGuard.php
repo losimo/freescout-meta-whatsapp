@@ -97,13 +97,15 @@ class OutboundGuard
     /**
      * Which sentence this refusal gets.
      *
-     * Missing and inactive are not the same thing, and neither are a reply
-     * and a template. A reply refused here keeps its thread and no row, so
-     * the dispatcher sends it the next time the agent writes with the
-     * channel back (T28), and a note asking for it to be written again
-     * would have the customer read the same answer twice. A template has no
-     * such second chance: the agent sends one by pressing a button, nothing
-     * re-sends it, and pressing again is exactly what they have to do.
+     * Missing and inactive are not the same thing. A channel that is gone
+     * will never send anything again; one that is switched off can, once an
+     * administrator restores it, but nothing sends a refused reply or
+     * template by itself then. Since #89 the reply hook dispatches only the
+     * reply its event is for, so a reply refused here stays unsent like a
+     * template does, and the note asks the agent to send it again once the
+     * connection is back. The sentence that used to say the reply was kept,
+     * `not_sent_channel_inactive_kept`, is no longer written (its key stays
+     * until 4.0.0, so no translation is left holding an orphan).
      */
     protected static function refusalNoteKey(?WhatsAppAccount $account, string $subject): string
     {
@@ -111,50 +113,35 @@ class OutboundGuard
             return 'metawhatsapp::metawhatsapp.not_sent_channel_gone';
         }
 
-        return $subject === self::SUBJECT_TEMPLATE
-            ? 'metawhatsapp::metawhatsapp.not_sent_channel_inactive'
-            : 'metawhatsapp::metawhatsapp.not_sent_channel_inactive_kept';
+        return 'metawhatsapp::metawhatsapp.not_sent_channel_inactive';
     }
 
     /**
      * Does a refusal for this subject leave a failed row behind?
      *
-     * One place for a decision that three jobs held a copy of, and the
-     * copies had started to matter. The dispatcher skips any reply thread
-     * that already has an outbound row of its own, failed ones included
-     * (MetaWhatsAppServiceProvider, "Ja enviat (o fallit definitivament)"),
-     * so the row is not only a record: it is what decides whether the reply
-     * is ever delivered.
+     * One place for a decision that three jobs held a copy of.
      *
-     * With the channel merely switched off, writing it would mean the same
-     * event ends two different ways depending on which side of the dispatch
-     * the channel went off. Refused before dispatching, the reply waits and
-     * goes out when an administrator reconnects; refused seconds later
-     * inside the job, it was silently never sent again. The customer's
-     * answer must not depend on that, so a reply keeps no row here and the
-     * note says it is still pending.
+     * With the channel merely switched off, a reply keeps no row. Until #89
+     * that was what let the reply go out once an administrator reconnected,
+     * because the reply hook dispatched any earlier reply without a row. The
+     * hook now dispatches only the reply its event is for, so nothing will
+     * re-send this one, and the row would have nothing to stop. Writing it
+     * is not needed and is not done (decision 6 of the 3.5.0 spec): the note
+     * is what tells the agent, and it asks for the reply to be sent again.
+     * The hook's own refusal writes no row either, so both sides of the
+     * dispatch end the same way.
      *
-     * Two cases still leave one, and not for symmetry's sake. A channel that
-     * is **gone** will never send this reply, so the row is the record of
-     * that and there is no pending state to protect. And a **template** is
-     * sent by an agent pressing a button, with nothing that re-sends it, so
-     * the row is the only trace it leaves and it cannot block a recovery
-     * that does not exist.
-     *
-     * What used to be the argument for the row on every path is issue #29,
-     * where an agent saw their reply in the conversation and nothing said it
-     * had not gone out. That is now what the note does, on every one of
-     * these paths, which is where the agent is actually looking.
+     * Two cases still leave one. A channel that is **gone** will never send
+     * this reply, so the row is the record of that. And a **template** is
+     * sent by an agent pressing a button, so the row is the only trace it
+     * leaves.
      *
      * The third answer is a race and not a case. This question is only ever
      * asked where accountForSending() has already refused, and it refuses
      * only for a channel that is missing or inactive, so a channel that is
      * found **and active** by the time this runs is one an administrator
      * reconnected in between: the switched-off case arriving a second late,
-     * with a note already written saying the reply is still pending. It used
-     * to answer yes there, which wrote the permanent row that stops the
-     * reply ever going out, while the note promised the opposite. The row
-     * and the note cannot contradict each other, so it answers no.
+     * which keeps no row like the case it belongs to.
      */
     public static function refusalLeavesARow(int $accountId, string $subject): bool
     {

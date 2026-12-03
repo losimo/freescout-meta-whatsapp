@@ -56,6 +56,8 @@ class WhatsAppAccount extends Model
         'groups_checked_at'    => 'datetime',
         'templates_issue'      => 'array',
         'token_expires_at'     => 'datetime',
+        'token_checked_at'     => 'datetime',
+        'token_invalid_at'     => 'datetime',
         'channel_error_at'     => 'datetime',
     ];
 
@@ -97,18 +99,33 @@ class WhatsAppAccount extends Model
     }
 
     /**
-     * Quan caduca el testimoni, en tres estats i no dos.
+     * When the access token expires, as the health panel shows it.
      *
-     * null vol dir "no ho sabem", que no és el mateix que "no caduca". Un
-     * testimoni d'usuari de sistema ben configurat és permanent, i Meta ho
-     * diu amb expires_at = 0; això es guarda com a null també, però amb la
-     * diferència que l'hem preguntat. Per distingir-ho cal mirar si hi ha
-     * app_id: sense app_id no hem pogut preguntar mai.
+     * - unknown: no App ID, so the module cannot ask Meta at all;
+     * - invalid: the last check Meta answered said the token is not valid
+     *   (#94). It goes before any date Meta gave with it, which would
+     *   otherwise read as "Does not expire" or as a countdown;
+     * - unchecked: an App ID, but no check Meta answered (#88). A refused
+     *   check lands here, and so does a row migrated with an App ID and no
+     *   date, since a permanent token and a refused check look the same;
+     * - never: Meta answered and wrote expires_at = 0, stored as null;
+     * - expires / expired: a date Meta gave.
+     *
+     * An empty expiry date means "does not expire" only next to
+     * token_checked_at; on its own it means nothing.
      */
     public function tokenExpiryState(): string
     {
         if (!$this->app_id) {
             return 'unknown';
+        }
+
+        if ($this->token_invalid_at) {
+            return 'invalid';
+        }
+
+        if (!$this->token_checked_at) {
+            return 'unchecked';
         }
 
         if (!$this->token_expires_at) {

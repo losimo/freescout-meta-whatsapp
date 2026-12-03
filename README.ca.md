@@ -83,6 +83,19 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.5.0
+
+- **Al client només li arriba la resposta que acabeu d'enviar** (#89). Una resposta anterior que no tenia registre d'enviament tornava a sortir la propera vegada que algú escrivia a la conversa: després d'esborrar un canal i tornar-lo a crear, tot l'historial de l'agent a les converses antigues; i una resposta refusada amb el canal apagat, o amb el client sense número o amb diversos números, sortia tard amb la següent. Ara una resposta surt quan s'escriu, o no surt: ja no torna més tard amb una altra.
+- **Una resposta refusada amb el canal apagat es queda refusada.** Quan el canal torna, no surt sola; la nota de l'agent ho diu i demana que es torni a enviar.
+- **Una conversa moguda entre bústies es respon pel número que toca.** La resposta surt pel canal de la bústia on és la conversa quan surt, i una conversa de WhatsApp en una bústia que ja no té canal rep una nota en lloc d'una resposta que sembla enviada. Una conversa de xat d'un altre mòdul moguda a una bústia de WhatsApp no es respon per WhatsApp.
+- **El panell de salut diu la veritat sobre el testimoni d'accés** (#88, #94). "No caduca" només surt quan Meta ho ha dit. Si Meta refusa la comprovació, la pàgina mostra el missatge de Meta i el panell diu que el testimoni encara no s'ha confirmat; si Meta diu que el testimoni no és vàlid, el panell ho diu i en demana un de nou.
+- **Un agent que troba credencials il·legibles rep l'indicació d'avisar un administrador** (#87), en lloc d'enviar-lo a una pàgina de configuració que només pot obrir un administrador.
+- Correccions petites: un marcador de plantilla amb espais dins de les claus, com `{{ nom }}`, o un `{{1}}` repetit, surt a la llista amb el motiu i sense botó d'enviar (#83): Meta llegeix el primer com a text, i el WhatsApp Manager no accepta el segon; i una readmissió ja no s'anota com a error quan Meta envia l'estat amb espais (#66).
+
+Una cosa que potser notareu: un canal amb App ID i un testimoni d'accés permanent mostra *Encara no s'ha confirmat amb Meta* fins que el deseu un cop després d'actualitzar, perquè res del que hi havia desat no distingeix un testimoni permanent d'una comprovació que va fallar.
+
+Dos canvis petits a la base de dades, que només hi afegeixen columnes, i el sòl del FreeScout continua a la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
+
 ## Novetats a la v3.4.0
 
 - **Les plantilles amb variables amb nom ara funcionen des del selector** (#83). Una plantilla escrita com `Hola, {{nom}}` no mostrava cap camp i sortia sense el valor. Ara cada camp porta el mateix nom que li dona Meta.
@@ -107,21 +120,6 @@ No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat am
 - La traducció castellana ara tracta el lector de la mateixa manera a tot arreu.
 
 No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
-
-## Novetats a la v3.3.0
-
-- **Actualitzeu aquest mòdul abans d'actualitzar el FreeScout més enllà de la 1.8.253** (#78). La propera versió del FreeScout treu una columna que la 3.2.0 encara llegeix: amb aquell nucli la pantalla del dret de supressió no pot respondre cap sol·licitud, i cada fusió de clients registra una fallada que no ha passat. Aquesta versió pregunta a la base de dades si la columna hi és en lloc de fiar-se del número de versió, i s'ha provat amb el `master` del FreeScout i també amb la 1.8.253 i la 1.8.252. Ho va trobar [@MarkoD](https://github.com/MarkoD) el mateix dia que el canvi va arribar al nucli.
-- **Una resposta que Meta ha acceptat no s'envia mai dues vegades** (#74, #77). El registre d'un enviament ara s'escriu abans que la petició surti, així que una fallada després de la resposta de Meta ja no fa que el worker torni a enviar el missatge. Quan la petició ha sortit i no ha tornat cap resposta clara, el mòdul no endevina: l'agent rep una nota perquè ho comprovi amb el client, i el panell de salut del canal diu *encara sense confirmar*. Un canvi que potser notareu: una sobrecàrrega breu de Meta que abans es resolia sola reintentant ara demana a un agent que ho comprovi, que és el preu de no enviar mai el mateix missatge dues vegades. Dissenyat per [@MarkoD](https://github.com/MarkoD).
-- **La nota de l'agent per a un error de Meta ara diu què cal fer** (#67). Porta el codi de Meta, el seu títol i la seva explicació, i acaba amb una d'aquestes: envieu una plantilla, torneu-lo a enviar més tard, reviseu el fitxer, no cal fer res, o espereu un administrador. Abans deia que es llegís el registre del servidor, cosa que un agent normalment no pot fer.
-- **Un registre nou per als administradors, `metawhatsapp_errors`**, que podeu marcar a **Configuració » Alertes** per rebre'l per correu. Hi van els errors que apunten al compte, al número, a una plantilla o a un límit; les fallades de missatges dels quals el mòdul no té registre (#65); les restriccions i els bloquejos del compte; un missatge perdut perquè aquest FreeScout no pot desar l'identificador de WhatsApp de qui l'envia (#75); i una entrega signada amb un secret que no té cap canal, que és com es manifesta un secret de l'app que ha canviat (#58). Cada registre porta el codi i el títol de Meta i res que identifiqui un client. Té el seu propi interruptor a la pàgina de configuració del mòdul, activat per defecte.
-- **Un error que Meta reporta del número mateix**, com el `130429`, el límit de velocitat, es descartava sense cap línia al registre (#62). Ara es registra, i el panell de salut del canal el mostra com a *Últim error del número* fins que un enviament passa o arriba un missatge.
-- **Canviar el client ara s'endú el número de WhatsApp** (#76). Quan un agent passa una conversa de WhatsApp a un altre client, el número que ha escrit i el seu identificador de WhatsApp passen al client que l'agent ha triat, la llista de telèfons d'aquell client hi afegeix el número si no hi era, i una nota ho diu. El següent missatge d'aquell número arriba al client triat, i tornar enrere el torna a moure. El client anterior conserva la seva llista de telèfons i les seves altres converses; aquesta part queda oberta a la #76.
-- **Les peticions a Meta passen pel proxy i els temps d'espera del FreeScout** (#72). Darrere d'`APP_PROXY` abans no s'enviava res. La comprovació de certificats continua activa, així que darrere d'un proxy que inspecciona TLS cal afegir el seu certificat al magatzem de confiança del servidor.
-- **El registre del FreeScout ja no porta l'identificador de missatge de Meta** (#71), que conté el número de telèfon del client. Hi va una empremta en el seu lloc, i el README explica com passar d'ella a la conversa. El que envia Meta s'escriu només al registre detallat que activeu.
-- **Un compte de WhatsApp compartit amb una segona app** ja no veu refusats els esdeveniments del compte (#58), i **els mòduls que ajusten les converses amb els filtres del FreeScout** ara arriben també a les converses de WhatsApp (#56).
-- Correccions menors: la previsualització d'imatges surt només sota els fitxers de WhatsApp (#50), cada pàgina pregunta el canal a la base de dades una sola vegada (#54), els esdeveniments de cabal que Meta no documenta són avisos (#66), la targeta del mòdul enllaça a aquest repositori (#70), i la pàgina de configuració conserva el que heu triat quan un desament torna enrere.
-
-Gairebé tot el que hi ha aquí ho va trobar o dissenyar [@MarkoD](https://github.com/MarkoD). La llista completa és al [CHANGELOG](CHANGELOG.md).
 
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

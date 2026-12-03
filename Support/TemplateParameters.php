@@ -18,7 +18,12 @@ namespace Modules\MetaWhatsApp\Support;
 final class TemplateParameters
 {
     /** Any {{marker}}, positional ({{1}}) or named ({{first_name}}). */
-    const PLACEHOLDER = '/\{\{\s*([a-z0-9_]+)\s*\}\}/';
+    // No spaces inside the braces: Meta keeps `{{ name }}` as plain text,
+    // with no variable and no example field (MarkoD, #83, tried in WhatsApp
+    // Manager). The spaced form then falls into hasStray() and the template
+    // is blocked with its reason, instead of getting a field Meta would
+    // refuse.
+    const PLACEHOLDER = '/\{\{([a-z0-9_]+)\}\}/';
 
     /**
      * Longest value we accept per slot, in characters. For a button it is the
@@ -408,7 +413,9 @@ final class TemplateParameters
             return self::hasPositional($found) || count($found) !== count(array_unique($found));
         }
 
-        return !self::sequential($found);
+        // A repeated positional, like a repeated name: WhatsApp Manager
+        // refuses both (MarkoD, #83), so such a text is not one Meta holds.
+        return count($found) !== count(array_unique($found)) || !self::sequential($found);
     }
 
     private static function bodyFields(array $component, array $found)

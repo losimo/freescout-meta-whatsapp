@@ -400,6 +400,10 @@
                                     @php($daysLeft = $account->daysUntilTokenExpiry())
                                     @if($tokenState === 'unknown')
                                         {{ __('metawhatsapp::metawhatsapp.health_token_unknown') }}
+                                    @elseif($tokenState === 'invalid')
+                                        <span class="text-danger">{{ __('metawhatsapp::metawhatsapp.health_token_invalid') }}</span>
+                                    @elseif($tokenState === 'unchecked')
+                                        {{ __('metawhatsapp::metawhatsapp.health_token_unchecked') }}
                                     @elseif($tokenState === 'never')
                                         {{ __('metawhatsapp::metawhatsapp.health_token_never_expires') }}
                                     @elseif($tokenState === 'expired')

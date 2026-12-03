@@ -125,8 +125,9 @@ class SendWhatsAppMedia implements ShouldQueue
                 return;
             }
             // And no row when the channel is only switched off, which is
-            // OutboundGuard::refusalLeavesARow(): a row would be what stops
-            // this reply going out when the channel is reconnected.
+            // OutboundGuard::refusalLeavesARow(): since #89 nothing re-sends
+            // the reply, so a row would stop nothing, and the note asks the
+            // agent to send it again (decision 6 of the 3.5.0 spec).
             if (OutboundGuard::refusalLeavesARow($this->accountId, OutboundGuard::SUBJECT_MEDIA)) {
                 $thread = Thread::find($this->threadId);
                 if ($thread) {

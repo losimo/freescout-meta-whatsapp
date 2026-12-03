@@ -4,6 +4,34 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.5.0 (2026-12-03)
+
+The second digit: a channel switched back on no longer sends the replies
+refused while it was off, and the channel's health panel shows two new
+states for the access token. Two additive migrations, both reversible, and
+3.4.0 keeps working on the new schema. The FreeScout floor stays at
+1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
+
+### Replies
+
+- **Fix**: an earlier agent reply with no send record went out again the next time an agent wrote in the conversation (#89). The core hands the reply hook every message thread of the conversation, and the hook sent each published reply without a row. So deleting a channel and creating it again resent the agent's whole history in older conversations, and a reply refused because the channel was off, the customer had no number or had several numbers went out late with the next one. The hook now sends only the reply the event is for, the first thread the core passes. Texts, files and captions are sent as before.
+- A reply refused because the channel is off no longer goes out by itself when the channel is back. The agent's note now says so and asks for the reply to be sent again once the connection is back; the send jobs use the same note. No failed row is written, since nothing would send the reply again.
+- A chat conversation of another module moved into a WhatsApp mailbox is no longer answered over WhatsApp. A conversation with no channel, which every conversation made before 19 August 2026 is, is still ours, so its replies still go out.
+- **Fix**: the hook took the channel from the mailbox the conversation was in when the agent pressed send, not when the worker ran (found by our review). A conversation moved to another WhatsApp mailbox during the undo delay went out on the old number, and a reply in a mailbox whose channel had been deleted was dropped with no note and looked delivered. The channel is now read from the conversation as it is when the worker runs, and a WhatsApp conversation in a mailbox with no channel gets a note asking for the reply to be sent again once a channel is set up. Conversations made since 19 August 2026 carry the channel that says they are WhatsApp. An older one gets the note when its customer has a WhatsApp number, which deleting a channel keeps; one with neither may be another module's chat and is left alone. A WhatsApp conversation moved into a mailbox with no WhatsApp channel gets the same note, whose wording speaks of a deleted channel.
+
+### The access token
+
+- **Fix**: a token check Meta refused said nothing, and the health panel then said "Does not expire" (#88). The check now shows Meta's message on the page, cut and escaped, and logs a warning with the channel, Meta's code and Meta's message, and nothing else. A new column, `token_checked_at`, records the last check Meta answered: "Does not expire" is shown only next to it, and without it the panel says the token is not confirmed with Meta yet. Rows that already had an expiry date are marked as checked when they were last saved; a channel with an App ID and a permanent token shows "not confirmed" until it is saved once.
+- **Fix**: a token Meta answered as not valid was stored like a good check, so after one warning the panel said "Does not expire" for good (#94, found by our review). A new column, `token_invalid_at`, is set when Meta says so and cleared by the first check that finds the token valid, or by a refused check. The panel then says the token is not valid and asks for a new one, before any date.
+
+### Smaller fixes
+
+- An agent who meets a channel whose credentials cannot be read is asked to call an administrator, not sent to the channel's settings, which only an administrator can open (#87). The expired-window banner of such a channel says what to do, in the agent's or the administrator's version, instead of showing template buttons that could only be refused.
+- A template marker with spaces inside the braces, such as `{{ name }}`, is kept as plain text by Meta, but the picker offered a field for it and the send was refused (#83). Such a template is now listed with the reason and no send button, and so is one that repeats a positional variable (`{{1}} ... {{1}}`), which WhatsApp Manager refuses like a repeated name. An internal guard keeps the marker pattern in one place.
+- A reinstatement whose ban state came with spaces around it was filed as an error (#66). The ban state is now trimmed like every other value the account events map to a severity.
+
+Most of the points above were reported or reviewed by [@MarkoD](https://github.com/MarkoD) on #66, #83, #87, #88 and #89.
+
 ## 3.4.0 (2026-12-02)
 
 The second digit: the template picker changes what an agent sees and fills in,

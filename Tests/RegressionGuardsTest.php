@@ -2,6 +2,8 @@
 
 namespace Modules\MetaWhatsApp\Tests;
 
+use Modules\MetaWhatsApp\Support\TemplateParameters;
+
 /**
  * Rules about this module's own source, checked by reading it.
  *
@@ -1836,5 +1838,89 @@ class RegressionGuardsTest extends TestCase
             $holders,
             'the "[WhatsApp template]%" query must live only in Support/PendingTemplate (#86); ask PendingTemplate::find()'
         );
+    }
+
+    /**
+     * Issue #89: one rule decides whether a conversation is this module's.
+     *
+     * The "Change customer" follow-up had it and the reply hook did not, so
+     * a chat conversation of another module moved into a WhatsApp mailbox
+     * had its replies sent over WhatsApp. The rule lives in
+     * ConversationIdentity::isOurs(); its second half, "no channel and an
+     * inbound row of ours", is written nowhere else, and both entry points
+     * ask it.
+     */
+    public function test_one_place_decides_whether_a_conversation_is_ours()
+    {
+        $holders = [];
+
+        foreach ($this->allModuleSourceFiles() as $file) {
+            $code  = $this->sourceWithoutComments(file_get_contents($file));
+            $count = preg_match_all('/!\s*\$\w+->channel\s*&&\s*[\\\w]*WhatsAppMessage::lastInbound\(/', $code);
+            if ($count > 0) {
+                $holders[str_replace(realpath(__DIR__ . '/..') . '/', '', $file)] = $count;
+            }
+        }
+
+        $this->assertSame(
+            ['Support/ConversationIdentity.php' => 1],
+            $holders,
+            'the "is this conversation ours" rule must live only in ConversationIdentity::isOurs() (#89)'
+        );
+
+        $this->assertStringContainsString(
+            'ConversationIdentity::isOurs(',
+            $this->sourceWithoutComments(file_get_contents(__DIR__ . '/../Support/CustomerChange.php')),
+            'CustomerChange no longer asks whether the conversation is ours before moving an identity'
+        );
+    }
+
+    /**
+     * The reply hook asks a different question from CustomerChange: may this
+     * reply go out over WhatsApp, not is there enough evidence to move an
+     * identity. With CustomerChange's rule, a conversation older than the
+     * channel stamp whose rows a teardown deleted would lose the agent's
+     * reply with no note (3.5.0 review of #89). So the hook must call
+     * mayReplyOverWhatsApp() and must not call isOurs(), and the narrow rule
+     * must not grow the inbound-row condition back.
+     */
+    public function test_the_reply_hook_uses_its_own_narrower_rule()
+    {
+        $provider = $this->sourceWithoutComments(file_get_contents(__DIR__ . '/../Providers/MetaWhatsAppServiceProvider.php'));
+        $this->assertStringContainsString('ConversationIdentity::mayReplyOverWhatsApp(', $provider,
+            'the reply hook no longer asks whether the conversation may reply over WhatsApp');
+        $this->assertStringNotContainsString('ConversationIdentity::isOurs(', $provider,
+            'the reply hook uses CustomerChange\'s rule, which loses replies in older conversations without a channel');
+
+        $identity = $this->sourceWithoutComments(file_get_contents(__DIR__ . '/../Support/ConversationIdentity.php'));
+        $this->assertSame(1, preg_match('/function mayReplyOverWhatsApp\(.*?\n    \}/s', $identity, $m), 'mayReplyOverWhatsApp() is gone');
+        $this->assertStringNotContainsString('lastInbound', $m[0],
+            'the narrow rule asks for an inbound row again, so a conversation without a channel and without rows would lose its reply');
+    }
+
+    /**
+     * #83, 3.5.0. The pattern that reads a template marker lives in one
+     * constant, TemplateParameters::PLACEHOLDER, which takes no spaces inside
+     * the braces because Meta keeps `{{ name }}` as text. A second pattern
+     * somewhere else could read markers its own way, and the picker would
+     * offer a field the send then gets refused for.
+     */
+    public function test_one_pattern_reads_template_markers()
+    {
+        $holders = [];
+        foreach ($this->allModuleSourceFiles() as $file) {
+            $code  = $this->sourceWithoutComments(file_get_contents($file));
+            $count = substr_count($code, '\{\{');
+            if ($count > 0) {
+                $holders[str_replace(realpath(__DIR__ . '/..') . '/', '', $file)] = $count;
+            }
+        }
+
+        $this->assertSame(
+            ['Support/TemplateParameters.php' => 1],
+            $holders,
+            'a template marker is read by a pattern other than TemplateParameters::PLACEHOLDER'
+        );
+        $this->assertSame('/\{\{([a-z0-9_]+)\}\}/', TemplateParameters::PLACEHOLDER, 'the marker pattern accepts something Meta does not');
     }
 }

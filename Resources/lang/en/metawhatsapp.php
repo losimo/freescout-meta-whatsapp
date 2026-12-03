@@ -117,6 +117,7 @@ return [
 
     // Picker dinàmic de plantilles (issue #2, punt 2 complet).
     'account_inactive_notice'          => 'This WhatsApp channel is currently inactive, so nothing can be sent. Open the channel settings to check the connection and reactivate it.',
+    'not_sent_channel_deleted'    => 'Nothing was sent to WhatsApp: this mailbox no longer has a WhatsApp channel. Once an administrator sets it up again, the message has to be sent again.',
     'not_sent_channel_inactive'   => 'Nothing was sent to WhatsApp: this channel is inactive. Once an administrator restores the connection, the message has to be sent again.',
     'not_sent_channel_inactive_kept' => 'Nothing was sent to WhatsApp: this channel is inactive. An administrator has to restore the connection. This reply is not discarded, so writing it again would send it twice once the connection is back.',
     'core_outdated'               => 'This module is built and tested against FreeScout :minimum and newer, and you are running :current. It keeps working here, but it is not tested on this version, and later FreeScout versions have closed security issues. Updating FreeScout is worth doing.',
@@ -142,10 +143,13 @@ return [
     'app_id_help'                 => 'Optional. Next to the App secret on the same Meta screen. With it the module can tell you when your access token expires, instead of you finding out when a message stops going out.',
     'token_invalid_warning'       => 'Meta says this access token is no longer valid. The channel is saved, but nothing will be delivered until you replace it.',
     'token_missing_scopes_warning' => 'This access token is missing permissions: :scopes. Sending will fail until they are granted in Meta.',
+    'token_check_failed_warning'  => 'The token could not be checked with Meta: :message. Check the App ID and App Secret.',
     'credentials_broken_title'    => 'Credentials cannot be decrypted',
     'credentials_broken_detail'   => 'This is not a Meta or network error, and retrying will not fix it. FreeScout\'s APP_KEY changed since these were saved. Re-enter the token and secret below.',
     'health_token'                => 'Access token',
     'health_token_unknown'        => 'Not checked. Add the App ID above and save to find out when it expires.',
+    'health_token_invalid'        => 'Meta says this access token is not valid. Generate a new one in Meta Business Manager and save the channel.',
+    'health_token_unchecked'      => 'Not confirmed with Meta yet. Save the channel to check it.',
     'health_token_never_expires'  => 'Does not expire',
     'health_token_expired'        => 'Expired on :date',
     'health_token_expires'        => 'Expires on :date, in :days days',
@@ -208,6 +212,7 @@ return [
     'templates_picker_incomplete_ceiling' => 'This list stops at the reading limit (pages read: :pages, templates shown: :count), so an approved template you are looking for might be missing.',
     'templates_picker_incomplete_error' => 'Meta stopped answering partway through the list (pages read: :pages, templates shown: :count), so some approved templates may be missing. Refresh the list in a moment.',
     'templates_picker_credentials_unreadable' => 'The credentials for this channel can\'t be read. Re-enter the token and secret in the channel settings.',
+    'credentials_unreadable_agent' => 'This channel\'s credentials can\'t be read. Ask an administrator to re-enter them in the channel settings.',
     'templates_picker_refresh' => 'Refresh list',
 
     // Reconciliació d'esdeveniments outbound.
