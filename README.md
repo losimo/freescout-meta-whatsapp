@@ -84,6 +84,16 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.6.0
+
+- **Templates with named variables built in WhatsApp Manager can now be sent from the picker** (#83, #85). Manager names the header and body variables but writes a link button's variable as `{{1}}`, and the picker listed every such template, and any template with a named variable in its header, as one it could not send yet. It now offers a field for each and sends the header and body values with their names and the button's value without one, which is what Meta accepted in a real send.
+- **A refused send keeps what the agent typed** (#92). When the server refuses a template sent from the picker, for example because a value is too long, the values come back in that template's form instead of an empty one. They come back only in the same conversation, and only if the template has not changed.
+- A header with a repeated variable, such as `{{1}} - {{1}}`, is now listed with the reason and no send button.
+
+Reported by [@MarkoD](https://github.com/MarkoD), who also tested the Manager case on a real account.
+
+Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
+
 ## What's new in v3.5.0
 
 - **Only the reply you just sent goes to the customer** (#89). An earlier reply that had no send record went out again the next time anyone wrote in the conversation: after a channel was deleted and created again, the agent's whole history in older conversations; and a reply refused while the channel was off, or while the customer had no number or several, went out late with the next one. Now a reply goes out when it is written, or not at all: it never comes back later with another one.
@@ -110,15 +120,6 @@ Two small database changes, which only add columns, and the FreeScout floor stay
 - **The app secret no longer travels in a URL** (#88). The token check sends it in a header, as every other request already did.
 
 Four things you may notice. A picker page opened before updating cannot send: open it again. Values are now trimmed, and an empty value, a line break or more than four spaces in a row is refused; a URL button's value is measured once encoded, so accented characters and emoji count for more. A template that Meta has not answered for blocks another one for up to ten minutes, and one that waited nearly that long in a stopped queue is not sent: the agent gets a note to check and send it again. And if Meta takes more than 15 seconds to answer the first page of templates, the picker shows an error instead of waiting.
-
-Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
-
-## What's new in v3.3.1
-
-- **A conversation that a failed reply reopens now counts in the sidebar** (#80). It went back to Active, but the folder counts stayed as they were until something else in the mailbox recounted. Found by [@MarkoD](https://github.com/MarkoD).
-- **The health panel's delivery status is in your language** for sent, delivered, read and failed, not only for *not confirmed yet* (#77).
-- **Three texts corrected** (#60, #81). Switching off *Keep customer identifiers in audit records* keeps the identifiers already written until the log is cleared, and FreeScout clears that log whole, never one row. Any user who can see a customer can edit its phone list, not only an administrator. And webhook fields are enabled in Meta's App Dashboard: subscribing enables none.
-- The Spanish translation now addresses the reader the same way everywhere.
 
 Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
 

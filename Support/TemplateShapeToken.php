@@ -105,6 +105,38 @@ final class TemplateShapeToken
         return ['name' => $data['name'], 'language' => $data['language'], 'shape' => $data['shape']];
     }
 
+    /**
+     * Whether two shapes ask the agent for the same fields in the same
+     * order, so that what was typed for one can be shown in the other.
+     * Strict on purpose: nothing is compared with "==" and a shape that
+     * differs in any field the form prints is another shape.
+     */
+    public static function sameShape(array $signed, array $current): bool
+    {
+        if (!isset($signed['format'], $signed['fields'], $current['format'], $current['fields'])
+            || $signed['format'] !== $current['format']
+            || !is_array($signed['fields']) || !is_array($current['fields'])
+            || count($signed['fields']) !== count($current['fields'])) {
+            return false;
+        }
+
+        $signedFields  = array_values($signed['fields']);
+        $currentFields = array_values($current['fields']);
+        foreach ($signedFields as $i => $a) {
+            $b = $currentFields[$i];
+            if (!is_array($a) || !is_array($b)) {
+                return false;
+            }
+            foreach (['id', 'slot', 'key', 'button_index', 'max_length'] as $name) {
+                if (!array_key_exists($name, $a) || !array_key_exists($name, $b) || $a[$name] !== $b[$name]) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     private static function sign(string $json): string
     {
         return hash_hmac('sha256', self::CONTEXT . $json, (string) config('app.key'));

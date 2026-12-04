@@ -146,14 +146,103 @@ class TemplateParametersTest extends TestCase
         $this->assertSame('summer2023', $button['example']);
     }
 
-    public function test_describe_named_header_is_blocked()
+    /**
+     * Was test_describe_named_header_is_blocked. Inverted in 3.6.0 with the
+     * maintainer's approval: a named header now gets a field of its own.
+     */
+    public function test_describe_named_header_gets_a_field()
     {
         $d = TemplateParameters::describe([
             ['type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Hello {{first_name}}'],
             $this->body('Body {{first_name}}'),
         ], 'named');
 
-        $this->assertSame(['reason' => 'named_header'], $d['blocked']);
+        $this->assertNull($d['blocked']);
+        $header = $d['fields'][0];
+        $this->assertSame('header.first_name', $header['id']);
+        $this->assertSame('header', $header['slot']);
+        $this->assertSame('first_name', $header['key']);
+    }
+
+    public function test_manager_named_template_with_url_one_is_sendable()
+    {
+        // MarkoD, #85, 2026-12-03, read with GET message_templates
+        $d = TemplateParameters::describe([
+            ['type'=>'HEADER','format'=>'TEXT','text'=>'Appointment on {{appointment_date}}','example'=>['header_text_named_params'=>[['param_name'=>'appointment_date','example'=>'12 December 2026']]]],
+            ['type'=>'BODY','text'=>'Hello {{patient_name}}, we have received your appointment request. You can check its status using the button below.','example'=>['body_text_named_params'=>[['param_name'=>'patient_name','example'=>'Eva']]]],
+            ['type'=>'BUTTONS','buttons'=>[['type'=>'URL','text'=>'Check status','url'=>'https://www.example.com/status/{{1}}','example'=>['https://www.example.com/status/A1B2C3']]]],
+        ], 'NAMED');
+
+        $this->assertNull($d['blocked']);
+        $this->assertSame(['header.appointment_date', 'body.patient_name', 'button.0'], $this->ids($d));
+        $this->assertSame('12 December 2026', $d['fields'][0]['example']);
+        $this->assertSame('A1B2C3', $d['fields'][2]['example']);
+    }
+
+    /**
+     * Send A was accepted (HTTP 200). Send E, the header without
+     * parameter_name, was refused with "(#100) Invalid parameter", details
+     * "Parameter name is missing or empty", so this exact match is what keeps
+     * E from shipping. Only the text of the template is known here, not the
+     * GET row.
+     */
+    public function test_components_send_a_shape()
+    {
+        $d = TemplateParameters::describe([
+            ['type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Appointment on {{appointment_date}}'],
+            $this->body('Hello {{patient_name}}, your request {{request_id}} has been received.'),
+            ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Check', 'url' => 'https://www.example.com/status/{{1}}']]],
+        ], 'NAMED');
+
+        $built = TemplateParameters::components($d, [
+            'header.appointment_date' => 'TEST-A date',
+            'body.patient_name'       => 'TEST-A name',
+            'body.request_id'         => 'TEST-A',
+            'button.0'                => 'TEST-A',
+        ]);
+
+        $this->assertSame([
+            ['type'=>'header','parameters'=>[['type'=>'text','parameter_name'=>'appointment_date','text'=>'TEST-A date']]],
+            ['type'=>'body','parameters'=>[['type'=>'text','parameter_name'=>'patient_name','text'=>'TEST-A name'],['type'=>'text','parameter_name'=>'request_id','text'=>'TEST-A']]],
+            ['type'=>'button','sub_type'=>'url','index'=>'0','parameters'=>[['type'=>'text','text'=>'TEST-A']]],
+        ], $built);
+    }
+
+    public function test_named_template_with_only_url_one_sends_button_without_name()
+    {
+        $d = TemplateParameters::describe([
+            $this->body('No variables here'),
+            ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Go', 'url' => 'https://e.com/{{1}}']]],
+        ], 'NAMED');
+
+        $this->assertNull($d['blocked']);
+
+        $built = TemplateParameters::components($d, ['button.0' => 'abc']);
+        $this->assertArrayNotHasKey('parameter_name', $built[0]['parameters'][0]);
+    }
+
+    public function test_describe_mixes_that_stay_blocked()
+    {
+        $url = function ($u) {
+            return ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Go', 'url' => $u]]];
+        };
+        $header = function ($t) {
+            return ['type' => 'HEADER', 'format' => 'TEXT', 'text' => $t];
+        };
+
+        foreach ([
+            'body 1 + url name'      => [[$this->body('{{1}}'), $url('https://e.com/{{code}}')], null],
+            'header 1 + body name'   => [[$header('On {{1}}'), $this->body('Hi {{name}}')], 'named'],
+            'header name + body 1'   => [[$header('Hi {{name}}'), $this->body('Order {{1}}')], null],
+            'two urls 1 and name'    => [[$this->body('Hi {{name}}'), ['type' => 'BUTTONS', 'buttons' => [
+                ['type' => 'URL', 'text' => 'A', 'url' => 'https://e.com/{{1}}'],
+                ['type' => 'URL', 'text' => 'B', 'url' => 'https://e.com/x/{{code}}'],
+            ]]], 'named'],
+            'header repeated 1'      => [[$header('{{1}} - {{1}}')], 'positional'],
+        ] as $label => $case) {
+            $d = TemplateParameters::describe($case[0], $case[1]);
+            $this->assertSame(['reason' => 'variables'], $d['blocked'], $label);
+        }
     }
 
     public function test_describe_repeated_named_parameter_is_blocked()
@@ -234,8 +323,9 @@ class TemplateParametersTest extends TestCase
         ], 'positional');
         $this->assertSame([], $media['fields']);
 
+        // Changed in 3.6.0 with the maintainer's approval: a named header is no longer blocked; a positional header in a named template still is.
         $named = TemplateParameters::describe([
-            ['type' => 'HEADER', 'format' => 'TEXT', 'text' => '{{a}}'],
+            ['type' => 'HEADER', 'format' => 'TEXT', 'text' => '{{1}}'],
             $this->body('Hi {{b}}'),
         ], 'named');
         $this->assertSame([], $named['fields']);
@@ -304,6 +394,26 @@ class TemplateParametersTest extends TestCase
                 ['type' => 'text', 'parameter_name' => 'order_number', 'text' => 'SKBUP2-4CPIG9'],
             ],
         ]], $built);
+    }
+
+    /**
+     * Pinned before the 3.6.0 parameter rule: a named URL marker has always
+     * been sent with its parameter_name, and must keep being so.
+     */
+    public function test_components_named_url_marker_keeps_parameter_name()
+    {
+        $d = TemplateParameters::describe([
+            $this->body('Hi {{name}}'),
+            ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Go', 'url' => 'https://e.com/{{code}}']]],
+        ], 'named');
+
+        $built = TemplateParameters::components($d, ['body.name' => 'Anna', 'button.0' => 'AB 12']);
+
+        $this->assertSame([
+            ['type' => 'body', 'parameters' => [['type' => 'text', 'parameter_name' => 'name', 'text' => 'Anna']]],
+            ['type' => 'button', 'sub_type' => 'url', 'index' => '0',
+             'parameters' => [['type' => 'text', 'parameter_name' => 'code', 'text' => 'AB%2012']]],
+        ], $built);
     }
 
     public function test_components_percent_encodes_url_button_values()

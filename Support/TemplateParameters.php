@@ -53,6 +53,7 @@ final class TemplateParameters
         $buttons = [];
         $markers = [];
         $blocked = null;
+        $urlMarkers = [];
 
         // A response whose fields are not the strings the schema promises
         // cannot be read; guessing would send the wrong thing. Fail closed.
@@ -100,18 +101,18 @@ final class TemplateParameters
                 if (!$found) {
                     continue;
                 }
-                if (self::hasNamed($found)) {
-                    $blocked = $blocked ?: ['reason' => 'named_header'];
-                    continue;
-                }
-                if (!self::sequential($found) || count(array_unique($found)) > 1) {
+                // Meta allows one variable in a header, positional ({{1}}) or
+                // named ({{first_name}}); the marker itself is the key.
+                if (count($found) !== 1 || (self::hasPositional($found) && !self::sequential($found))) {
                     $blocked = $blocked ?: ['reason' => 'variables'];
                     continue;
                 }
                 $fixed  = mb_strlen(preg_replace(self::PLACEHOLDER, '', (string) $component['text']), 'UTF-8');
-                $header = [['slot' => 'header', 'key' => '1', 'index' => null, 'text' => null,
+                $header = [['slot' => 'header', 'key' => $found[0], 'index' => null, 'text' => null,
                     'max' => max(1, self::MAX_LENGTH['header'] - $fixed),
-                    'example' => self::example($component, 'header_text', 0)]];
+                    'example' => self::hasNamed($found)
+                        ? self::headerNamedExample($component, $found[0])
+                        : self::example($component, 'header_text', 0)]];
             } elseif ($type === 'BODY') {
                 $found = self::markers($component);
                 $markers = array_merge($markers, $found);
@@ -136,7 +137,14 @@ final class TemplateParameters
 
                     $url   = ['text' => isset($button['url']) ? $button['url'] : ''];
                     $found = self::markers($url);
-                    $markers = array_merge($markers, $found);
+                    $urlMarkers = array_merge($urlMarkers, $found);
+                    // A lone {{1}} in a URL button is positional whatever the
+                    // template's format: Meta takes it without a name, even
+                    // beside named header and body variables (#83, #85). A
+                    // named marker still counts in the mix checks below.
+                    if (!(count($found) === 1 && ctype_digit($found[0]))) {
+                        $markers = array_merge($markers, $found);
+                    }
                     if (self::hasStray($url)) {
                         $blocked = $blocked ?: ['reason' => 'variables'];
                         continue;
@@ -160,6 +168,12 @@ final class TemplateParameters
         }
 
         $named = strtolower((string) $parameterFormat) === 'named' || self::hasNamed($markers);
+
+        // The URL buttons of one template are filled in one way: a {{1}} next
+        // to a {{code}} cannot be told apart.
+        if (!$blocked && self::hasNamed($urlMarkers) && self::hasPositional($urlMarkers)) {
+            $blocked = ['reason' => 'variables'];
+        }
 
         // A positional marker in a named template, or the reverse, cannot be
         // filled in reliably.
@@ -213,8 +227,9 @@ final class TemplateParameters
     /**
      * Builds the `components` of a send request: header, body, buttons.
      *
-     * Reads only format, fields[].id|slot|key|button_index and blocked, never
-     * `example`. $values is indexed by field id.
+     * Reads only fields[].id|slot|key|button_index and blocked, never
+     * `example`. Whether a parameter carries parameter_name comes from its key
+     * alone: a name has one, a number does not. $values is indexed by field id.
      *
      * @throws \InvalidArgumentException on a blocked template, a missing
      *                                   value, or a value for an unknown id
@@ -239,16 +254,16 @@ final class TemplateParameters
             }
         }
 
-        $named = isset($description['format']) && $description['format'] === 'named';
         $out   = ['header' => [], 'body' => [], 'button' => []];
 
         foreach ($fields as $field) {
             $value     = (string) $values[$field['id']];
             $parameter = ['type' => 'text'];
 
-            // Only the body and a URL button can be named; the header is
-            // positional by construction (describe() blocks the other).
-            if ($named && $field['slot'] !== 'header') {
+            // A named marker travels with its name in every slot (Meta refuses
+            // a named header without parameter_name); a positional one never
+            // does, so a {{1}} button stays bare in a named template.
+            if (!ctype_digit((string) $field['key'])) {
                 $parameter['parameter_name'] = $field['key'];
             }
             $parameter['text'] = $field['slot'] === 'button' ? rawurlencode($value) : $value;
@@ -416,6 +431,20 @@ final class TemplateParameters
         // A repeated positional, like a repeated name: WhatsApp Manager
         // refuses both (MarkoD, #83), so such a text is not one Meta holds.
         return count($found) !== count(array_unique($found)) || !self::sequential($found);
+    }
+
+    /** The example of a named header variable, from header_text_named_params, or null. */
+    private static function headerNamedExample(array $component, $name)
+    {
+        $named = isset($component['example']['header_text_named_params']) ? $component['example']['header_text_named_params'] : [];
+        foreach (is_array($named) ? $named : [] as $pair) {
+            if (is_array($pair) && isset($pair['param_name'], $pair['example'])
+                && $pair['param_name'] === $name && is_string($pair['example'])) {
+                return $pair['example'];
+            }
+        }
+
+        return null;
     }
 
     private static function bodyFields(array $component, array $found)

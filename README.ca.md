@@ -83,6 +83,16 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.6.0
+
+- **Les plantilles amb variables amb nom fetes al WhatsApp Manager ja es poden enviar des del selector** (#83, #85). El Manager posa nom a les variables de la capçalera i del cos, però escriu la variable d'un botó d'enllaç com a `{{1}}`, i el selector mostrava totes aquestes plantilles, i qualsevol amb una variable amb nom a la capçalera, com a plantilles que encara no podia enviar. Ara ofereix un camp per a cadascuna i envia els valors de la capçalera i del cos amb el seu nom i el del botó sense, que és el que Meta va acceptar en un enviament real.
+- **Un enviament refusat conserva el que l'agent havia escrit** (#92). Quan el servidor refusa una plantilla enviada des del selector, per exemple perquè un valor és massa llarg, els valors tornen al formulari d'aquella plantilla en lloc d'un de buit. Només tornen a la mateixa conversa, i només si la plantilla no ha canviat.
+- Una capçalera amb una variable repetida, com `{{1}} - {{1}}`, ara surt amb el motiu i sense botó d'enviar.
+
+Ho va reportar [@MarkoD](https://github.com/MarkoD), que a més va provar el cas del Manager amb un compte real.
+
+No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
+
 ## Novetats a la v3.5.0
 
 - **Al client només li arriba la resposta que acabeu d'enviar** (#89). Una resposta anterior que no tenia registre d'enviament tornava a sortir la propera vegada que algú escrivia a la conversa: després d'esborrar un canal i tornar-lo a crear, tot l'historial de l'agent a les converses antigues; i una resposta refusada amb el canal apagat, o amb el client sense número o amb diversos números, sortia tard amb la següent. Ara una resposta surt quan s'escriu, o no surt: ja no torna més tard amb una altra.
@@ -109,15 +119,6 @@ Dos canvis petits a la base de dades, que només hi afegeixen columnes, i el sò
 - **El secret de l'app ja no viatja en una URL** (#88). La comprovació del token l'envia en una capçalera, com ja feien totes les altres peticions.
 
 Quatre coses que potser notareu. Una pàgina del selector oberta abans d'actualitzar no pot enviar: torneu-la a obrir. Ara es treuen els espais del principi i del final dels valors, i es refusa un valor buit, un salt de línia o més de quatre espais seguits; el valor d'un botó d'URL es mesura un cop codificat, així que els accents i els emojis hi compten més. Una plantilla que Meta encara no ha contestat bloqueja una altra fins a deu minuts, i una que ha esperat gairebé tot aquest temps en una cua aturada no s'envia: l'agent rep una nota perquè ho comprovi i la torni a enviar. I si Meta triga més de 15 segons a contestar la primera pàgina de plantilles, el selector mostra un error en lloc d'esperar.
-
-No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
-
-## Novetats a la v3.3.1
-
-- **Una conversa que una resposta fallida torna a obrir ara compta al lateral** (#80). Tornava a Actives, però els comptadors de les carpetes es quedaven com estaven fins que alguna altra cosa de la bústia els tornava a comptar. Ho va trobar [@MarkoD](https://github.com/MarkoD).
-- **L'estat de lliurament del panell de salut surt en el vostre idioma** per a enviat, lliurat, llegit i ha fallat, i no només per a *encara sense confirmar* (#77).
-- **Tres textos corregits** (#60, #81). Apagar «Desa els identificadors dels clients als registres d'auditoria» conserva els identificadors ja escrits fins que es buida el registre, i el FreeScout buida aquell registre sencer, mai una fila sola. Qualsevol usuari que pugui veure un client en pot editar la llista de telèfons, no només un administrador. I els camps del webhook s'activen al tauler de l'app de Meta: subscriure-s'hi no n'activa cap.
-- La traducció castellana ara tracta el lector de la mateixa manera a tot arreu.
 
 No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
 

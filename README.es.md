@@ -84,6 +84,16 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.6.0
+
+- **Las plantillas con variables con nombre creadas en WhatsApp Manager ya se pueden enviar desde el selector** (#83, #85). Manager pone nombre a las variables de la cabecera y del cuerpo, pero escribe la variable de un botón de enlace como `{{1}}`, y el selector mostraba todas esas plantillas, y cualquiera con una variable con nombre en la cabecera, como plantillas que aún no podía enviar. Ahora ofrece un campo para cada una y envía los valores de la cabecera y del cuerpo con su nombre y el del botón sin él, que es lo que Meta aceptó en un envío real.
+- **Un envío rechazado conserva lo que el agente había escrito** (#92). Cuando el servidor rechaza una plantilla enviada desde el selector, por ejemplo porque un valor es demasiado largo, los valores vuelven al formulario de esa plantilla en lugar de uno vacío. Solo vuelven en la misma conversación, y solo si la plantilla no ha cambiado.
+- Una cabecera con una variable repetida, como `{{1}} - {{1}}`, ahora aparece con el motivo y sin botón de enviar.
+
+Lo reportó [@MarkoD](https://github.com/MarkoD), que además probó el caso de Manager con una cuenta real.
+
+No hace falta configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
+
 ## Novedades en la v3.5.0
 
 - **Al cliente solo le llega la respuesta que acabáis de enviar** (#89). Una respuesta anterior sin registro de envío volvía a salir la siguiente vez que alguien escribía en la conversación: después de borrar un canal y volver a crearlo, todo el historial del agente en las conversaciones antiguas; y una respuesta rechazada con el canal apagado, o con el cliente sin número o con varios números, salía tarde con la siguiente. Ahora una respuesta sale cuando se escribe, o no sale: ya no vuelve más tarde con otra.
@@ -110,15 +120,6 @@ Dos cambios pequeños en la base de datos, que solo añaden columnas, y el suelo
 - **El secreto de la app ya no viaja en una URL** (#88). La comprobación del token lo envía en una cabecera, como ya hacían todas las demás peticiones.
 
 Cuatro cosas que quizá notaréis. Una página del selector abierta antes de actualizar no puede enviar: volved a abrirla. Ahora se quitan los espacios del principio y del final de los valores, y se rechaza un valor vacío, un salto de línea o más de cuatro espacios seguidos; el valor de un botón de URL se mide una vez codificado, así que los acentos y los emojis cuentan más. Una plantilla que Meta todavía no ha contestado bloquea otra hasta diez minutos, y una que ha esperado casi todo ese tiempo en una cola parada no se envía: el agente recibe una nota para que lo compruebe y la vuelva a enviar. Y si Meta tarda más de 15 segundos en contestar la primera página de plantillas, el selector muestra un error en lugar de esperar.
-
-No hace falta configurar nada, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
-
-## Novedades en la v3.3.1
-
-- **Una conversación que una respuesta fallida vuelve a abrir ahora cuenta en el lateral** (#80). Volvía a Activas, pero los contadores de las carpetas se quedaban como estaban hasta que otra cosa del buzón los volvía a contar. Lo encontró [@MarkoD](https://github.com/MarkoD).
-- **El estado de entrega del panel de salud sale en vuestro idioma** para enviado, entregado, leído y fallido, y no solo para *aún sin confirmar* (#77).
-- **Tres textos corregidos** (#60, #81). Desactivar «Guarda los identificadores de los clientes en los registros de auditoría» conserva los identificadores ya escritos hasta que se vacía el registro, y FreeScout vacía ese registro entero, nunca una fila sola. Cualquier usuario que pueda ver un cliente puede editar su lista de teléfonos, no solo un administrador. Y los campos del webhook se activan en el panel de la app de Meta: suscribirse no activa ninguno.
-- Toda la interfaz en castellano trata ahora al lector de vosotros, como este README.
 
 No hace falta configurar nada, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
 

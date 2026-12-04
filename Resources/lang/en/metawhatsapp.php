@@ -206,7 +206,6 @@ return [
     'template_media_video' => 'a video',
     'template_media_document' => 'a document',
     'template_media_location' => 'a location',
-    'template_blocked_named_header' => 'This template has a named variable in its header, which can\'t be sent from here yet.',
     'template_blocked_variables' => 'The variables in this template could not be read reliably, so it can\'t be sent from here.',
     'template_blocked_component' => 'This template uses a part (:part) that can\'t be sent from here yet.',
     'templates_picker_incomplete_ceiling' => 'This list stops at the reading limit (pages read: :pages, templates shown: :count), so an approved template you are looking for might be missing.',

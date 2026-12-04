@@ -1447,10 +1447,6 @@ class DynamicTemplatesTest extends TestCase
                 ['type' => 'HEADER', 'format' => 'IMAGE'],
                 ['type' => 'BODY', 'text' => 'IMAGE_BODY_TEXT'],
             ]),
-            $this->listingRow('named_head', [
-                ['type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Hello {{who}}'],
-                ['type' => 'BODY', 'text' => 'NAMED_HEAD_BODY'],
-            ], ['parameter_format' => 'NAMED']),
             $this->listingRow('mixed_markers', [['type' => 'BODY', 'text' => 'MIXED_BODY {{1}} {{name}}']]),
             $this->listingRow('has_carousel', [
                 ['type' => 'BODY', 'text' => 'CAROUSEL_BODY'],
@@ -1460,13 +1456,12 @@ class DynamicTemplatesTest extends TestCase
 
         $html = $this->openPicker($conversation);
 
-        foreach (['IMAGE_BODY_TEXT', 'NAMED_HEAD_BODY', 'MIXED_BODY', 'CAROUSEL_BODY'] as $body) {
+        foreach (['IMAGE_BODY_TEXT', 'MIXED_BODY', 'CAROUSEL_BODY'] as $body) {
             $this->assertStringContainsString($body, $html);
         }
         $this->assertStringContainsString('<p class="text-muted">' . e(__('metawhatsapp::metawhatsapp.template_blocked_media', [
             'media' => __('metawhatsapp::metawhatsapp.template_media_image'),
         ])) . '</p>', $html);
-        $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_blocked_named_header')), $html);
         $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_blocked_variables')), $html);
         $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_blocked_component', ['part' => 'carousel'])), $html);
         $this->assertStringNotContainsString('send-dynamic-template', $html);
@@ -1835,5 +1830,120 @@ class DynamicTemplatesTest extends TestCase
             'The credentials for this channel can\'t be read. Re-enter the token and secret in the channel settings.',
             __('metawhatsapp::metawhatsapp.templates_picker_credentials_unreadable')
         );
+    }
+
+    /** MarkoD, #85, 2026-12-03, read with GET message_templates. */
+    protected function managerNamedComponents(): array
+    {
+        return [
+            ['type'=>'HEADER','format'=>'TEXT','text'=>'Appointment on {{appointment_date}}','example'=>['header_text_named_params'=>[['param_name'=>'appointment_date','example'=>'12 December 2026']]]],
+            ['type'=>'BODY','text'=>'Hello {{patient_name}}, we have received your appointment request. You can check its status using the button below.','example'=>['body_text_named_params'=>[['param_name'=>'patient_name','example'=>'Eva']]]],
+            ['type'=>'BUTTONS','buttons'=>[['type'=>'URL','text'=>'Check status','url'=>'https://www.example.com/status/{{1}}','example'=>['https://www.example.com/status/A1B2C3']]]],
+        ];
+    }
+
+    public function test_manager_named_template_gets_a_form_in_the_picker()
+    {
+        $account      = $this->createTestAccount();
+        $conversation = $this->pickerConversation($account);
+        $count        = new \stdClass();
+        $this->bindListing($count, [$this->pageWith([
+            $this->listingRow('appointment_approval_v1', $this->managerNamedComponents(), ['parameter_format' => 'NAMED']),
+        ], null, null)]);
+
+        $html = $this->openPicker($conversation);
+
+        $this->assertStringContainsString('name="values[header][appointment_date]"', $html);
+        $this->assertStringContainsString('name="values[body][patient_name]"', $html);
+        $this->assertStringContainsString('name="values[button][0]"', $html);
+        $this->assertStringContainsString('template_token', $html);
+    }
+
+    /**
+     * Send A was accepted (HTTP 200). Send E, the header without
+     * parameter_name, was refused with "(#100) Invalid parameter", details
+     * "Parameter name is missing or empty". Only the text of this template is
+     * known here, not the GET row.
+     */
+    public function test_manager_named_template_send_a_through_the_route()
+    {
+        $account      = $this->createTestAccount();
+        $conversation = $this->expiredConversation($account, 'wamid.m3a');
+        Queue::fake();
+        $components = [
+            ['type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Appointment on {{appointment_date}}'],
+            ['type' => 'BODY', 'text' => 'Hello {{patient_name}}, your request {{request_id}} has been received.'],
+            ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Check', 'url' => 'https://www.example.com/status/{{1}}']]],
+        ];
+
+        $this->postTemplate($conversation, [
+            'template_token' => $this->tokenFor($account, $conversation, 'appointment_approval_v1', 'en', $components, 'NAMED'),
+            'values'         => [
+                'header' => ['appointment_date' => 'TEST-A date'],
+                'body'   => ['patient_name' => 'TEST-A name', 'request_id' => 'TEST-A'],
+                'button' => ['0' => 'TEST-A'],
+            ],
+        ]);
+
+        $jobs = Queue::pushed(SendWhatsAppTemplate::class);
+        $this->assertCount(1, $jobs);
+        $this->assertSame([
+            ['type'=>'header','parameters'=>[['type'=>'text','parameter_name'=>'appointment_date','text'=>'TEST-A date']]],
+            ['type'=>'body','parameters'=>[['type'=>'text','parameter_name'=>'patient_name','text'=>'TEST-A name'],['type'=>'text','parameter_name'=>'request_id','text'=>'TEST-A']]],
+            ['type'=>'button','sub_type'=>'url','index'=>'0','parameters'=>[['type'=>'text','text'=>'TEST-A']]],
+        ], $this->sentPayload($jobs->first())['components']);
+    }
+
+    public function test_manager_positional_template_sends_todays_payload()
+    {
+        $account      = $this->createTestAccount();
+        $conversation = $this->expiredConversation($account, 'wamid.m3b');
+        Queue::fake();
+        $components = [
+            ['type'=>'HEADER','format'=>'TEXT','text'=>'Appointment on {{1}}','example'=>['header_text'=>['12 December 2026']]],
+            ['type'=>'BODY','text'=>'Hello {{1}}, we have received your appointment request. You can check its status using the button below.','example'=>['body_text'=>[['Eva']]]],
+            ['type'=>'BUTTONS','buttons'=>[['type'=>'URL','text'=>'Check status','url'=>'https://www.example.com/status/{{1}}','example'=>['https://www.example.com/status/A1B2C3']]]],
+        ];
+
+        $this->postTemplate($conversation, [
+            'template_token' => $this->tokenFor($account, $conversation, 'appointment_approval_pos', 'en', $components, 'POSITIONAL'),
+            'values'         => ['header' => ['1' => 'D'], 'body' => ['1' => 'N'], 'button' => ['0' => 'C']],
+        ]);
+
+        $jobs = Queue::pushed(SendWhatsAppTemplate::class);
+        $this->assertCount(1, $jobs);
+        $this->assertSame([
+            ['type'=>'header','parameters'=>[['type'=>'text','text'=>'D']]],
+            ['type'=>'body','parameters'=>[['type'=>'text','text'=>'N']]],
+            ['type'=>'button','sub_type'=>'url','index'=>'0','parameters'=>[['type'=>'text','text'=>'C']]],
+        ], $this->sentPayload($jobs->first())['components']);
+    }
+
+    public function test_manager_mix_without_parameter_format_is_sendable()
+    {
+        $account      = $this->createTestAccount();
+        $conversation = $this->expiredConversation($account, 'wamid.m3c');
+        $count        = new \stdClass();
+        $this->bindListing($count, [$this->pageWith([
+            $this->listingRow('appointment_approval_v1', $this->managerNamedComponents()),
+        ], null, null)]);
+
+        $html = $this->openPicker($conversation);
+        $this->assertStringContainsString('name="values[header][appointment_date]"', $html);
+        $this->assertStringContainsString('name="values[body][patient_name]"', $html);
+        $this->assertStringContainsString('name="values[button][0]"', $html);
+
+        Queue::fake();
+        $this->postTemplate($conversation, [
+            'template_token' => $this->tokenFor($account, $conversation, 'appointment_approval_v1', 'en', $this->managerNamedComponents(), null),
+            'values'         => ['header' => ['appointment_date' => 'D'], 'body' => ['patient_name' => 'N'], 'button' => ['0' => 'C']],
+        ]);
+
+        $jobs = Queue::pushed(SendWhatsAppTemplate::class);
+        $this->assertCount(1, $jobs);
+        $c = $this->sentPayload($jobs->first())['components'];
+        $this->assertSame('appointment_date', $c[0]['parameters'][0]['parameter_name']);
+        $this->assertSame('patient_name', $c[1]['parameters'][0]['parameter_name']);
+        $this->assertArrayNotHasKey('parameter_name', $c[2]['parameters'][0]);
     }
 }

@@ -821,6 +821,11 @@ class MetaWhatsAppController extends Controller
             }
         }
 
+        $refill = $this->refillFromOldInput($result['templates'], $account, $conversation);
+        foreach ($result['templates'] as $i => $template) {
+            $result['templates'][$i]['refill'] = $refill[$i];
+        }
+
         $pending     = PendingTemplate::find($conversation->id);
         $unconfirmed = $pending ? null : PendingTemplate::unconfirmed($conversation->id);
 
@@ -839,10 +844,10 @@ class MetaWhatsAppController extends Controller
     {
         [$conversation, $account, $phone] = $this->resolveModuleConversation($id);
         if ($refusal = $this->unreadableCredentialsRefusal($account)) {
-            return $this->refuseTemplate($refusal);
+            return $this->refusePickerTemplate($refusal);
         }
         if (!$phone) {
-            return $this->refuseTemplate(__('metawhatsapp::metawhatsapp.template_no_phone'));
+            return $this->refusePickerTemplate(__('metawhatsapp::metawhatsapp.template_no_phone'));
         }
 
         $send = $this->templateSendFromRequest($request, $account, $conversation);
@@ -851,7 +856,7 @@ class MetaWhatsAppController extends Controller
         }
 
         if ($refusal = $this->templateWindowOrPendingRefusal($conversation, $account)) {
-            return $this->refuseTemplate($refusal);
+            return $this->refusePickerTemplate($refusal);
         }
 
         // The note is a thread body, shown as HTML to every agent. The
@@ -904,7 +909,7 @@ class MetaWhatsAppController extends Controller
     private function templateSendFromRequest(\Illuminate\Http\Request $request, WhatsAppAccount $account, Conversation $conversation)
     {
         $refuse = function ($key) {
-            return $this->refuseTemplate(__('metawhatsapp::metawhatsapp.' . $key));
+            return $this->refusePickerTemplate(__('metawhatsapp::metawhatsapp.' . $key));
         };
 
         $token  = $request->input('template_token');
@@ -1053,6 +1058,53 @@ class MetaWhatsAppController extends Controller
     private function refuseTemplate(string $message): \Illuminate\Http\RedirectResponse
     {
         return redirect()->back()->withErrors(['send_template' => $message]);
+    }
+
+    /**
+     * The picker's refusal: the same, and the form is flashed so the page can
+     * show it again (#92). The banner has no form to refill and keeps
+     * refuseTemplate().
+     */
+    private function refusePickerTemplate(string $message): \Illuminate\Http\RedirectResponse
+    {
+        return $this->refuseTemplate($message)->withInput();
+    }
+
+    /**
+     * What the agent typed in the refused form, per template: field id to
+     * string. Only a template whose signed token (this account, this
+     * conversation) names the same template and the same shape gets any, and
+     * only the fields of the current shape; nothing else of old() is read.
+     */
+    private function refillFromOldInput(array $templates, WhatsAppAccount $account, Conversation $conversation): array
+    {
+        $none   = array_fill_keys(array_keys($templates), []);
+        $old    = old('template_token');
+        $signed = is_string($old) && $old !== ''
+            ? TemplateShapeToken::read($old, (int) $account->id, (int) $conversation->id)
+            : null;
+        $typed  = old('values');
+        if ($signed === null || !is_array($typed)) {
+            return $none;
+        }
+
+        $refill = $none;
+        foreach ($templates as $i => $template) {
+            if (!empty($template['blocked'])
+                || $template['name'] !== $signed['name'] || $template['language'] !== $signed['language']
+                || !TemplateShapeToken::sameShape($signed['shape'], TemplateParameters::shape($template))) {
+                continue;
+            }
+            foreach (TemplateParameters::shape($template)['fields'] as $field) {
+                $key = $field['slot'] === 'button' ? $field['button_index'] : $field['key'];
+                if (isset($typed[$field['slot']]) && is_array($typed[$field['slot']])
+                    && isset($typed[$field['slot']][$key]) && is_string($typed[$field['slot']][$key])) {
+                    $refill[$i][$field['id']] = $typed[$field['slot']][$key];
+                }
+            }
+        }
+
+        return $refill;
     }
 
     /**

@@ -88,8 +88,6 @@
                                 @php($reason = $template['blocked']['reason'])
                                 @if($reason === 'media')
                                     @php($line = __('metawhatsapp::metawhatsapp.template_blocked_media', ['media' => __('metawhatsapp::metawhatsapp.template_media_' . $template['blocked']['media'])]))
-                                @elseif($reason === 'named_header')
-                                    @php($line = __('metawhatsapp::metawhatsapp.template_blocked_named_header'))
                                 @elseif($reason === 'component')
                                     @php($line = __('metawhatsapp::metawhatsapp.template_blocked_component', ['part' => (string) $template['blocked']['part']]))
                                 @else
@@ -114,7 +112,7 @@
                                             @php($label = __('metawhatsapp::metawhatsapp.template_variable_label', ['n' => $field['key']]))
                                         @endif
                                         <label>{{ $label }}</label>
-                                        <input type="text" name="values[{{ $field['slot'] }}][{{ $field['slot'] === 'button' ? $field['button_index'] : $field['key'] }}]" class="form-control" required maxlength="{{ $field['max_length'] }}"@if($field['example'] !== null && $field['example'] !== '') placeholder="{{ $field['example'] }}"@endif>
+                                        <input type="text" name="values[{{ $field['slot'] }}][{{ $field['slot'] === 'button' ? $field['button_index'] : $field['key'] }}]" class="form-control" required maxlength="{{ $field['max_length'] }}" value="{{ $template['refill'][$field['id']] ?? '' }}"@if($field['example'] !== null && $field['example'] !== '') placeholder="{{ $field['example'] }}"@endif>
                                     </div>
                                 @endforeach
 

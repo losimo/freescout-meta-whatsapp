@@ -201,7 +201,6 @@ return [
     'template_media_video' => 'un vídeo',
     'template_media_document' => 'un document',
     'template_media_location' => 'una ubicació',
-    'template_blocked_named_header' => 'Aquesta plantilla té una variable amb nom a la capçalera, i encara no es pot enviar des d\'aquí.',
     'template_blocked_variables' => 'Les variables d\'aquesta plantilla no s\'han pogut llegir amb seguretat, i no es pot enviar des d\'aquí.',
     'template_blocked_component' => 'Aquesta plantilla fa servir una part (:part) que encara no es pot enviar des d\'aquí.',
     'templates_picker_incomplete_ceiling' => 'Aquesta llista s\'atura al límit de lectura (pàgines llegides: :pages, plantilles mostrades: :count), i potser hi falta alguna plantilla aprovada.',

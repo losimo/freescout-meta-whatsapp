@@ -4,6 +4,19 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.6.0 (2026-12-04)
+
+The second digit: the template picker now sends the templates WhatsApp
+Manager builds with named variables, and a send it refuses keeps what was
+typed. Nothing to configure, no migration, and the FreeScout floor stays at
+1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
+
+- A template with named variables built in WhatsApp Manager could not be sent from the picker (#83, #85). Manager names the header and body variables but writes a link button's variable as `{{1}}`, so the template mixed names and positions and was listed with the reason; a named header was refused on its own too. A link button's `{{1}}` no longer counts in that check, a header takes a named variable, and a value carries `parameter_name` exactly when its key is a name: the header and body values with it, the button's `{{1}}` without, as in the send Meta accepted. A header value sent without its name is what Meta refused, with `(#100) Invalid parameter`. Every other template 3.5.0 could send builds the same payload as before, and a picker page opened before the update still sends it.
+- A header holds exactly one variable: `{{1}} - {{1}}` is now listed with the reason. A template with two link buttons, one `{{1}}` and one named, stays blocked as before: Manager cannot build one, and nobody has seen Meta's answer to it.
+- A send the server refuses from the picker keeps the values typed (#92). They come back only in the form of the template that was refused, and only when the signed description sent with the form belongs to the same account and conversation, names the same template and language, and matches the template's current fields exactly. Only text values are put back, escaped. The expired-window banner does not keep values.
+
+Reported by [@MarkoD](https://github.com/MarkoD) on #83, #85 and #92, who also tested the Manager case on a real account.
+
 ## 3.5.0 (2026-12-03)
 
 The second digit: a channel switched back on no longer sends the replies
