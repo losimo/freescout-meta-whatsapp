@@ -1086,10 +1086,11 @@ class RegressionGuardsTest extends TestCase
     /**
      * The module card is the only place in the whole core that reads
      * module.json's "img": ModulesController builds it with
-     * $module->get('img') and module_card.blade.php drops it into src=""
-     * without resolving it. That is why the value has to be a data URI and
-     * not a path: nothing calls asset() on it, so a root-relative path would
-     * break every install living in a subfolder.
+     * $module->get('img') and, up to FreeScout 1.8.253, module_card.blade.php
+     * drops it into src="" without resolving it. That is why the value has to
+     * be a data URI and not a path: there a root-relative path would break
+     * every install living in a subfolder. From 1.8.254 the card runs a
+     * root-relative path through asset(), but the floor is still 1.8.234.
      *
      * The cost of that is two copies of the same artwork, and the readable
      * one is Public/img/icon.svg. This guard fails when they drift.
@@ -1112,7 +1113,7 @@ class RegressionGuardsTest extends TestCase
         $this->assertStringStartsWith(
             $prefix,
             $manifest['img'],
-            'module.json\'s "img" is not a data URI. The core copies it into src="" unresolved,'
+            'module.json\'s "img" is not a data URI. Up to 1.8.253 the core copies it into src="" unresolved,'
                 . ' so a path breaks any install in a subfolder'
         );
         $this->assertSame(
@@ -1922,5 +1923,64 @@ class RegressionGuardsTest extends TestCase
             'a template marker is read by a pattern other than TemplateParameters::PLACEHOLDER'
         );
         $this->assertSame('/\{\{([a-z0-9_]+)\}\}/', TemplateParameters::PLACEHOLDER, 'the marker pattern accepts something Meta does not');
+    }
+
+    /**
+     * #76, 3.7.0. Which number a reply goes to is decided in one place,
+     * ReplyRecipient::choose(). The hook used to read the customer's rows
+     * itself, from the queued copy of the conversation, and so sent a reply to
+     * another number of the previous customer when the customer was changed
+     * during the undo delay. ReplyRecipient must not ask isOurs() either:
+     * whether a reply may go out at all is the hook's narrower rule.
+     */
+    public function test_the_reply_hook_chooses_its_recipient_only_through_reply_recipient()
+    {
+        $root     = __DIR__ . '/..';
+        $provider = $this->sourceWithoutComments(file_get_contents($root . '/Providers/MetaWhatsAppServiceProvider.php'));
+        $hook     = $this->methodBody($provider, 'dispatchOutboundReplies');
+
+        $this->assertStringContainsString('ReplyRecipient::choose(', $hook, 'the reply hook no longer asks ReplyRecipient for the number');
+        $this->assertStringNotContainsString("pluck('channel_id')", $hook, 'the reply hook reads the customer\'s numbers itself again');
+
+        $recipient = $this->sourceWithoutComments(file_get_contents($root . '/Support/ReplyRecipient.php'));
+        $this->assertStringNotContainsString('isOurs(', $recipient, 'ReplyRecipient asks isOurs(), the rule for moving an identity, not for replying');
+    }
+
+    /**
+     * #76, 3.7.0. The reply and the change of customer pick a conversation's
+     * number by the same order (MarkoD, 2026-12-05): the last inbound
+     * message's number, none when it carries a business-scoped ID only, the
+     * held number only when nothing ever came in. The order lives in
+     * ConversationIdentity::answeringNumber(); a caller reading heldNumber()
+     * itself is how CustomerChange came to move a number the reply refused.
+     */
+    public function test_the_reply_and_the_customer_change_pick_the_number_in_one_place()
+    {
+        $root = __DIR__ . '/..';
+        foreach (['Support/ReplyRecipient.php', 'Support/CustomerChange.php'] as $file) {
+            $code = $this->sourceWithoutComments(file_get_contents($root . '/' . $file));
+            $this->assertStringContainsString('ConversationIdentity::answeringNumber(', $code, $file . ' no longer picks the number through answeringNumber()');
+            $this->assertStringNotContainsString('heldNumber(', $code, $file . ' reads the held number itself, outside the order answeringNumber() keeps');
+        }
+    }
+
+    /**
+     * #76, 3.7.0 review. A template goes to the number a reply would, chosen
+     * by ReplyRecipient. The controller and the banner used to read the
+     * newest contact_phone of any row themselves, so a conversation whose
+     * last inbound message carried a business-scoped ID only sent its
+     * template to an earlier number the reply no longer used.
+     */
+    public function test_template_sends_pick_the_number_the_reply_would()
+    {
+        $root = __DIR__ . '/..';
+        foreach (['Http/Controllers/MetaWhatsAppController.php', 'Support/WindowState.php'] as $file) {
+            $code = $this->sourceWithoutComments(file_get_contents($root . '/' . $file));
+            $this->assertStringNotContainsString('contact_phone', $code, $file . ' reads contact_phone itself to pick a template\'s number again');
+            $this->assertStringContainsString('ReplyRecipient::forTemplate(', $code, $file . ' no longer asks ReplyRecipient for a template\'s number');
+        }
+
+        $recipient = $this->sourceWithoutComments(file_get_contents($root . '/Support/ReplyRecipient.php'));
+        $this->assertStringContainsString('self::choose(', $this->methodBody($recipient, 'forTemplate'), 'forTemplate() no longer goes through the reply\'s rule');
     }
 }

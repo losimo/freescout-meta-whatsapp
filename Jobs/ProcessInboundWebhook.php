@@ -676,8 +676,8 @@ class ProcessInboundWebhook implements ShouldQueue
                     // 1.8.253. The test above reads this module's message
                     // rows, so it cannot answer for a conversation that has
                     // none of them, and that is the conversation this column
-                    // exists for: one created by an agent or by a core path,
-                    // carrying the number and nothing else. Found by the
+                    // exists for: one whose rows of ours are gone, or one a
+                    // core path filled, carrying the number and nothing else. Found by the
                     // review of the change that started writing the column.
                     if (ConversationIdentity::heldWithAnotherNumber($candidate, $phone)) {
                         continue;
@@ -1802,7 +1802,8 @@ class ProcessInboundWebhook implements ShouldQueue
      *
      * From both places the identifier can live: our message rows, and for a
      * phone number the core's conversations.channel_id, where a conversation
-     * an agent created holds it with no message row of ours. One method for
+     * whose rows of ours are gone, or one a core path filled, holds it with
+     * no message row of ours. One method for
      * both paths of moveIdentity(), because the gap this closes was fixed on
      * one path first and found still open on the other by the external
      * review of 3.2.0: the same rule written twice is how #18, #25, #28 and

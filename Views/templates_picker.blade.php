@@ -89,11 +89,17 @@
                                 @if($reason === 'media')
                                     @php($line = __('metawhatsapp::metawhatsapp.template_blocked_media', ['media' => __('metawhatsapp::metawhatsapp.template_media_' . $template['blocked']['media'])]))
                                 @elseif($reason === 'component')
-                                    @php($line = __('metawhatsapp::metawhatsapp.template_blocked_component', ['part' => (string) $template['blocked']['part']]))
+                                    @php($rawPart = (string) $template['blocked']['part'])
+                                    @php($partKey = 'metawhatsapp::metawhatsapp.template_part_' . ($rawPart === 'product' ? 'product_header' : $rawPart))
+                                    @if(preg_match('/^[a-z_]+$/', $rawPart) && \Lang::has($partKey))
+                                        @php($line = __('metawhatsapp::metawhatsapp.template_blocked_part', ['part' => __($partKey)]))
+                                    @else
+                                        @php($line = __('metawhatsapp::metawhatsapp.template_blocked_part_unnamed'))
+                                    @endif
                                 @else
                                     @php($line = __('metawhatsapp::metawhatsapp.template_blocked_variables'))
                                 @endif
-                                <p class="text-muted">{{ $line }}</p>
+                                <p class="text-muted"@if($reason === 'component' && $rawPart !== '' && auth()->user() && auth()->user()->isAdmin()) title="{{ $rawPart }}"@endif>{{ $line }}</p>
                             @else
                             <form method="POST" action="{{ route('metawhatsapp.send_dynamic_template', ['id' => $conversation->id]) }}"
                                 data-metawhatsapp-send-once @if($availableAt) data-metawhatsapp-available-at="{{ $availableAt }}"@endif>
@@ -101,7 +107,7 @@
                                 <input type="hidden" name="template_token" value="{{ $template['shape_token'] }}">
 
                                 @foreach($template['fields'] as $field)
-                                    <div class="form-group">
+                                    <div class="form-group{{ isset($template['failed_field']) && $template['failed_field'] === $field['id'] ? ' has-error' : '' }}">
                                         @if($field['slot'] === 'header')
                                             @php($label = __('metawhatsapp::metawhatsapp.template_field_header'))
                                         @elseif($field['slot'] === 'button')
@@ -113,6 +119,11 @@
                                         @endif
                                         <label>{{ $label }}</label>
                                         <input type="text" name="values[{{ $field['slot'] }}][{{ $field['slot'] === 'button' ? $field['button_index'] : $field['key'] }}]" class="form-control" required maxlength="{{ $field['max_length'] }}" value="{{ $template['refill'][$field['id']] ?? '' }}"@if($field['example'] !== null && $field['example'] !== '') placeholder="{{ $field['example'] }}"@endif>
+                                        @if(isset($template['failed_field']) && $template['failed_field'] === $field['id'] && !empty($template['failed_problem']))
+                                            <span class="help-block">{{ $template['failed_problem'] === 'control'
+                                                ? __('metawhatsapp::metawhatsapp.template_value_control', ['field' => $label])
+                                                : __('metawhatsapp::metawhatsapp.' . ($field['slot'] === 'button' ? 'template_value_too_long_link' : 'template_value_too_long'), ['field' => $label, 'max' => (int) $field['max_length']]) }}</span>
+                                        @endif
                                     </div>
                                 @endforeach
 

@@ -2109,7 +2109,9 @@ class ProcessInboundWebhookTest extends TestCase
 
         $account = $this->createTestAccount();
         $this->runJob($account, $this->inboundPayload($account, 'wamid.qw78', '34611222378', 'hola'));
-        $ours = Conversation::first()->customer_id;
+        // The conversation this test just created, not the first one in a
+        // database that already holds others (approved by Albert, 05-12-2026).
+        $ours = Conversation::orderBy('id', 'desc')->first()->customer_id;
 
         DB::table('customer_channel')->where('customer_id', $ours)->update(['channel' => 100]);
         DB::table('customers')->where('id', $ours)->update(['channel' => 100]);

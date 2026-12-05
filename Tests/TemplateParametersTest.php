@@ -642,12 +642,13 @@ class TemplateParametersTest extends TestCase
         $this->assertNull(TemplateParameters::validateValue('header', str_repeat('a', 45), 45));
         $this->assertSame('too_long', TemplateParameters::validateValue('header', str_repeat('a', 46), 45));
 
-        // A header that is all fixed text still leaves one character.
+        // A header whose fixed text fills the 60 characters is blocked.
         $long = TemplateParameters::describe([
             ['type' => 'HEADER', 'format' => 'TEXT', 'text' => str_repeat('x', 70) . '{{1}}'],
             $this->body('Hi'),
         ], 'positional');
-        $this->assertSame(1, $long['fields'][0]['max_length']);
+        // Changed for #101 (3.7.0), approved by Albert 2026-12-05
+        $this->assertSame(['reason' => 'variables'], $long['blocked']);
     }
 
     public function test_validate_value_refuses_line_separators_and_long_runs_of_spaces()
@@ -750,12 +751,13 @@ class TemplateParametersTest extends TestCase
         // The body still counts characters.
         $this->assertNull(TemplateParameters::validateValue('body', $emoji));
 
-        // A long fixed URL still leaves one character, and a short one keeps 500.
+        // A fixed URL that fills the 2000 characters is blocked, and a short one keeps 500.
         $tight = TemplateParameters::describe([
             $this->body('Hi'),
             ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Go', 'url' => str_repeat('p', 2100) . '{{1}}']]],
         ], 'positional');
-        $this->assertSame(1, $tight['fields'][0]['max_length']);
+        // Changed for #101 (3.7.0), approved by Albert 2026-12-05
+        $this->assertSame(['reason' => 'variables'], $tight['blocked']);
         $short = TemplateParameters::describe($this->urlButton(null), 'positional');
         $this->assertSame(500, $short['fields'][0]['max_length']);
     }
@@ -774,5 +776,93 @@ class TemplateParametersTest extends TestCase
             $this->assertSame(['reason' => 'variables'], $d['blocked'], $label);
             $this->assertSame([], $d['fields'], $label);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // #101: leading-zero markers and fixed text that fills the limit
+    // ------------------------------------------------------------------
+
+    public function leadingZeroTemplates()
+    {
+        $header = function ($t) {
+            return ['type' => 'HEADER', 'format' => 'TEXT', 'text' => $t];
+        };
+        $url = function ($u) {
+            return ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Go', 'url' => $u]]];
+        };
+
+        return [
+            'body 01'                => [[$this->body('A {{01}}')], 'positional'],
+            'body 01 then 2'         => [[$this->body('A {{01}} B {{2}}')], 'positional'],
+            'body 1 to 6 then 007'   => [[$this->body('{{1}} {{2}} {{3}} {{4}} {{5}} {{6}} {{007}}')], 'positional'],
+            'header 01'              => [[$header('Hi {{01}}'), $this->body('Hi {{1}}')], 'positional'],
+            'url 01'                 => [[$this->body('Hi {{1}}'), $url('https://x.test/{{01}}')], 'positional'],
+            'named body and url 01'  => [[$this->body('Hi {{name}}'), $url('https://x.test/{{01}}')], 'NAMED'],
+            'body 1 and 01'          => [[$this->body('{{1}} and {{01}}')], 'positional'],
+        ];
+    }
+
+    /**
+     * @dataProvider leadingZeroTemplates
+     */
+    public function test_describe_blocks_leading_zero_markers(array $components, $format)
+    {
+        $d = TemplateParameters::describe($components, $format);
+
+        $this->assertTrue((bool) $d['blocked']);
+        $this->assertSame('variables', $d['blocked']['reason']);
+        $this->assertSame([], $d['fields']);
+
+        try {
+            TemplateParameters::components($d, []);
+            $this->fail('A blocked template must not build components.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertSame('A blocked template cannot be sent.', $e->getMessage());
+        }
+    }
+
+    public function test_describe_keeps_non_digit_keys_as_names()
+    {
+        $d = TemplateParameters::describe([$this->body('Hi {{1a}} and {{_1}}')], 'NAMED');
+
+        $this->assertNull($d['blocked']);
+        $this->assertSame('named', $d['format']);
+        $this->assertSame(['body.1a', 'body._1'], $this->ids($d));
+    }
+
+    public function test_describe_blocks_a_header_whose_fixed_text_fills_the_limit()
+    {
+        $full = TemplateParameters::describe([
+            ['type' => 'HEADER', 'format' => 'TEXT', 'text' => str_repeat('x', 60) . '{{1}}'],
+            $this->body('Hi'),
+        ], 'positional');
+        $this->assertSame(['reason' => 'variables'], $full['blocked']);
+        $this->assertSame([], $full['fields']);
+
+        $room = TemplateParameters::describe([
+            ['type' => 'HEADER', 'format' => 'TEXT', 'text' => str_repeat('x', 59) . '{{1}}'],
+            $this->body('Hi'),
+        ], 'positional');
+        $this->assertNull($room['blocked']);
+        $this->assertSame(['header.1'], $this->ids($room));
+        $this->assertSame(1, $room['fields'][0]['max_length']);
+    }
+
+    public function test_describe_blocks_a_url_whose_fixed_part_fills_the_limit()
+    {
+        $full = TemplateParameters::describe([
+            $this->body('Hi'),
+            ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Go', 'url' => str_repeat('p', 2000) . '{{1}}']]],
+        ], 'positional');
+        $this->assertSame(['reason' => 'variables'], $full['blocked']);
+        $this->assertSame([], $full['fields']);
+
+        $room = TemplateParameters::describe([
+            $this->body('Hi'),
+            ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Go', 'url' => str_repeat('p', 1999) . '{{1}}']]],
+        ], 'positional');
+        $this->assertNull($room['blocked']);
+        $this->assertSame(['button.0'], $this->ids($room));
+        $this->assertSame(1, $room['fields'][0]['max_length']);
     }
 }

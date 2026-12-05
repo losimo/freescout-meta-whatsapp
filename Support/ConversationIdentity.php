@@ -54,8 +54,10 @@ class ConversationIdentity
      * else would have the core hand out an identifier the module itself would
      * not reply to. The candidate walk in the inbound job makes that rare,
      * since it skips a conversation holding messages from a different number,
-     * but a conversation with no rows of this module's own, which an agent or
-     * a future core path can create, has nothing for it to skip on.
+     * but a conversation with no rows of this module's own (its rows gone
+     * after a channel teardown, or one a core path filled: the core writes
+     * the column in Conversation::create() and in Thread::create() for a
+     * customer's thread) has nothing for it to skip on.
      *
      * A conversation this module did not stamp with its channel is left
      * alone. Versions before v3.0.0 created conversations without it, the
@@ -164,8 +166,9 @@ class ConversationIdentity
      * issue #59 has to decide which of a person's two numbers a conversation
      * belongs to. Its own test for that reads this module's message rows, so
      * it is blind to a conversation that has none of them, which is exactly
-     * the conversation this column was adopted for: one created by an agent,
-     * or by a core path, carrying the number and nothing else. Filing a
+     * the conversation this column was adopted for: one whose rows of ours
+     * are gone, or one a core path filled, carrying the number and nothing
+     * else. Filing a
      * message from the second number there would hand that conversation to
      * whoever wrote last, which is the trap the walk exists to prevent.
      *
@@ -202,6 +205,32 @@ class ConversationIdentity
         $held = (string) $conversation->channel_id;
 
         return $held !== '' ? $held : null;
+    }
+
+    /**
+     * The number a conversation answers to, by the order settled with
+     * MarkoD on #76. The reply (ReplyRecipient) and the change of customer
+     * (CustomerChange) both read it here, so they cannot disagree (a guard
+     * in RegressionGuardsTest keeps them on it):
+     *
+     * 1. the number of the last inbound message;
+     * 2. when that message carries a business-scoped ID only, none: the
+     *    inbound path does not compare the held number with a sender that
+     *    gives no number, so the held number may be another person's;
+     * 3. the held number, only when the conversation has no inbound message
+     *    at all.
+     *
+     * @param WhatsAppMessage|null $lastInbound WhatsAppMessage::lastInbound() of this conversation, passed in so the caller reads it once
+     */
+    public static function answeringNumber(Conversation $conversation, $lastInbound): ?string
+    {
+        if ($lastInbound) {
+            $phone = (string) $lastInbound->contact_phone;
+
+            return $phone !== '' ? $phone : null;
+        }
+
+        return self::heldNumber($conversation);
     }
 
     /**
@@ -279,8 +308,9 @@ class ConversationIdentity
      * The ids of the conversations this column says are held with one of
      * these identifiers, for a caller that has to reach them before a
      * rewrite: the note about a number change belongs in each of them, and
-     * a conversation created by an agent can hold the number here and have
-     * no message row of ours to find it by.
+     * a conversation whose rows of ours are gone, or one a core path filled,
+     * can hold the number here and have no message row of ours to find it
+     * by.
      *
      * @return int[]
      */

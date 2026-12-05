@@ -108,6 +108,12 @@ final class TemplateParameters
                     continue;
                 }
                 $fixed  = mb_strlen(preg_replace(self::PLACEHOLDER, '', (string) $component['text']), 'UTF-8');
+                // Meta's 60 characters are the whole header (#101): fixed text
+                // that already fills them leaves no room for any value.
+                if ($fixed >= self::MAX_LENGTH['header']) {
+                    $blocked = $blocked ?: ['reason' => 'variables'];
+                    continue;
+                }
                 $header = [['slot' => 'header', 'key' => $found[0], 'index' => null, 'text' => null,
                     'max' => max(1, self::MAX_LENGTH['header'] - $fixed),
                     'example' => self::hasNamed($found)
@@ -157,6 +163,11 @@ final class TemplateParameters
                         continue;
                     }
                     $fixed = strlen(preg_replace(self::PLACEHOLDER, '', (string) $url['text']));
+                    // The same for the 2000 characters of a whole URL (#101).
+                    if ($fixed >= self::URL_MAX_LENGTH) {
+                        $blocked = $blocked ?: ['reason' => 'variables'];
+                        continue;
+                    }
                     $buttons[] = ['slot' => 'button', 'key' => $found[0], 'index' => $position,
                         'max' => max(1, min(self::MAX_LENGTH['button'], self::URL_MAX_LENGTH - $fixed)),
                         'text' => isset($button['text']) ? (string) $button['text'] : null,
@@ -168,6 +179,16 @@ final class TemplateParameters
         }
 
         $named = strtolower((string) $parameterFormat) === 'named' || self::hasNamed($markers);
+
+        // A marker made only of digits is positional only when it reads as a
+        // number with no leading zero (#101): {{01}}, {{007}} or {{0}} may not
+        // be what Meta holds, and {{01}} beside {{1}} would be two fields for
+        // one value. Checked over header, body and URL markers, the lone URL
+        // marker of a named template included; a marker with any other
+        // character ({{1a}}, {{_1}}) stays a name.
+        if (!$blocked && self::hasLeadingZero(array_merge($markers, $urlMarkers))) {
+            $blocked = ['reason' => 'variables'];
+        }
 
         // The URL buttons of one template are filled in one way: a {{1}} next
         // to a {{code}} cannot be told apart.
@@ -399,6 +420,18 @@ final class TemplateParameters
     {
         foreach ($found as $marker) {
             if (ctype_digit($marker)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** A digit-only marker that is not a number written without a leading zero. */
+    private static function hasLeadingZero(array $found)
+    {
+        foreach ($found as $marker) {
+            if (ctype_digit($marker) && !preg_match('/^[1-9][0-9]*$/', $marker)) {
                 return true;
             }
         }

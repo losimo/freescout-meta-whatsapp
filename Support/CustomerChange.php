@@ -21,11 +21,13 @@ use Modules\MetaWhatsApp\Models\WhatsAppMessage;
  * Steps 1 to 4 of MarkoD's list, the ones that take nothing from anyone:
  *
  * 1. The identifier moves to the new customer: the channel-103 row of the
- *    conversation's last inbound number, and the channel-104 rows of the
- *    business-scoped IDs seen with that number on this module's rows. For a
- *    conversation known only by a business-scoped ID, that row alone.
+ *    conversation's last inbound number, and the channel-104 row of that
+ *    message's business-scoped ID. When the last inbound message carries a
+ *    business-scoped ID only, that row alone and no number, the order the
+ *    reply path uses (identifiersOf()).
  * 2. `conversations.channel_id` is set to that number, where it used to be
- *    cleared, so the core and this module agree.
+ *    cleared, so the core and this module agree; with no number it is
+ *    emptied.
  * 3. The number is added to the new customer's phone list if it is not there.
  * 4. A note that names neither number, and an identity audit record.
  *
@@ -135,25 +137,33 @@ class CustomerChange
     }
 
     /**
-     * The number the conversation is held with and the business-scoped IDs
-     * seen with it, from this module's own rows: the last inbound message
-     * decides, the rule the reply path uses. A conversation an agent created
-     * has no inbound row, and then the core's column is the only record of
-     * its number.
+     * The number the conversation answers to and the business-scoped ID of
+     * the last inbound message, in the order the reply path uses (MarkoD on
+     * #76), read through ConversationIdentity::answeringNumber() so the two
+     * cannot disagree:
+     *
+     * 1. the last inbound message: its number, plus its business-scoped ID;
+     * 2. a last message with a business-scoped ID only: that ID alone and no
+     *    number, even when the core's column holds one from an earlier
+     *    message, because nothing in that message shows who holds the number
+     *    now. hold() then empties the column, so the core stops naming a
+     *    number the reply path no longer takes from the column; the reply
+     *    can still reach it through the current card's single row;
+     * 3. no inbound message at all: the core's column, the only record left.
+     *    The column is written by this module's inbound job (stamp()) and
+     *    by this class (hold()), followed by a number change (rewrite()) and
+     *    emptied by the erasure screen (clear()); outside this module the
+     *    core fills it in Conversation::create() and in Thread::create() for
+     *    a customer's thread, neither of which this module calls (read on
+     *    1.8.254). A conversation lands here when its rows are gone, as after
+     *    a channel teardown, or when another path filled the column.
      *
      * @return array [?string phone, string[] business-scoped IDs]
      */
     protected static function identifiersOf(Conversation $conversation): array
     {
-        $last = WhatsAppMessage::lastInbound($conversation->id);
-
-        // The core's column when the last message names no number: a
-        // conversation an agent created, or one whose contact writes by ID
-        // alone now (code review of #76).
-        $phone = $last && $last->contact_phone ? (string) $last->contact_phone : null;
-        if ($phone === null) {
-            $phone = ConversationIdentity::heldNumber($conversation);
-        }
+        $last  = WhatsAppMessage::lastInbound($conversation->id);
+        $phone = ConversationIdentity::answeringNumber($conversation, $last);
 
         // The business-scoped ID of the last message only: the person who
         // wrote now, which is who the agent chose a card for. Earlier rows of

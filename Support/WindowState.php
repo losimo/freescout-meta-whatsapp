@@ -44,10 +44,11 @@ class WindowState
             return '';
         }
 
-        $phone = WhatsAppMessage::where('conversation_id', $conversation->id)
-            ->whereNotNull('contact_phone')
-            ->orderByDesc('id')
-            ->value('contact_phone');
+        // The number a template from this banner would go to, by the
+        // reply's rule (3.7.0 review of #76), so the banner offers no send
+        // the controller would refuse.
+        $recipient = ReplyRecipient::forTemplate($conversation);
+        $phone     = $recipient['phone'];
 
         $pending = $inactive ? null : PendingTemplate::find($conversation->id);
 
@@ -55,6 +56,7 @@ class WindowState
             'conversation'  => $conversation,
             'account'       => $account,
             'phone'         => $phone,
+            'severalNumbers' => $recipient['refusal'] === ReplyRecipient::TEMPLATE_SEVERAL_NUMBERS,
             'accountActive' => !$inactive,
             // #87: buttons a click could only get refused are not offered.
             // Asked only here, once the banner is going to show at all, and

@@ -83,6 +83,24 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.7.0
+
+- **Una conversa on no ha entrat cap missatge es respon al número amb què està desada** (#76). Esborrar un canal treu el registre que el mòdul tenia dels seus missatges, i per això les converses antigues d'aquell canal no tenen cap missatge d'entrada on mirar. Si després un agent havia canviat el client, la resposta es refusava perquè el client nou tenia diversos números, o anava a l'únic número del client nou. Amb el FreeScout 1.8.253 o posterior, ara va al número amb què està desada la conversa.
+- **Canviar el client durant el temps de desfer ja no desvia la resposta** (#76). Quan l'últim missatge d'entrada no tenia número, la resposta seguia el número del client anterior. Ara va al número que va escriure l'últim cop o, en una conversa on no ha entrat res, al número amb què està desada. Si no hi ha ni l'un ni l'altre, no s'envia, i la nota de l'agent diu que s'ha canviat el client i demana que la torni a enviar.
+- **«Canvia client» tria el número de la mateixa manera que la resposta** (#76). Quan l'últim missatge d'entrada només porta un identificador de WhatsApp, el canvi mou només aquest identificador, ja no el número d'un missatge anterior, i amb el FreeScout 1.8.253 o posterior buida el número amb què està desada la conversa en lloc de deixar-hi l'anterior. Si torneu a canviar el client, l'identificador torna, però aquell número queda buit. Un últim missatge sense número ni identificador, com després d'una petició de supressió, no mou res.
+- **Una plantilla va al número on aniria una resposta** (#76), tant des de l'avís de finestra caducada com des de la llista de plantilles. Abans anava al número més recent registrat a la conversa, encara que l'últim missatge d'entrada només portés un identificador de WhatsApp i el client s'hagués canviat després. Quan la fitxa del client té diversos números i la conversa no diu quin, la plantilla no s'envia i l'avís explica per què.
+- **Quan el selector refusa un valor, diu quin camp i per què** (#92): massa llarg, amb el màxim, o amb caràcters que no es poden enviar. En tornar el formulari, el camp queda marcat i el motiu s'hi escriu a sota amb l'etiqueta que mostra el selector, com «Botó: Track order», de manera que dos botons d'enllaç es poden distingir.
+- **Una plantilla que el selector no pot enviar diu quina part ho impedeix amb paraules entenedores** (#92), com un botó «Copiar codi» o un carrusel, en lloc del nom intern de Meta. Els administradors veuen el nom de Meta en passar-hi el punter.
+- Una variable amb un zero al davant, com `{{01}}`, i una capçalera o un enllaç amb un text fix que ja omple el límit de Meta surten amb el motiu i sense botó d'enviar (#101). Abans el selector hi oferia un camp.
+- Quan Meta refusa una plantilla amb un d'aquests cinc errors de plantilla (132000, 132001, 132012, 132015, 132016), l'agent llegeix que la plantilla pot haver canviat al WhatsApp Manager des que es va oferir, que l'ha d'enviar des de la llista de plantilles tal com és ara, i que si ja no hi és cal una altra plantilla (#83). L'administrador continua rebent el registre de l'error.
+- Després del primer enviament d'una plantilla, tots els formularis de plantilla de la pàgina esperen, no només el que s'ha clicat (#91).
+
+Una cosa que potser notareu: quan l'últim missatge d'entrada d'una conversa només porta un identificador de WhatsApp i el client s'ha canviat durant el temps de desfer, la resposta ara es refusa amb aquella nota en lloc d'anar al número del client anterior.
+
+La major part ho va reportar [@MarkoD](https://github.com/MarkoD) a les #76, #83, #91, #92 i #101, i també va proposar la nota sobre la Marketing Messages API de l'apartat [A Meta](#a-meta) (#100).
+
+No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat fins al FreeScout 1.8.254, i amb `master`.
+
 ## Novetats a la v3.6.0
 
 - **Les plantilles amb variables amb nom fetes al WhatsApp Manager ja es poden enviar des del selector** (#83, #85). El Manager posa nom a les variables de la capçalera i del cos, però escriu la variable d'un botó d'enllaç com a `{{1}}`, i el selector mostrava totes aquestes plantilles, i qualsevol amb una variable amb nom a la capçalera, com a plantilles que encara no podia enviar. Ara ofereix un camp per a cadascuna i envia els valors de la capçalera i del cos amb el seu nom i el del botó sense, que és el que Meta va acceptar en un enviament real.
@@ -106,22 +124,6 @@ Una cosa que potser notareu: un canal amb App ID i un testimoni d'accés permane
 
 Dos canvis petits a la base de dades, que només hi afegeixen columnes, i el sòl del FreeScout continua a la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
 
-## Novetats a la v3.4.0
-
-- **Les plantilles amb variables amb nom ara funcionen des del selector** (#83). Una plantilla escrita com `Hola, {{nom}}` no mostrava cap camp i sortia sense el valor. Ara cada camp porta el mateix nom que li dona Meta.
-- **El selector llegeix totes les plantilles aprovades** (#84). Només llegia les 100 primeres entrades, i cada idioma compta com una, així que en un compte amb moltes plantilles n'hi havia que no sortien mai, i res no ho deia. Ara les llegeix pàgina a pàgina, fins a 1.000 entrades o 15 segons, i avisa quan la llista pot ser incompleta. Una llista llegida es guarda dos minuts; **Actualitza la llista** torna a preguntar a Meta.
-- **Les variables de la capçalera i dels botons tenen camp propi** (#85): una variable de text a la capçalera i la variable del final d'un botó d'URL. L'exemple de Meta per a cada camp hi surt en gris com a pista i no s'envia mai: tots els valors els escriu l'agent.
-- **El que el selector encara no pot enviar, ho diu** (#85). Una plantilla amb una imatge, un vídeo, un document o una ubicació a la capçalera, una variable amb nom a la capçalera, un botó que el selector no pot omplir, o variables que no pot llegir amb seguretat, surt a la llista amb una línia que diu per què, i sense botó d'enviar.
-- **El servidor només envia el que la plantilla té.** El formulari del selector porta una descripció signada de cada plantilla, així que un valor per a un camp que la plantilla no té es refusa, i abans de posar res a la cua es comprova la llargada i els caràcters de cada valor.
-- **Els enviaments de plantilles s'esperen entre agents** (#86). Quan un agent envia una plantilla, els altres la veuen aparèixer a la conversa sense recarregar la pàgina, i els seus botons d'enviar esperen, dient qui l'ha enviada i quan, fins que Meta l'ha acceptada i ha passat un minut. Si Meta la refusa, poden tornar a enviar de seguida. El botó d'enviar també torna a desactivar-se al primer clic: la política de seguretat del FreeScout bloquejava el codi que ho feia.
-- **Una plantilla refusada des del bàner ara diu per què** a la pàgina de la conversa. Abans la pàgina es tornava a carregar i no passava res.
-- **Un canal amb unes credencials que no es poden llegir s'explica a tot arreu** (#87): el selector, **Provar connexió**, **Subscriure webhook**, desar el canal i les dues maneres d'enviar una plantilla diuen què cal fer en lloc d'una pàgina d'error, i una resposta que ja era a la cua falla de seguida amb una nota que diu que un administrador ha de tornar a introduir el token i el secret.
-- **El secret de l'app ja no viatja en una URL** (#88). La comprovació del token l'envia en una capçalera, com ja feien totes les altres peticions.
-
-Quatre coses que potser notareu. Una pàgina del selector oberta abans d'actualitzar no pot enviar: torneu-la a obrir. Ara es treuen els espais del principi i del final dels valors, i es refusa un valor buit, un salt de línia o més de quatre espais seguits; el valor d'un botó d'URL es mesura un cop codificat, així que els accents i els emojis hi compten més. Una plantilla que Meta encara no ha contestat bloqueja una altra fins a deu minuts, i una que ha esperat gairebé tot aquest temps en una cua aturada no s'envia: l'agent rep una nota perquè ho comprovi i la torni a enviar. I si Meta triga més de 15 segons a contestar la primera pàgina de plantilles, el selector mostra un error en lloc d'esperar.
-
-No cal configurar res, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
-
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## Compatibilitat amb FreeScout
@@ -131,11 +133,13 @@ Les versions anteriors són a la [pàgina de releases](https://github.com/losimo
 | 1.10.0 i posteriors | 1.8.234 o superior |
 | fins a la 1.9.1 | qualsevol 1.8.x |
 
+Provat fins al FreeScout 1.8.254, i amb `master`.
+
 Des de la 1.10.0 el mòdul fa servir l'API d'estats de conversa que FreeScout va afegir a la 1.8.234, perquè un estat aportat per un altre mòdul s'entengui en comptes de quedar classificat com a desconegut. En versions anteriors torna al comportament de sempre, que allà és exactament el correcte, perquè un nucli sense aquella API tampoc pot tenir estats personalitzats. No es trenca res, i la pantalla de configuració del canal us diu què ha trobat.
 
 Anar per sobre de la 1.8.234 val la pena pel seu compte: les 1.8.235, 1.8.236 i 1.8.237 tanquen problemes de seguretat del propi FreeScout. La 1.8.234 mateixa és també quan el sanititzador d'HTML del propi FreeScout va començar a admetre el tag `<code>`; en qualsevol versió anterior, el format monospace que aquest mòdul renderitza per al text entrant de WhatsApp (vegeu [Abast de funcionalitats](#abast-de-funcionalitats)) l'esborra el core en silenci, no el mòdul.
 
-**Abans d'actualitzar el FreeScout per sobre de la 1.8.253, actualitzeu aquest mòdul.** La versió posterior a la 1.8.253 treu la columna `customers.channel_id`, que les versions del mòdul fins a la 3.2.0 encara llegeixen: en aquell core la pantalla del dret de supressió falla i cada fusió de clients registra un error que no és cert. Aquesta versió mesura la base de dades en lloc de fiar-se del número de versió, perquè l'actualitzador del FreeScout substitueix els fitxers abans de fer córrer les migracions, i funciona a banda i banda. La mateixa versió eixampla els identificadors de WhatsApp a 191 caràcters, i el mòdul fa servir aquesta amplada tan bon punt la columna la té.
+**Abans d'actualitzar el FreeScout per sobre de la 1.8.253, actualitzeu aquest mòdul.** El FreeScout 1.8.254 treu la columna `customers.channel_id`, que les versions del mòdul fins a la 3.2.0 encara llegeixen: en aquell core la pantalla del dret de supressió falla i cada fusió de clients registra un error que no és cert. Aquesta versió mesura la base de dades en lloc de fiar-se del número de versió, perquè l'actualitzador del FreeScout substitueix els fitxers abans de fer córrer les migracions, i funciona a banda i banda. La mateixa versió eixampla els identificadors de WhatsApp a 191 caràcters, i el mòdul fa servir aquesta amplada tan bon punt la columna la té.
 
 ## Instal·lació
 
@@ -234,6 +238,14 @@ Des de **App Dashboard → WhatsApp → Configuration → Webhook**:
 > La URL del webhook ha de ser pública, accessible per HTTPS i amb certificat vàlid. Meta no accepta certificats autosignats.
 
 Quan la configuració és correcta, un missatge enviat al número de WhatsApp crearà una conversa a la bústia associada.
+
+**No us doneu d'alta encara a la Marketing Messages API.** El mòdul encara no hi envia:
+
+- el mòdul envia totes les plantilles per `/messages`, i per ara l'alta no hi aporta res;
+- després de l'alta, Meta comparteix per defecte l'activitat dels missatges (estat d'entrega, llegit, clicat) ([Onboarding](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/onboarding)); es pot desactivar a la configuració del compte de WhatsApp Business;
+- si el compte ja hi està donat d'alta, deixeu `disable_marketing_messages_on_cloud_api` desactivat: quan està activat, `/messages` refusa les plantilles de màrqueting amb l'error 131063, i totes les plantilles de màrqueting que s'enviessin des del FreeScout fallarien ([Send marketing messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/send-marketing-messages)).
+
+Aquesta nota desapareixerà amb la versió que enviï per la Marketing Messages API.
 
 ## Funcionament diari
 

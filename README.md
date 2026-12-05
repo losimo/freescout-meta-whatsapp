@@ -84,6 +84,24 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.7.0
+
+- **A conversation that no message has come into is answered on the number it is held with** (#76). Deleting a channel removes the module's record of its messages, so its older conversations have no incoming message to go by. If an agent had then changed the customer, a reply was refused because the new customer had several numbers, or went to the new customer's only number. On FreeScout 1.8.253 and later it now goes to the number the conversation is held with.
+- **A customer changed during the undo delay no longer redirects the reply** (#76). When the last incoming message had no number, the reply followed the previous customer's number. It now goes to the number that wrote last or, in a conversation nothing came into, the number it is held with. When neither is there, it is not sent, and the agent's note says the customer was changed and asks for it to be sent again.
+- **"Change Customer" picks the number the same way as the reply** (#76). When the last incoming message carries only a WhatsApp ID, the change moves that ID alone, no longer the number of an earlier message, and on FreeScout 1.8.253 and later it empties the number the conversation is held with instead of leaving the earlier one there. Changing the customer back moves the ID back but leaves that number empty. A last message with neither a number nor an ID, as after a right-of-erasure request, moves nothing.
+- **A template goes to the number a reply would go to** (#76), from the expired-window banner and from the template list alike. It used to go to the newest number recorded in the conversation, even when the last incoming message carried only a WhatsApp ID and the customer had been changed since. When the customer's record has several numbers and the conversation does not say which one, the template is not sent and the banner says why.
+- **A refused picker value says which field and why** (#92): too long, with the maximum, or with characters that can't be sent. When the form comes back, the field is highlighted and the reason is written under it with the label the picker shows, such as "Button: Track order", so two link buttons can be told apart.
+- **A template the picker cannot send names the part in plain words** (#92), such as a "Copy code" button or a carousel, instead of Meta's internal name. Administrators see Meta's name when they point at the line.
+- A variable with a leading zero, such as `{{01}}`, and a header or link whose fixed text already fills Meta's limit are listed with the reason and no send button (#101). The picker offered a field for them.
+- When Meta refuses a template with one of five template errors (132000, 132001, 132012, 132015, 132016), the agent is told the template may have changed in WhatsApp Manager since it was offered, to send it from the template list as it is now, and that another template is needed if it is no longer there (#83). The administrator still gets the error record.
+- After the first template send, every template form on the page waits, not only the one that was clicked (#91).
+
+One thing you may notice: when the last incoming message of a conversation carries only a WhatsApp ID and the customer was changed during the undo delay, the reply is now refused with that note instead of going to the previous customer's number.
+
+Most of this was reported by [@MarkoD](https://github.com/MarkoD) on #76, #83, #91, #92 and #101, who also suggested the Marketing Messages note under [In Meta](#in-meta) (#100).
+
+Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested up to FreeScout 1.8.254, and on `master`.
+
 ## What's new in v3.6.0
 
 - **Templates with named variables built in WhatsApp Manager can now be sent from the picker** (#83, #85). Manager names the header and body variables but writes a link button's variable as `{{1}}`, and the picker listed every such template, and any template with a named variable in its header, as one it could not send yet. It now offers a field for each and sends the header and body values with their names and the button's value without one, which is what Meta accepted in a real send.
@@ -107,22 +125,6 @@ One thing you may notice: a channel with an App ID and a permanent access token 
 
 Two small database changes, which only add columns, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
 
-## What's new in v3.4.0
-
-- **Templates with named variables now work from the picker** (#83). A template written as `Hi {{first_name}}` showed no field and went out without its value. Each field now carries Meta's own name for it.
-- **The picker reads every approved template** (#84). It read only the first 100 entries, and each language counts as one, so on a busy account some templates never appeared and nothing said so. It now reads page by page, up to 1,000 entries or 15 seconds, and says when the list may be incomplete. A list it has read is kept for two minutes; **Refresh list** asks Meta again.
-- **Header and button variables have their own field** (#85): a text variable in the header and the variable at the end of a URL button. Meta's example for each field appears as a grey hint inside it and is never sent: every value is typed by the agent.
-- **What the picker cannot send yet, it says** (#85). A template with an image, video, document or location header, a named variable in the header, a button the picker cannot fill, or variables it cannot read reliably is listed with one line saying why, and without a send button.
-- **The server sends only what the template has.** The picker's form carries a signed description of each template, so a value for a field the template does not have is refused, and every value is checked for length and characters before anything is queued.
-- **Template sends now wait for each other across agents** (#86). When one agent sends a template, the others see it appear in the conversation without reloading, and their send buttons wait, saying who sent it and when, until Meta has accepted it and a minute has passed. If Meta refuses it, they can send again straight away. The send button also disables on the first click again: FreeScout's security policy had been blocking the script that did it.
-- **A template refused from the banner now says why** on the conversation page. Before, the page reloaded and nothing happened.
-- **A channel whose credentials cannot be read explains itself everywhere** (#87): the picker, **Test connection**, **Subscribe webhook**, saving the channel and both ways of sending a template show what to do instead of an error page, and a reply already queued fails at once with a note saying an administrator has to re-enter the token and secret.
-- **The app secret no longer travels in a URL** (#88). The token check sends it in a header, as every other request already did.
-
-Four things you may notice. A picker page opened before updating cannot send: open it again. Values are now trimmed, and an empty value, a line break or more than four spaces in a row is refused; a URL button's value is measured once encoded, so accented characters and emoji count for more. A template that Meta has not answered for blocks another one for up to ten minutes, and one that waited nearly that long in a stopped queue is not sent: the agent gets a note to check and send it again. And if Meta takes more than 15 seconds to answer the first page of templates, the picker shows an error instead of waiting.
-
-Nothing to configure, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
-
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## FreeScout compatibility
@@ -132,13 +134,15 @@ Older releases are listed on the [releases page](https://github.com/losimo/frees
 | 1.10.0 and later | 1.8.234 or newer |
 | up to 1.9.1 | any 1.8.x |
 
+Tested up to FreeScout 1.8.254, and on `master`.
+
 From 1.10.0 the module uses the conversation status API that FreeScout added in 1.8.234, so that a status contributed by another module is understood rather than filed as unknown. On anything older it falls back to the previous behaviour, which is exactly right there, since a core without that API cannot carry custom statuses either. Nothing breaks; the channel settings screen tells you what it found.
 
 Newer than 1.8.234 is worth having on its own: 1.8.235, 1.8.236 and 1.8.237 each closed security issues in FreeScout. 1.8.234 itself is also where FreeScout's own HTML sanitizer started allowing the `<code>` tag; on anything older, the monospace formatting this module renders for inbound WhatsApp text (see [Feature scope](#feature-scope)) gets silently stripped by the core, not by this module.
 
 1.8.252 is worth having for a reason that belongs to this module: it is the release where FreeScout's own sidebar stopped offering **New Conversation** on a mailbox that is not connected, which is what a WhatsApp mailbox is. Until then the module hid that button with a stylesheet rule, and the rule still ships because the module still supports 1.8.234 and up; from 1.8.252 it matches nothing. Starting a conversation by hand was refused server-side on every supported version anyway, so this changes what you see rather than what you can do.
 
-**Before you update FreeScout past 1.8.253, update this module.** The release after 1.8.253 removes the `customers.channel_id` column, which module versions up to 3.2.0 still read: on that core their right-of-erasure screen fails and every customer merge logs a false error. This version measures the database instead of trusting the version number, because FreeScout's updater replaces the files before it runs the migrations, and works on both sides. The same release widens WhatsApp IDs to 191 characters, and the module uses that width as soon as the column has it.
+**Before you update FreeScout past 1.8.253, update this module.** FreeScout 1.8.254 removes the `customers.channel_id` column, which module versions up to 3.2.0 still read: on that core their right-of-erasure screen fails and every customer merge logs a false error. This version measures the database instead of trusting the version number, because FreeScout's updater replaces the files before it runs the migrations, and works on both sides. The same release widens WhatsApp IDs to 191 characters, and the module uses that width as soon as the column has it.
 
 ## Installation
 
@@ -242,6 +246,14 @@ From **App Dashboard → WhatsApp → Configuration → Webhook**:
 > The webhook URL must be public, reachable over HTTPS and carry a valid certificate. Meta does not accept self-signed certificates.
 
 Once configured correctly, a message sent to the WhatsApp number creates a conversation in the linked mailbox.
+
+**Do not onboard to the Marketing Messages API yet.** The module does not send through it yet:
+
+- the module sends every template through `/messages`, so onboarding brings nothing for now;
+- after onboarding, Meta shares message activity (delivery status, read, clicked) by default ([Onboarding](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/onboarding)); it can be turned off in the WhatsApp Business account settings;
+- if your account is already onboarded, leave `disable_marketing_messages_on_cloud_api` off: when it is on, `/messages` refuses marketing templates with error 131063, so every marketing template sent from FreeScout would fail ([Send marketing messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/send-marketing-messages)).
+
+This note goes away with the version that sends through the Marketing Messages API.
 
 ## Daily operation
 

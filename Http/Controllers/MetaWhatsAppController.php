@@ -686,10 +686,10 @@ class MetaWhatsAppController extends Controller
      */
     public function sendTemplate($id, \Illuminate\Http\Request $request)
     {
-        [$conversation, $account, $phone] = $this->resolveModuleConversation($id);
+        [$conversation, $account, $phone, $noPhone] = $this->resolveModuleConversation($id);
 
         $template = null;
-        $refusal  = $this->bannerTemplateRefusal($request, $conversation, $account, $phone, $template);
+        $refusal  = $this->bannerTemplateRefusal($request, $conversation, $account, $phone, $noPhone, $template);
         if ($refusal !== null) {
             // The banner lives on the conversation page, which does not print
             // the send_template error bag (only the picker does). The core's
@@ -718,13 +718,13 @@ class MetaWhatsAppController extends Controller
      * checked, as the message to show; null when the send may go ahead.
      * $template is set to the template to send.
      */
-    private function bannerTemplateRefusal(\Illuminate\Http\Request $request, Conversation $conversation, WhatsAppAccount $account, ?string $phone, &$template): ?string
+    private function bannerTemplateRefusal(\Illuminate\Http\Request $request, Conversation $conversation, WhatsAppAccount $account, ?string $phone, ?string $noPhone, &$template): ?string
     {
         if ($refusal = $this->unreadableCredentialsRefusal($account)) {
             return $refusal;
         }
         if (!$phone) {
-            return __('metawhatsapp::metawhatsapp.template_no_phone');
+            return __($noPhone);
         }
 
         $templates = $account->getTemplateList();
@@ -826,6 +826,16 @@ class MetaWhatsAppController extends Controller
             $result['templates'][$i]['refill'] = $refill[$i];
         }
 
+        // The field that failed is marked only in the form that was refused.
+        $failed = session('metawhatsapp_failed_field');
+        $found  = is_string($failed) ? $this->refusedTemplate($result['templates'], $account, $conversation) : null;
+        if ($found !== null) {
+            $result['templates'][$found[0]]['failed_field'] = $failed;
+            // Only 'too_long' or 'control' is ever flashed; anything else marks no message.
+            $problem = session('metawhatsapp_failed_problem');
+            $result['templates'][$found[0]]['failed_problem'] = in_array($problem, ['too_long', 'control'], true) ? $problem : null;
+        }
+
         $pending     = PendingTemplate::find($conversation->id);
         $unconfirmed = $pending ? null : PendingTemplate::unconfirmed($conversation->id);
 
@@ -842,12 +852,12 @@ class MetaWhatsAppController extends Controller
      */
     public function sendDynamicTemplate($id, \Illuminate\Http\Request $request)
     {
-        [$conversation, $account, $phone] = $this->resolveModuleConversation($id);
+        [$conversation, $account, $phone, $noPhone] = $this->resolveModuleConversation($id);
         if ($refusal = $this->unreadableCredentialsRefusal($account)) {
             return $this->refusePickerTemplate($refusal);
         }
         if (!$phone) {
-            return $this->refusePickerTemplate(__('metawhatsapp::metawhatsapp.template_no_phone'));
+            return $this->refusePickerTemplate(__($noPhone));
         }
 
         $send = $this->templateSendFromRequest($request, $account, $conversation);
@@ -908,8 +918,8 @@ class MetaWhatsAppController extends Controller
      */
     private function templateSendFromRequest(\Illuminate\Http\Request $request, WhatsAppAccount $account, Conversation $conversation)
     {
-        $refuse = function ($key) {
-            return $this->refusePickerTemplate(__('metawhatsapp::metawhatsapp.' . $key));
+        $refuse = function ($key, array $replace = [], $fieldId = null, $problem = null) {
+            return $this->refusePickerTemplate(__('metawhatsapp::metawhatsapp.' . $key, $replace), $fieldId, $problem);
         };
 
         $token  = $request->input('template_token');
@@ -965,7 +975,16 @@ class MetaWhatsAppController extends Controller
                 return $refuse('template_value_missing');
             }
             if ($problem !== null) {
-                return $refuse('template_value_invalid');
+                // The field is named the way the page labels it: a button has
+                // no label in the signed shape, so it is "the link".
+                $named = $field['slot'] === 'button'
+                    ? __('metawhatsapp::metawhatsapp.template_field_link')
+                    : '{{' . $field['key'] . '}}';
+                $key = $problem === 'control'
+                    ? 'template_value_control'
+                    : ($field['slot'] === 'button' ? 'template_value_too_long_link' : 'template_value_too_long');
+
+                return $refuse($key, ['field' => $named, 'max' => (int) $field['max_length']], $field['id'], $problem);
             }
             $values[$field['id']] = $value;
         }
@@ -1062,45 +1081,74 @@ class MetaWhatsAppController extends Controller
 
     /**
      * The picker's refusal: the same, and the form is flashed so the page can
-     * show it again (#92). The banner has no form to refill and keeps
+     * show it again (#92), with the id of the field that failed, if one did,
+     * so the page can mark it and say what is wrong with it. The banner has no form to refill and keeps
      * refuseTemplate().
      */
-    private function refusePickerTemplate(string $message): \Illuminate\Http\RedirectResponse
+    private function refusePickerTemplate(string $message, ?string $fieldId = null, ?string $problem = null): \Illuminate\Http\RedirectResponse
     {
-        return $this->refuseTemplate($message)->withInput();
+        $response = $this->refuseTemplate($message)->withInput();
+        if ($fieldId === null) {
+            return $response;
+        }
+
+        // The problem ('too_long' or 'control', never the value) lets the
+        // picker write the message under the field with the label it draws.
+        return $response->with('metawhatsapp_failed_field', $fieldId)->with('metawhatsapp_failed_problem', $problem);
     }
 
     /**
-     * What the agent typed in the refused form, per template: field id to
-     * string. Only a template whose signed token (this account, this
-     * conversation) names the same template and the same shape gets any, and
-     * only the fields of the current shape; nothing else of old() is read.
+     * The template whose form the refused post came from: the index in
+     * $templates and the signed token it was posted with, or null. Only a
+     * template whose signed token (this account, this conversation) names the
+     * same template and the same shape matches. The refill and the failed
+     * field mark both follow this, so they never disagree.
+     *
+     * @return array|null [index, signed]
      */
-    private function refillFromOldInput(array $templates, WhatsAppAccount $account, Conversation $conversation): array
+    private function refusedTemplate(array $templates, WhatsAppAccount $account, Conversation $conversation): ?array
     {
-        $none   = array_fill_keys(array_keys($templates), []);
         $old    = old('template_token');
         $signed = is_string($old) && $old !== ''
             ? TemplateShapeToken::read($old, (int) $account->id, (int) $conversation->id)
             : null;
-        $typed  = old('values');
-        if ($signed === null || !is_array($typed)) {
-            return $none;
+        if ($signed === null) {
+            return null;
         }
 
-        $refill = $none;
         foreach ($templates as $i => $template) {
             if (!empty($template['blocked'])
                 || $template['name'] !== $signed['name'] || $template['language'] !== $signed['language']
                 || !TemplateShapeToken::sameShape($signed['shape'], TemplateParameters::shape($template))) {
                 continue;
             }
-            foreach (TemplateParameters::shape($template)['fields'] as $field) {
-                $key = $field['slot'] === 'button' ? $field['button_index'] : $field['key'];
-                if (isset($typed[$field['slot']]) && is_array($typed[$field['slot']])
-                    && isset($typed[$field['slot']][$key]) && is_string($typed[$field['slot']][$key])) {
-                    $refill[$i][$field['id']] = $typed[$field['slot']][$key];
-                }
+
+            return [$i, $signed];
+        }
+
+        return null;
+    }
+
+    /**
+     * What the agent typed in the refused form, per template: field id to
+     * string. Only the template refusedTemplate() finds gets any, and only
+     * the fields of the current shape; nothing else of old() is read.
+     */
+    private function refillFromOldInput(array $templates, WhatsAppAccount $account, Conversation $conversation): array
+    {
+        $refill = array_fill_keys(array_keys($templates), []);
+        $typed  = old('values');
+        $found  = $this->refusedTemplate($templates, $account, $conversation);
+        if ($found === null || !is_array($typed)) {
+            return $refill;
+        }
+
+        $i = $found[0];
+        foreach (TemplateParameters::shape($templates[$i])['fields'] as $field) {
+            $key = $field['slot'] === 'button' ? $field['button_index'] : $field['key'];
+            if (isset($typed[$field['slot']]) && is_array($typed[$field['slot']])
+                && isset($typed[$field['slot']][$key]) && is_string($typed[$field['slot']][$key])) {
+                $refill[$i][$field['id']] = $typed[$field['slot']][$key];
             }
         }
 
@@ -1108,11 +1156,16 @@ class MetaWhatsAppController extends Controller
     }
 
     /**
-     * Resol la conversa "del mòdul" (té almenys una fila
-     * meta_whatsapp_messages) i el seu compte, amb el mateix guard
-     * d'autorització que ConversationsController::view() del core
-     * (policy viewCached). Retorna [conversation, account, phone|null] —
-     * $phone pot ser null (contacte BSUID-only), cal comprovar-ho al crider.
+     * Resolves a module conversation (one with at least one
+     * meta_whatsapp_messages row) behind the same authorization guard as the
+     * core's ConversationsController::view() (policy viewCached). Returns
+     * [conversation, account, phone|null, refusal|null].
+     *
+     * The number is ReplyRecipient's, the one a reply would use (3.7.0
+     * review of #76). When there is no number, refusal is the key of the
+     * template refusal that says why (ReplyRecipient::forTemplate()). The
+     * account is the one the clock and the banner read (any row of the
+     * conversation, windowClockAccountFor()), so the three agree.
      */
     private function resolveModuleConversation($id): array
     {
@@ -1131,12 +1184,9 @@ class MetaWhatsAppController extends Controller
             abort(404);
         }
 
-        $phone = WhatsAppMessage::where('conversation_id', $conversation->id)
-            ->whereNotNull('contact_phone')
-            ->orderByDesc('id')
-            ->value('contact_phone');
+        $recipient = \Modules\MetaWhatsApp\Support\ReplyRecipient::forTemplate($conversation);
 
-        return [$conversation, $account, $phone];
+        return [$conversation, $account, $recipient['phone'], $recipient['refusal']];
     }
 
     /**

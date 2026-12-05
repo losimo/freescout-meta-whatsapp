@@ -305,4 +305,74 @@ class CustomerChangeTest extends TestCase
 
         $this->assertSame($holder, $this->ownerOf(WhatsAppAccount::CHANNEL, '+34611760011'), 'an incoming e-mail took the WhatsApp number');
     }
+
+    /**
+     * The last inbound message came by business-scoped ID alone, after an
+     * earlier one with a number: the reply path no longer takes that number
+     * from the conversation's column, because nothing in the last message
+     * shows who holds it now (the reply can still reach it through the current
+     * card's single row), so the customer change must not move it either
+     * (MarkoD on #76). Only the ID moves, and the core's column stops naming
+     * the number.
+     */
+    public function test_a_last_message_by_id_alone_moves_the_id_and_not_the_earlier_number()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.cc12a', '34611760012', 'hola'));
+        $conversation = Conversation::where('mailbox_id', $account->mailbox_id)->firstOrFail();
+        $previous     = Customer::find($conversation->customer_id);
+        if (CoreCompat::conversationsHaveChannelId()) {
+            $this->assertSame('+34611760012', (string) $conversation->channel_id, 'the fixture did not hold the number');
+        }
+        $bsuid = 'US.7600000120';
+        CustomerChannel::create($previous->id, WhatsAppAccount::CHANNEL_BSUID, $bsuid);
+        \Modules\MetaWhatsApp\Models\WhatsAppMessage::create([
+            'wamid' => 'wamid.cc12b', 'account_id' => $account->id, 'conversation_id' => $conversation->id,
+            'contact_phone' => null, 'contact_user_id' => $bsuid,
+            'direction' => 'inbound', 'status' => 'received', 'meta_sent_at' => now()->addMinute(),
+        ]);
+        $chosen = $this->card('Chosen');
+
+        Conversation::find($conversation->id)->changeCustomer('', $chosen, $this->agent());
+
+        $this->assertSame((int) $chosen->id, $this->ownerOf(WhatsAppAccount::CHANNEL_BSUID, $bsuid), 'the ID that wrote last did not move');
+        $this->assertSame((int) $previous->id, $this->ownerOf(WhatsAppAccount::CHANNEL, '+34611760012'), 'the earlier number moved, which this rule does not take from the column');
+        $this->assertNotContains('+34611760012', array_column($chosen->fresh()->getPhones(), 'value'), 'the earlier number was added to the chosen card');
+        if (CoreCompat::conversationsHaveChannelId()) {
+            $this->assertNull($conversation->fresh()->channel_id, 'the core\'s column still names a number this rule does not take from it');
+        }
+    }
+
+    /** No inbound row at all: the held number is the only record, and it moves (step 3 of the order). */
+    public function test_a_conversation_without_inbound_rows_moves_its_held_number()
+    {
+        if (!CoreCompat::conversationsHaveChannelId()) {
+            $this->markTestSkipped('this core has no conversations.channel_id');
+        }
+        $account  = $this->createTestAccount();
+        $previous = $this->card('Previous');
+        CustomerChannel::create($previous->id, WhatsAppAccount::CHANNEL, '+34611760013');
+        $conversation = new Conversation();
+        $conversation->type           = Conversation::TYPE_CHAT;
+        $conversation->state          = Conversation::STATE_PUBLISHED;
+        $conversation->subject        = 'PHPUnit';
+        $conversation->mailbox_id     = $account->mailbox_id;
+        $conversation->customer_id    = $previous->id;
+        $conversation->customer_email = '';
+        $conversation->status         = Conversation::STATUS_ACTIVE;
+        $conversation->source_via     = Conversation::PERSON_USER;
+        $conversation->source_type    = Conversation::SOURCE_TYPE_API;
+        $conversation->preview        = 'x';
+        $conversation->channel        = WhatsAppAccount::CHANNEL;
+        $conversation->channel_id     = '+34611760013';
+        $conversation->updateFolder();
+        $conversation->save();
+        $chosen = $this->card('Chosen');
+
+        Conversation::find($conversation->id)->changeCustomer('', $chosen, $this->agent());
+
+        $this->assertSame((int) $chosen->id, $this->ownerOf(WhatsAppAccount::CHANNEL, '+34611760013'), 'the held number did not move');
+        $this->assertContains('+34611760013', array_column($chosen->fresh()->getPhones(), 'value'));
+        $this->assertSame('+34611760013', (string) $conversation->fresh()->channel_id);
+    }
 }

@@ -217,7 +217,7 @@ class CoreCompat
     /**
      * How many characters customer_channel.channel_id holds on this database.
      *
-     * 64 up to FreeScout 1.8.253, 191 from the release after it (#5860,
+     * 64 up to FreeScout 1.8.253, 191 from 1.8.254 (#5860,
      * asked for by this module because a WhatsApp BSUID runs to the country
      * code, a period and up to 128 characters, with ENT in between for a
      * parent one; #75). Measured and not read off the version, for the reason

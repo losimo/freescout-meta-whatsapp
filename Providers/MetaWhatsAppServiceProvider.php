@@ -94,10 +94,13 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             }
         });
 
-        // A merge deletes the absorbed customer's channel rows, and with them
-        // the only route a business-scoped ID has back to the person. Fired
-        // after the survivor is saved and before the absorbed customer is
-        // deleted, on every core this module supports.
+        // Before FreeScout 1.8.254 a merge deleted the absorbed customer's
+        // channel rows, and with them the only route a business-scoped ID has
+        // back to the person; this listener moves them first. From 1.8.254
+        // the core moves them to the survivor itself, before firing this
+        // event, so here the listener finds none left to move. Fired after
+        // the survivor is saved and before the absorbed customer is deleted,
+        // on every core this module supports.
         //
         // Caught, because this runs in the middle of the core's merge: the
         // conversations have already moved and the absorbed customer is not
@@ -848,50 +851,37 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             return;
         }
 
-        // Destinatari: últim inbound de la conversa; fallback customer_channel.
-        // Through the model, so that the number a reply goes to and the
-        // window the agent was shown cannot be decided by different rows.
-        $lastInbound = \Modules\MetaWhatsApp\Models\WhatsAppMessage::lastInbound($conversation->id);
-        $phone = $lastInbound->contact_phone ?? null;
+        // Which number the reply goes to (#76): the rule is ReplyRecipient's
+        // and only there. It gets the conversation as it is now and the
+        // customer the queued copy named, so a customer changed during the
+        // undo delay is seen instead of followed to a number of the
+        // previous card.
+        $recipient = \Modules\MetaWhatsApp\Support\ReplyRecipient::choose(
+            $current,
+            $conversation->customer_id !== null ? (int) $conversation->customer_id : null
+        );
+        $phone   = $recipient['phone'];
+        $refusal = $recipient['refusal'];
 
-        if (!$phone) {
-            // El fallback agafava la primera fila que trobava. Des del #59 un
-            // client pot tenir més d'un número de WhatsApp, i triar-ne un
-            // voldria dir lliurar la resposta a algú a qui l'agent no
-            // escrivia, sense que res a la pantalla ho digués. Amb diversos
-            // números i cap missatge entrant que n'assenyali un, el mòdul
-            // s'absté.
-            $numbers = \App\CustomerChannel::where('customer_id', $conversation->customer_id)
-                ->where('channel', WhatsAppAccount::CHANNEL)
-                ->pluck('channel_id');
-
-            if ($numbers->count() === 1) {
-                $phone = $numbers->first();
-            } elseif ($numbers->count() > 1) {
+        if ($refusal !== null) {
+            if ($refusal === \Modules\MetaWhatsApp\Support\ReplyRecipient::SEVERAL_NUMBERS) {
                 \Log::error('[MetaWhatsApp] Reply not sent: the customer has several WhatsApp numbers and the conversation has no inbound message to choose one', [
-                    'conversation_id' => $conversation->id,
-                    'numbers'         => $numbers->count(),
+                    'conversation_id' => $current->id,
                 ]);
-                \Modules\MetaWhatsApp\Support\OutboundGuard::noteRefusal(
-                    $fresh,
-                    'metawhatsapp::metawhatsapp.not_sent_several_numbers'
-                );
-
-                return;
+            } elseif ($refusal === \Modules\MetaWhatsApp\Support\ReplyRecipient::CUSTOMER_CHANGED) {
+                \Log::error('[MetaWhatsApp] Reply not sent: the customer was changed while it was being sent', [
+                    'conversation_id' => $current->id,
+                ]);
+            } else {
+                \Log::error('[MetaWhatsApp] Reply without recipient phone, not sent', [
+                    'conversation_id' => $current->id,
+                ]);
             }
-        }
+            // The agent has already written and pressed send: the thread is
+            // in the conversation and looks delivered. The note is the only
+            // thing that says otherwise.
+            \Modules\MetaWhatsApp\Support\OutboundGuard::noteRefusal($fresh, $refusal);
 
-        if (!$phone) {
-            \Log::error('[MetaWhatsApp] Reply without recipient phone, not sent', [
-                'conversation_id' => $conversation->id,
-            ]);
-            // Sense telèfon no hi ha res a on enviar, però l'agent ja ha
-            // escrit i premut enviar: el thread queda a la conversa i sembla
-            // lliurat. La nota és l'única cosa que li ho desmenteix.
-            \Modules\MetaWhatsApp\Support\OutboundGuard::noteRefusal(
-                $fresh,
-                'metawhatsapp::metawhatsapp.not_sent_no_phone'
-            );
             return;
         }
 

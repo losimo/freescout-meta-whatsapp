@@ -182,6 +182,25 @@ class MetaErrorsTest extends TestCase
         }
     }
 
+    /** Same check as above for the codes that carry their own advice (#83). */
+    public function test_every_own_advice_code_is_in_metas_archived_reference()
+    {
+        $path = getenv('METAWHATSAPP_META_ERROR_CODES');
+        if (!$path || !is_readable($path)) {
+            $this->markTestSkipped('METAWHATSAPP_META_ERROR_CODES does not point at the archived support_error-codes.md');
+        }
+
+        $reference = file_get_contents($path);
+
+        foreach (array_keys(MetaErrorCodes::OWN_ADVICE) as $code) {
+            $this->assertMatchesRegularExpression(
+                '/^\| `' . preg_quote((string) $code, '/') . '` \|/m',
+                $reference,
+                'code ' . $code . ' has its own advice but is not in Meta\'s reference'
+            );
+        }
+    }
+
     public function test_the_lists_say_who_is_told_and_what_to_do()
     {
         $this->assertTrue(MetaErrorCodes::isOneRecipient('131047'));
@@ -195,6 +214,60 @@ class MetaErrorsTest extends TestCase
         $this->assertSame(MetaErrorCodes::ADVICE_ADMIN, MetaErrorCodes::advice('131066'));
         $this->assertSame(MetaErrorCodes::ADVICE_ADMIN, MetaErrorCodes::advice('999999'), 'a code nobody has seen must reach the administrator');
         $this->assertSame('(#130429) Rate limit hit', '(#130429) ' . MetaErrorCodes::titleFrom('(#130429) Rate limit hit'));
+    }
+
+    public function test_the_five_template_codes_get_the_template_changed_advice_and_still_tell_the_administrator()
+    {
+        foreach (['132000', '132001', '132012', '132015', '132016'] as $code) {
+            $this->assertSame(MetaErrorCodes::ADVICE_TEMPLATE_CHANGED, MetaErrorCodes::advice($code), $code);
+            $this->assertFalse(MetaErrorCodes::isOneRecipient($code), $code . ': the administrator must still be told');
+            $this->assertTrue(MetaErrorCodes::isKnown($code), $code);
+            $this->assertArrayHasKey($code, MetaErrorCodes::OWN_ADVICE);
+        }
+    }
+
+    public function test_the_template_changed_advice_fits_the_banner_as_well_as_the_list()
+    {
+        $text = __('metawhatsapp::metawhatsapp.meta_error_advice_template_changed');
+        $this->assertStringContainsString('may have changed in WhatsApp Manager', $text);
+        $this->assertStringNotContainsString('open the template list again', $text);
+    }
+
+    public function test_a_132000_from_a_template_send_gets_the_template_changed_advice_and_is_recorded()
+    {
+        $account = $this->createTestAccount();
+        [$conversation, $thread] = $this->makeReply($account);
+
+        // MarkoD's real send, #83.
+        $response = json_decode('{"error":{"message":"(#132000) Number of parameters does not match the expected number of params","code":132000,"type":"OAuthException","error_data":{"messaging_product":"whatsapp","details":"body: number of localizable_params (1) does not match the expected number of params (2)"}}}', true);
+
+        $client = \Mockery::mock(\Modules\MetaWhatsApp\Services\WhatsAppApiClient::class);
+        $client->shouldReceive('sendTemplate')->andReturn([
+            'ok'            => false,
+            'wamid'         => null,
+            'http_status'   => 400,
+            'error_code'    => (string) $response['error']['code'],
+            'error_message' => $response['error']['message'],
+            'error_title'   => MetaErrorCodes::titleFrom($response['error']['message']),
+            'error_details' => $response['error']['error_data']['details'],
+            'transient'     => false,
+        ]);
+        $client->shouldReceive('markAsRead')->andReturn(['ok' => true, 'http_status' => 200]);
+
+        $job = \Mockery::mock(\Modules\MetaWhatsApp\Jobs\SendWhatsAppTemplate::class, [$account->id, $thread->id, '+34611222333', 'hello_world', 'en_US', []])->makePartial();
+        $job->shouldAllowMockingProtectedMethods();
+        $job->shouldReceive('makeClient')->andReturn($client);
+        $job->handle();
+
+        $note = (string) $this->note($conversation);
+        $this->assertStringContainsString(__('metawhatsapp::metawhatsapp.meta_error_advice_template_changed'), $note);
+        $this->assertStringContainsString('The template may have changed in WhatsApp Manager since it was offered here.', $note);
+        $this->assertStringContainsString('number of localizable_params (1)', $note, 'Meta\'s details did not reach the agent');
+        $this->assertStringNotContainsString(__('metawhatsapp::metawhatsapp.meta_error_advice_admin'), $note);
+        $records = $this->records();
+        $this->assertCount(1, $records, 'the administrator record was lost');
+        $this->assertSame('132000', $records[0]->properties['code']);
+        $this->assertTrue($records[0]->properties['known']);
     }
 
     // ------------------------------------------------- a refusal at send time

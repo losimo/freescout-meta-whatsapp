@@ -45,6 +45,23 @@ class MetaErrorCodes
     /** Do not send it again until an administrator has fixed the cause. */
     const ADVICE_ADMIN = 'admin';
 
+    /** The template may have changed since it was offered: send it from the list as it is now (#83). */
+    const ADVICE_TEMPLATE_CHANGED = 'template_changed';
+
+    /**
+     * Codes with their own advice that are still account-wide: the agent
+     * reads the advice and the administrator gets the record too, because the
+     * same code can come from the banner or from our own reading of the
+     * templates (#83). Never counted by isOneRecipient().
+     */
+    const OWN_ADVICE = [
+        '132000' => self::ADVICE_TEMPLATE_CHANGED,
+        '132001' => self::ADVICE_TEMPLATE_CHANGED,
+        '132012' => self::ADVICE_TEMPLATE_CHANGED,
+        '132015' => self::ADVICE_TEMPLATE_CHANGED,
+        '132016' => self::ADVICE_TEMPLATE_CHANGED,
+    ];
+
     /** List 1: one recipient only, with what the agent reads. */
     const ONE_RECIPIENT = [
         '131047' => self::ADVICE_TEMPLATE,
@@ -72,7 +89,7 @@ class MetaErrorCodes
     /** Is the code on either list? An unknown code is recorded as such. */
     public static function isKnown(?string $code): bool
     {
-        return self::isOneRecipient($code) || in_array((string) $code, self::TEMPORARY, true);
+        return self::isOneRecipient($code) || isset(self::OWN_ADVICE[(string) $code]) || in_array((string) $code, self::TEMPORARY, true);
     }
 
     /** What the agent is told to do, one of the ADVICE_ constants. */
@@ -82,6 +99,10 @@ class MetaErrorCodes
 
         if (isset(self::ONE_RECIPIENT[$code])) {
             return self::ONE_RECIPIENT[$code];
+        }
+
+        if (isset(self::OWN_ADVICE[$code])) {
+            return self::OWN_ADVICE[$code];
         }
 
         return in_array($code, self::TEMPORARY, true) ? self::ADVICE_LATER : self::ADVICE_ADMIN;

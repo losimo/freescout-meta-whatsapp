@@ -695,4 +695,173 @@ class ReplyHookEventReplyOnlyTest extends TestCase
                 ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)->count(), $path . ' path wrote a row (decision 6: none)');
         }
     }
+
+    // -----------------------------------------------------------------
+    // Which number a reply goes to (#76)
+    // -----------------------------------------------------------------
+
+    const HELD_PHONE  = '+34611770001';
+    const THIRD_PHONE = '+34611770003';
+
+    /** Stamps the number the core's column holds the conversation with. */
+    private function holdWith(Conversation $conversation, string $phone): void
+    {
+        Conversation::where('id', $conversation->id)->update(['channel_id' => $phone]);
+    }
+
+    /** The numbers our text jobs were queued to, in order. */
+    private function queuedPhones(): array
+    {
+        return Queue::pushed(SendWhatsAppMessage::class)->map(function ($job) {
+            $property = new \ReflectionProperty($job, 'toPhone');
+            $property->setAccessible(true);
+
+            return (string) $property->getValue($job);
+        })->values()->all();
+    }
+
+    /** The agent's "Change customer", through the core, so our listener follows it. */
+    private function changeCustomer(Conversation $conversation, Customer $to, User $agent): void
+    {
+        Conversation::find($conversation->id)->changeCustomer('', $to, $agent);
+    }
+
+    private function refusalReasons(Conversation $conversation): array
+    {
+        return $this->refusalNotes($conversation)->map(function (Thread $note) {
+            return $note->getMeta(OutboundGuard::META_REFUSED_REASON);
+        })->values()->all();
+    }
+
+    /**
+     * MarkoD's first case on #76: a conversation with no inbound row (a
+     * channel deleted and set up again takes them) held with A, whose
+     * customer an agent changes to one who already holds B. The new customer
+     * then holds A and B, and the reply used to be refused for "several
+     * numbers" while the conversation still said A.
+     */
+    public function test_a_conversation_without_inbound_rows_replies_to_its_held_number_after_a_customer_change()
+    {
+        if (!\Modules\MetaWhatsApp\Support\CoreCompat::conversationsHaveChannelId()) {
+            $this->markTestSkipped('This core has no conversations.channel_id, so no conversation holds a number.');
+        }
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $previous     = $this->customer([self::HELD_PHONE]);
+        $next         = $this->customer([self::OTHER_PHONE]);
+        $conversation = $this->conversation($account, $previous);
+        $this->holdWith($conversation, self::HELD_PHONE);
+        $agent = $this->agent();
+
+        $this->changeCustomer($conversation, $next, $agent);
+        $this->assertSame(
+            2,
+            \App\CustomerChannel::where('customer_id', $next->id)->where('channel', WhatsAppAccount::CHANNEL)->count(),
+            'the new customer does not hold both numbers, so this tests nothing'
+        );
+
+        [$reply, $queued] = $this->replyOverHttp($agent, $conversation, 'after the customer was changed');
+
+        $this->assertSame([[SendWhatsAppMessage::class, $reply->id]], $queued, 'refusal notes: ' . json_encode($this->refusalReasons($conversation)));
+        $this->assertSame([self::HELD_PHONE], $this->queuedPhones());
+        $this->assertSame([], $this->refusalReasons($conversation));
+    }
+
+    /**
+     * MarkoD's second case on #76: the customer is changed during the undo
+     * delay, so the queued copy still names the previous customer. That
+     * customer kept another number, C, once A followed the conversation, and
+     * 3.6.0 sent the reply to C with no word to anyone.
+     */
+    public function test_a_customer_change_before_the_worker_never_sends_to_the_previous_customers_other_number()
+    {
+        if (!\Modules\MetaWhatsApp\Support\CoreCompat::conversationsHaveChannelId()) {
+            $this->markTestSkipped('This core has no conversations.channel_id, so no conversation holds a number.');
+        }
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $previous     = $this->customer([self::HELD_PHONE, self::THIRD_PHONE]);
+        $next         = $this->customer([]);
+        $conversation = $this->conversation($account, $previous);
+        $this->holdWith($conversation, self::HELD_PHONE);
+        $agent = $this->agent();
+
+        [$reply, $queued] = $this->replyOverHttp($agent, $conversation, 'customer changed before the worker ran', [], null, function () use ($conversation, $next, $agent, $previous) {
+            $this->changeCustomer($conversation, $next, $agent);
+            $this->assertSame(
+                [self::THIRD_PHONE],
+                \App\CustomerChannel::where('customer_id', $previous->id)->where('channel', WhatsAppAccount::CHANNEL)->pluck('channel_id')->all(),
+                'the previous customer does not keep only the other number, so this tests nothing'
+            );
+        });
+
+        $this->assertNotContains(self::THIRD_PHONE, $this->queuedPhones(), 'the reply went to another number of the previous customer');
+        $this->assertSame([[SendWhatsAppMessage::class, $reply->id]], $queued, 'refusal notes: ' . json_encode($this->refusalReasons($conversation)));
+        $this->assertSame([self::HELD_PHONE], $this->queuedPhones());
+    }
+
+    /**
+     * Spec B1: the held number is read only when the conversation has no
+     * inbound row at all. A last inbound row with a BSUID and no number did
+     * not have its number checked on the way in, so the held number may be
+     * another person on the same card, and the refusal stays.
+     */
+    public function test_a_bsuid_only_last_inbound_with_two_numbers_is_still_refused()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $customer     = $this->customer([self::PHONE, self::OTHER_PHONE]);
+        $conversation = $this->conversation($account, $customer);
+        if (\Modules\MetaWhatsApp\Support\CoreCompat::conversationsHaveChannelId()) {
+            $this->holdWith($conversation, self::PHONE);
+        }
+        $thread = $this->customerWrites($account, $conversation, self::PHONE);
+        WhatsAppMessage::where('thread_id', $thread->id)->update([
+            'contact_phone'   => null,
+            'contact_user_id' => 'ES.BSUID.' . uniqid(),
+        ]);
+
+        [, $queued] = $this->replyOverHttp($this->agent(), $conversation, 'last inbound carries only a BSUID');
+
+        $this->assertSame([], $queued);
+        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_several_numbers'], $this->refusalReasons($conversation));
+    }
+
+    /**
+     * Spec S1: an unstamped conversation with no rows whose customer changed
+     * before the worker ran. No step names a number without guessing (the
+     * queued copy's customer is no longer the conversation's, and the new
+     * one's card says nothing about who was written to), so nothing goes
+     * out and the agent is told why.
+     */
+    public function test_an_unstamped_conversation_whose_customer_changed_before_the_worker_is_not_sent()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $previous     = $this->customer([self::PHONE]);
+        $next         = $this->customer([self::OTHER_PHONE]);
+        $conversation = $this->conversation($account, $previous, null);
+        $agent        = $this->agent();
+
+        [, $queued] = $this->replyOverHttp($agent, $conversation, 'unstamped, customer changed before the worker ran', [], null, function () use ($conversation, $next, $agent) {
+            $this->changeCustomer($conversation, $next, $agent);
+        });
+
+        $this->assertSame([], $queued, 'sent to ' . json_encode($this->queuedPhones()));
+        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_customer_changed'], $this->refusalReasons($conversation));
+    }
+
+    /** With no inbound row and no held number, a customer with one number gets the reply. */
+    public function test_no_held_number_and_one_number_on_the_current_customer_sends_to_it()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $customer     = $this->customer([self::PHONE]);
+        $conversation = $this->conversation($account, $customer, null);
+
+        [$reply, $queued] = $this->replyOverHttp($this->agent(), $conversation, 'no held number, one on the card');
+
+        $this->assertSame([[SendWhatsAppMessage::class, $reply->id]], $queued);
+        $this->assertSame([self::PHONE], $this->queuedPhones());
+    }
 }

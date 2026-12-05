@@ -934,6 +934,17 @@ class DynamicTemplatesTest extends TestCase
         return Thread::where('conversation_id', $conversation->id)->where('body', 'like', '[WhatsApp template]%')->count();
     }
 
+    /** Like assertRefused(), for a message built with :field and :max. */
+    protected function assertRefusedWith($response, Conversation $conversation, string $message, string $case = '')
+    {
+        $response->assertStatus(302);
+        $errors = app('session.store')->get('errors');
+        $this->assertNotNull($errors, 'no error in the session ' . $case);
+        $this->assertSame([$message], $errors->getBag('default')->get('send_template'), 'wrong refusal ' . $case);
+        $this->assertSame(0, $this->auditThreads($conversation), 'an audit thread was written ' . $case);
+        $this->assertNothingSentToMeta();
+    }
+
     /** No job, no audit thread, and exactly this error on the page. */
     protected function assertRefused($response, Conversation $conversation, string $key, string $case = '')
     {
@@ -1222,19 +1233,22 @@ class DynamicTemplatesTest extends TestCase
         $mixed = $this->tokenFor($account, $conversation, 'shipped', 'en', $this->mixedComponents());
 
         // The header text 'Order {{1}}' leaves 60 - 6 = 54 characters for the value.
+        $long    = 'The value for {{first_name}} is too long: at most 500 characters.';
+        $control = "The value for {{first_name}} has characters that can't be sent, such as tabs, line breaks or more than four spaces in a row.";
         $cases = [
-            'body too long'   => [$named, ['body' => ['first_name' => str_repeat('a', 501), 'order_id' => '1']]],
-            'line break'      => [$named, ['body' => ['first_name' => "An\nna", 'order_id' => '1']]],
-            'tab inside'      => [$named, ['body' => ['first_name' => "An\tna", 'order_id' => '1']]],
-            'five spaces'     => [$named, ['body' => ['first_name' => 'An     na', 'order_id' => '1']]],
-            'line separator'  => [$named, ['body' => ['first_name' => "An\u{2028}na", 'order_id' => '1']]],
-            'invalid utf-8'   => [$named, ['body' => ['first_name' => "An\xC3na", 'order_id' => '1']]],
-            'header too long' => [$mixed, ['header' => ['1' => str_repeat('h', 55)], 'body' => ['1' => 'B'], 'button' => ['1' => 'c']]],
+            'body too long'   => [$named, ['body' => ['first_name' => str_repeat('a', 501), 'order_id' => '1']], $long],
+            'line break'      => [$named, ['body' => ['first_name' => "An\nna", 'order_id' => '1']], $control],
+            'tab inside'      => [$named, ['body' => ['first_name' => "An\tna", 'order_id' => '1']], $control],
+            'five spaces'     => [$named, ['body' => ['first_name' => 'An     na', 'order_id' => '1']], $control],
+            'line separator'  => [$named, ['body' => ['first_name' => "An\u{2028}na", 'order_id' => '1']], $control],
+            'invalid utf-8'   => [$named, ['body' => ['first_name' => "An\xC3na", 'order_id' => '1']], $control],
+            'header too long' => [$mixed, ['header' => ['1' => str_repeat('h', 55)], 'body' => ['1' => 'B'], 'button' => ['1' => 'c']],
+                'The value for {{1}} is too long: at most 54 characters.'],
         ];
 
         foreach ($cases as $what => $case) {
             $response = $this->postTemplate($conversation, ['template_token' => $case[0], 'values' => $case[1]]);
-            $this->assertRefused($response, $conversation, 'template_value_invalid', 'for ' . $what);
+            $this->assertRefusedWith($response, $conversation, $case[2], 'for ' . $what);
         }
 
         // The control: the longest header value the signed shape allows goes through.
@@ -1463,10 +1477,91 @@ class DynamicTemplatesTest extends TestCase
             'media' => __('metawhatsapp::metawhatsapp.template_media_image'),
         ])) . '</p>', $html);
         $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_blocked_variables')), $html);
-        $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_blocked_component', ['part' => 'carousel'])), $html);
+        $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_blocked_part', ['part' => __('metawhatsapp::metawhatsapp.template_part_carousel')])), $html);
         $this->assertStringNotContainsString('send-dynamic-template', $html);
         $this->assertStringNotContainsString('name="values[', $html);
         $this->assertStringNotContainsString('template_token', $html);
+    }
+
+    protected function blockedPartHtml(array $components, $user = null, string $locale = 'en')
+    {
+        $account      = $this->createTestAccount();
+        $conversation = $this->pickerConversation($account);
+        $count        = new \stdClass();
+        $this->bindListing($count, [$this->pageWith([$this->listingRow('blocked_one', $components)], null, null)]);
+
+        $previous = app()->getLocale();
+        app()->setLocale($locale);
+        try {
+            $response = $this->actingAs($user ?: $this->makeAdminUser())
+                ->get($this->url('/meta-whatsapp/conversation/' . $conversation->id . '/templates'));
+            $response->assertStatus(200);
+
+            return [$response->getContent(), $account];
+        } finally {
+            app()->setLocale($previous);
+        }
+    }
+
+    public function test_a_blocked_part_is_named_in_the_agents_words()
+    {
+        list($html) = $this->blockedPartHtml([
+            ['type' => 'BODY', 'text' => 'CAROUSEL_BODY'],
+            ['type' => 'CAROUSEL', 'cards' => []],
+        ]);
+
+        $this->assertStringContainsString("This template has a carousel, which can't be sent from here yet.", str_replace('&#039;', "'", $html));
+        $this->assertStringNotContainsString('template_part_', $html);
+    }
+
+    public function test_an_unknown_part_gets_the_sentence_without_a_name()
+    {
+        $sentence = "This template has a part that can't be sent from here yet.";
+
+        list($html) = $this->blockedPartHtml([
+            ['type' => 'BODY', 'text' => 'X_BODY'],
+            ['type' => 'SOMETHING_NEW'],
+        ]);
+        $this->assertStringContainsString($sentence, str_replace('&#039;', "'", $html));
+
+        list($html) = $this->blockedPartHtml([
+            ['type' => 'BODY', 'text' => 'X_BODY'],
+            ['type' => ''],
+        ]);
+        $this->assertStringContainsString($sentence, str_replace('&#039;', "'", $html));
+        $this->assertStringNotContainsString('template_blocked_part', $html);
+    }
+
+    public function test_the_raw_part_name_is_in_a_title_for_administrators_only()
+    {
+        $components = [['type' => 'BODY', 'text' => 'X_BODY'], ['type' => 'CAROUSEL', 'cards' => []]];
+
+        list($html) = $this->blockedPartHtml($components);
+        $this->assertStringContainsString('title="carousel"', $html);
+
+        $agent = factory(User::class)->create(['role' => User::ROLE_USER]);
+        $account = $this->createTestAccount();
+        $account->mailbox->users()->attach($agent->id);
+        $conversation = $this->pickerConversation($account, 'wamid.p4b');
+        $count = new \stdClass();
+        $this->bindListing($count, [$this->pageWith([$this->listingRow('blocked_one', $components)], null, null)]);
+        $response = $this->actingAs($agent)
+            ->get($this->url('/meta-whatsapp/conversation/' . $conversation->id . '/templates'));
+        $response->assertStatus(200);
+        $this->assertStringContainsString('X_BODY', $response->getContent());
+        $this->assertStringNotContainsString('title="carousel"', $response->getContent());
+    }
+
+    public function test_a_dutch_agent_sees_the_english_part_name()
+    {
+        list($html) = $this->blockedPartHtml([
+            ['type' => 'BODY', 'text' => 'X_BODY'],
+            ['type' => 'CAROUSEL', 'cards' => []],
+        ], null, 'nl');
+
+        $this->assertStringContainsString('a carousel', $html);
+        $this->assertStringNotContainsString('template_part_', $html);
+        $this->assertStringNotContainsString('template_blocked_part', $html);
     }
 
     public function test_picker_warns_with_pages_read_when_incomplete()

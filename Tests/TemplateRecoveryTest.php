@@ -345,6 +345,10 @@ class TemplateRecoveryTest extends TestCase
             'direction'       => WhatsAppMessage::DIRECTION_INBOUND,
             'status'          => WhatsAppMessage::STATUS_RECEIVED,
         ]);
+        // Changed for 3.7.0 (#76): the card has no number either; approved by Albert 2026-12-05
+        \App\CustomerChannel::where('customer_id', $thread->conversation->customer_id)->where('channel', WhatsAppAccount::CHANNEL)->delete();
+        WhatsAppMessage::where('wamid', 'wamid.bsuid1')->update(['created_at' => now()->subDay(), 'meta_sent_at' => now()->subDay()]);
+        Thread::where('id', $thread->id)->update(['created_at' => now()->subDay()]);
 
         Queue::fake();
         $admin = $this->makeAdminUser();

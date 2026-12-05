@@ -84,6 +84,24 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.7.0
+
+- **Una conversación en la que no ha entrado ningún mensaje se responde al número con el que está guardada** (#76). Borrar un canal quita el registro que el módulo tenía de sus mensajes, así que las conversaciones antiguas de ese canal no tienen ningún mensaje entrante en el que fijarse. Si después un agente había cambiado el cliente, la respuesta se rechazaba porque el cliente nuevo tenía varios números, o iba al único número del cliente nuevo. Con FreeScout 1.8.253 o posterior, ahora va al número con el que está guardada la conversación.
+- **Cambiar el cliente durante el tiempo de deshacer ya no desvía la respuesta** (#76). Cuando el último mensaje entrante no tenía número, la respuesta seguía el número del cliente anterior. Ahora va al número que escribió la última vez o, en una conversación en la que no ha entrado nada, al número con el que está guardada. Si no hay ni uno ni otro, no se envía, y la nota del agente dice que se ha cambiado el cliente y pide que la vuelva a enviar.
+- **«Cambiar Cliente» elige el número de la misma manera que la respuesta** (#76). Cuando el último mensaje entrante solo lleva un identificador de WhatsApp, el cambio mueve solo ese identificador, ya no el número de un mensaje anterior, y con FreeScout 1.8.253 o posterior vacía el número con el que está guardada la conversación en lugar de dejar ahí el anterior. Si volvéis a cambiar el cliente, el identificador vuelve, pero ese número queda vacío. Un último mensaje sin número ni identificador, como después de una petición de supresión, no mueve nada.
+- **Una plantilla va al número al que iría una respuesta** (#76), tanto desde el aviso de ventana caducada como desde la lista de plantillas. Antes iba al número más reciente registrado en la conversación, aunque el último mensaje entrante solo llevara un identificador de WhatsApp y el cliente se hubiera cambiado después. Cuando la ficha del cliente tiene varios números y la conversación no dice cuál, la plantilla no se envía y el aviso explica por qué.
+- **Cuando el selector rechaza un valor, dice qué campo y por qué** (#92): demasiado largo, con el máximo, o con caracteres que no se pueden enviar. Al volver el formulario, el campo queda marcado y el motivo se escribe debajo con la etiqueta que muestra el selector, como «Botón: Track order», así que dos botones de enlace se pueden distinguir.
+- **Una plantilla que el selector no puede enviar dice qué parte lo impide con palabras claras** (#92), como un botón «Copiar código» o un carrusel, en lugar del nombre interno de Meta. Los administradores ven el nombre de Meta al pasar el puntero por encima.
+- Una variable con un cero delante, como `{{01}}`, y una cabecera o un enlace con un texto fijo que ya llena el límite de Meta aparecen con el motivo y sin botón de enviar (#101). Antes el selector ofrecía un campo.
+- Cuando Meta rechaza una plantilla con uno de estos cinco errores de plantilla (132000, 132001, 132012, 132015, 132016), el agente lee que la plantilla puede haber cambiado en WhatsApp Manager desde que se ofreció, que tiene que enviarla desde la lista de plantillas tal como es ahora, y que si ya no está hace falta otra plantilla (#83). El administrador sigue recibiendo el registro del error.
+- Después del primer envío de una plantilla, todos los formularios de plantilla de la página esperan, no solo el que se ha pulsado (#91).
+
+Una cosa que quizá notéis: cuando el último mensaje entrante de una conversación solo lleva un identificador de WhatsApp y el cliente se ha cambiado durante el tiempo de deshacer, la respuesta ahora se rechaza con esa nota en lugar de ir al número del cliente anterior.
+
+Casi todo lo reportó [@MarkoD](https://github.com/MarkoD) en las #76, #83, #91, #92 y #101, y también propuso la nota sobre la Marketing Messages API del apartado [En Meta](#en-meta) (#100).
+
+No hace falta configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado hasta FreeScout 1.8.254, y con `master`.
+
 ## Novedades en la v3.6.0
 
 - **Las plantillas con variables con nombre creadas en WhatsApp Manager ya se pueden enviar desde el selector** (#83, #85). Manager pone nombre a las variables de la cabecera y del cuerpo, pero escribe la variable de un botón de enlace como `{{1}}`, y el selector mostraba todas esas plantillas, y cualquiera con una variable con nombre en la cabecera, como plantillas que aún no podía enviar. Ahora ofrece un campo para cada una y envía los valores de la cabecera y del cuerpo con su nombre y el del botón sin él, que es lo que Meta aceptó en un envío real.
@@ -107,22 +125,6 @@ Una cosa que quizá notéis: un canal con App ID y un token de acceso permanente
 
 Dos cambios pequeños en la base de datos, que solo añaden columnas, y el suelo de FreeScout sigue en la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
 
-## Novedades en la v3.4.0
-
-- **Las plantillas con variables con nombre ahora funcionan desde el selector** (#83). Una plantilla escrita como `Hola, {{nombre}}` no mostraba ningún campo y salía sin el valor. Ahora cada campo lleva el mismo nombre que le da Meta.
-- **El selector lee todas las plantillas aprobadas** (#84). Solo leía las 100 primeras entradas, y cada idioma cuenta como una, así que en una cuenta con muchas plantillas había algunas que no salían nunca, y nada lo decía. Ahora las lee página a página, hasta 1.000 entradas o 15 segundos, y avisa cuando la lista puede estar incompleta. Una lista leída se guarda dos minutos; **Actualizar la lista** vuelve a preguntar a Meta.
-- **Las variables de la cabecera y de los botones tienen campo propio** (#85): una variable de texto en la cabecera y la variable del final de un botón de URL. El ejemplo de Meta para cada campo sale en gris como pista y no se envía nunca: todos los valores los escribe el agente.
-- **Lo que el selector todavía no puede enviar, lo dice** (#85). Una plantilla con una imagen, un vídeo, un documento o una ubicación en la cabecera, una variable con nombre en la cabecera, un botón que el selector no puede rellenar, o variables que no puede leer con seguridad, sale en la lista con una línea que dice por qué, y sin botón de enviar.
-- **El servidor solo envía lo que la plantilla tiene.** El formulario del selector lleva una descripción firmada de cada plantilla, así que un valor para un campo que la plantilla no tiene se rechaza, y antes de poner nada en la cola se comprueban la longitud y los caracteres de cada valor.
-- **Los envíos de plantillas se esperan entre agentes** (#86). Cuando un agente envía una plantilla, los demás la ven aparecer en la conversación sin recargar la página, y sus botones de enviar esperan, diciendo quién la envió y cuándo, hasta que Meta la ha aceptado y ha pasado un minuto. Si Meta la rechaza, pueden volver a enviar enseguida. El botón de enviar también vuelve a desactivarse al primer clic: la política de seguridad de FreeScout bloqueaba el código que lo hacía.
-- **Una plantilla rechazada desde el banner ahora dice por qué** en la página de la conversación. Antes la página se recargaba y no pasaba nada.
-- **Un canal con unas credenciales que no se pueden leer se explica en todas partes** (#87): el selector, **Probar conexión**, **Suscribir webhook**, guardar el canal y las dos maneras de enviar una plantilla dicen qué hacer en lugar de una página de error, y una respuesta que ya estaba en la cola falla enseguida con una nota que dice que un administrador tiene que volver a introducir el token y el secreto.
-- **El secreto de la app ya no viaja en una URL** (#88). La comprobación del token lo envía en una cabecera, como ya hacían todas las demás peticiones.
-
-Cuatro cosas que quizá notaréis. Una página del selector abierta antes de actualizar no puede enviar: volved a abrirla. Ahora se quitan los espacios del principio y del final de los valores, y se rechaza un valor vacío, un salto de línea o más de cuatro espacios seguidos; el valor de un botón de URL se mide una vez codificado, así que los acentos y los emojis cuentan más. Una plantilla que Meta todavía no ha contestado bloquea otra hasta diez minutos, y una que ha esperado casi todo ese tiempo en una cola parada no se envía: el agente recibe una nota para que lo compruebe y la vuelva a enviar. Y si Meta tarda más de 15 segundos en contestar la primera página de plantillas, el selector muestra un error en lugar de esperar.
-
-No hace falta configurar nada, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
-
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## Compatibilidad con FreeScout
@@ -132,11 +134,13 @@ Las versiones anteriores están en la [página de releases](https://github.com/l
 | 1.10.0 y posteriores | 1.8.234 o superior |
 | hasta la 1.9.1 | cualquier 1.8.x |
 
+Probado hasta FreeScout 1.8.254, y con `master`.
+
 Desde la 1.10.0 el módulo usa la API de estados de conversación que FreeScout añadió en la 1.8.234, para que un estado aportado por otro módulo se entienda en lugar de quedar clasificado como desconocido. En versiones anteriores vuelve al comportamiento de siempre, que allí es exactamente el correcto, porque un núcleo sin esa API tampoco puede tener estados personalizados. No se rompe nada, y la pantalla de configuración del canal os dice qué ha encontrado.
 
 Ir por encima de la 1.8.234 vale la pena por su cuenta: las 1.8.235, 1.8.236 y 1.8.237 cierran problemas de seguridad del propio FreeScout. La propia 1.8.234 es también cuando el sanitizador de HTML de FreeScout empezó a admitir la etiqueta `<code>`; en cualquier versión anterior, el formato monoespaciado que este módulo renderiza para el texto entrante de WhatsApp (ver [Alcance de funcionalidades](#alcance-de-funcionalidades)) lo borra el core en silencio, no el módulo.
 
-**Antes de actualizar FreeScout por encima de la 1.8.253, actualizad este módulo.** La versión posterior a la 1.8.253 quita la columna `customers.channel_id`, que las versiones del módulo hasta la 3.2.0 todavía leen: en ese core la pantalla del derecho de supresión falla y cada fusión de clientes registra un error que no es cierto. Esta versión mide la base de datos en lugar de fiarse del número de versión, porque el actualizador de FreeScout sustituye los archivos antes de ejecutar las migraciones, y funciona a ambos lados. La misma versión ensancha los identificadores de WhatsApp a 191 caracteres, y el módulo usa esa anchura en cuanto la columna la tiene.
+**Antes de actualizar FreeScout por encima de la 1.8.253, actualizad este módulo.** FreeScout 1.8.254 quita la columna `customers.channel_id`, que las versiones del módulo hasta la 3.2.0 todavía leen: en ese core la pantalla del derecho de supresión falla y cada fusión de clientes registra un error que no es cierto. Esta versión mide la base de datos en lugar de fiarse del número de versión, porque el actualizador de FreeScout sustituye los archivos antes de ejecutar las migraciones, y funciona a ambos lados. La misma versión ensancha los identificadores de WhatsApp a 191 caracteres, y el módulo usa esa anchura en cuanto la columna la tiene.
 
 ## Instalación
 
@@ -235,6 +239,14 @@ Desde **App Dashboard → WhatsApp → Configuration → Webhook**:
 > La URL del webhook debe ser pública, accesible por HTTPS y con certificado válido. Meta no acepta certificados autofirmados.
 
 Cuando la configuración es correcta, un mensaje enviado al número de WhatsApp creará una conversación en el buzón asociado.
+
+**No os deis de alta todavía en la Marketing Messages API.** El módulo aún no envía por ella:
+
+- el módulo envía todas las plantillas por `/messages`, así que por ahora el alta no aporta nada;
+- después del alta, Meta comparte por defecto la actividad de los mensajes (estado de entrega, leído, clicado) ([Onboarding](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/onboarding)); se puede desactivar en la configuración de la cuenta de WhatsApp Business;
+- si la cuenta ya está dada de alta, dejad `disable_marketing_messages_on_cloud_api` desactivado: cuando está activado, `/messages` rechaza las plantillas de marketing con el error 131063, y todas las plantillas de marketing que se enviaran desde FreeScout fallarían ([Send marketing messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/send-marketing-messages)).
+
+Esta nota desaparecerá con la versión que envíe por la Marketing Messages API.
 
 ## Funcionamiento diario
 

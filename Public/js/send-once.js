@@ -1,7 +1,9 @@
 /**
  * Issue #86. A template form carrying data-metawhatsapp-send-once is posted
- * once: the first submit marks the form and disables its submit button, any
- * later submit of the same form is cancelled.
+ * once per page: the first submit marks every send-once form then on the page and
+ * disables all their submit buttons, and any later submit of any of them is
+ * cancelled (#91: the server guard is per conversation, so a second template
+ * clicked on the same page is held back here too).
  *
  * This used to be an inline onsubmit attribute, which FreeScout's
  * Content-Security-Policy (script-src 'self' 'nonce-...') blocks, so the
@@ -191,15 +193,20 @@
         }
 
         form.setAttribute('data-metawhatsapp-sent', '1');
-
-        var button = form.querySelector('button[type=submit]');
-        if (button) {
-            // After the event has finished: disabling a button during its own
-            // click can stop the browser from submitting the form at all.
-            setTimeout(function () {
-                button.disabled = true;
-            }, 0);
+        var forms = document.querySelectorAll('form[data-metawhatsapp-send-once]');
+        for (var i = 0; i < forms.length; i++) {
+            forms[i].setAttribute('data-metawhatsapp-sent', '1');
         }
+        // After the event has finished: disabling a button during its own
+        // click can stop the browser from submitting the form at all.
+        setTimeout(function () {
+            for (var i = 0; i < forms.length; i++) {
+                var buttons = forms[i].querySelectorAll('button[type=submit]');
+                for (var j = 0; j < buttons.length; j++) {
+                    buttons[j].disabled = true;
+                }
+            }
+        }, 0);
     });
 
     // Back-forward cache: the page comes back exactly as it was left, with
