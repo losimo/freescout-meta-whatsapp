@@ -2,8 +2,8 @@
 
 namespace Modules\MetaWhatsApp\Support;
 
+use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
-use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 
 /**
  * The blue tick on the customer's last message, once the agent's reply has
@@ -22,12 +22,39 @@ use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
  */
 class ReadReceipt
 {
-    public static function markLastInbound(WhatsAppApiClient $client, int $conversationId): void
+    /**
+     * Marked through the account that RECEIVED the message, not the one that
+     * sent the reply (#103). After a conversation moves mailbox the reply
+     * leaves through the new account, and Meta refuses to mark another
+     * account's message as read, so the tick silently stopped.
+     *
+     * $clientFor builds a client for a given account; the jobs pass their own
+     * apiClient() seam. When the receiving account is gone, switched off or
+     * has unreadable credentials nothing is marked and nothing is thrown: the
+     * reply has already left and counts as sent.
+     *
+     * @param callable $clientFor function (WhatsAppAccount): WhatsAppApiClient
+     */
+    public static function markLastInbound(callable $clientFor, int $conversationId): void
     {
-        $last = WhatsAppMessage::lastInbound($conversationId);
+        // Runs after OutboundRecord::sent(): nothing thrown here may fail or
+        // retry the job, or the reply that already left would be sent again.
+        try {
+            $last = WhatsAppMessage::lastInbound($conversationId);
 
-        if ($last && $last->wamid) {
-            $client->markAsRead($last->wamid);
+            if (!$last || !$last->wamid) {
+                return;
+            }
+
+            $receiving = WhatsAppAccount::find($last->account_id);
+
+            if (!$receiving || !$receiving->is_active || !$receiving->credentialsAreReadable()) {
+                return;
+            }
+
+            $clientFor($receiving)->markAsRead($last->wamid);
+        } catch (\Throwable $e) {
+            return;
         }
     }
 }

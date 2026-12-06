@@ -108,15 +108,7 @@
 
                                 @foreach($template['fields'] as $field)
                                     <div class="form-group{{ isset($template['failed_field']) && $template['failed_field'] === $field['id'] ? ' has-error' : '' }}">
-                                        @if($field['slot'] === 'header')
-                                            @php($label = __('metawhatsapp::metawhatsapp.template_field_header'))
-                                        @elseif($field['slot'] === 'button')
-                                            @php($label = __('metawhatsapp::metawhatsapp.template_field_button', ['text' => (string) $field['button_text']]))
-                                        @elseif($template['format'] === 'named')
-                                            @php($label = $field['key'])
-                                        @else
-                                            @php($label = __('metawhatsapp::metawhatsapp.template_variable_label', ['n' => $field['key']]))
-                                        @endif
+                                        @php($label = \Modules\MetaWhatsApp\Support\TemplateFieldLabel::for($field, $template['format'], $field['slot'] === 'button' ? (string) $field['button_text'] : null))
                                         <label>{{ $label }}</label>
                                         <input type="text" name="values[{{ $field['slot'] }}][{{ $field['slot'] === 'button' ? $field['button_index'] : $field['key'] }}]" class="form-control" required maxlength="{{ $field['max_length'] }}" value="{{ $template['refill'][$field['id']] ?? '' }}"@if($field['example'] !== null && $field['example'] !== '') placeholder="{{ $field['example'] }}"@endif>
                                         @if(isset($template['failed_field']) && $template['failed_field'] === $field['id'] && !empty($template['failed_problem']))

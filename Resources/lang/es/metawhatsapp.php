@@ -104,11 +104,12 @@ return [
     'template_sent'                => 'Mensaje de plantilla encolado para su envío.',
     'template_not_configured'      => 'Esta cuenta de WhatsApp no tiene ninguna plantilla de recuperación configurada.',
     'template_no_phone'            => 'No se ha podido resolver ningún número de teléfono para esta conversación.',
-    'template_several_numbers'     => 'No se ha enviado ninguna plantilla: este cliente tiene más de un número de WhatsApp en su ficha y la conversación no dice a cuál hay que escribir. Dejad solo el número correcto en su ficha.',
-    'template_several_numbers_notice' => 'Este cliente tiene más de un número de WhatsApp en su ficha y esta conversación no dice a cuál hay que escribir, así que desde aquí no se puede enviar ninguna plantilla. Dejad solo el número correcto en su ficha.',
+    'template_several_numbers'     => 'No se ha enviado ninguna plantilla: este cliente tiene más de un número de WhatsApp en su ficha y la conversación no dice a cuál hay que escribir. Cuando el cliente vuelva a escribir desde el número que hay que usar, podréis responderle allí: con una respuesta normal mientras su ventana de 24 horas esté abierta, o con una plantilla cuando se haya cerrado.',
+    'template_several_numbers_notice' => 'Este cliente tiene más de un número de WhatsApp en su ficha y esta conversación no dice a cuál hay que escribir, así que desde aquí no se puede enviar ninguna plantilla. Cuando el cliente vuelva a escribir desde el número que hay que usar, podréis responderle allí: con una respuesta normal mientras su ventana de 24 horas esté abierta, o con una plantilla cuando se haya cerrado.',
     'template_no_phone_notice'     => 'Este contacto no tiene teléfono registrado, solo su ID de WhatsApp. Meta acepta un ID de WhatsApp como destinatario de un mensaje; este módulo de momento solo envía a números de teléfono, así que la plantilla de recuperación no puede salir desde aquí.',
     'template_window_open'         => 'La ventana del cliente ha vuelto a abrirse: envía una respuesta normal en vez de una plantilla de pago.',
     'template_already_sent'        => 'Se ha enviado una plantilla para esta conversación y todavía está pendiente: puede que Meta aún no la haya aceptado, o se envió hace menos de un minuto. Revisad la conversación antes de enviar otra.',
+    'template_try_again'           => 'No se ha enviado la plantilla: otra persona estaba modificando esta conversación en ese mismo momento. Volved a intentarlo.',
     'template_pending_line'        => 'Plantilla enviada por :user a las :time.',
     'template_pending_line_no_user' => 'Plantilla enviada a las :time.',
     'template_unconfirmed_line'    => 'La plantilla anterior, enviada por :user a las :time, aún no está confirmada. Comprobadlo con el cliente antes de enviar otra.',
@@ -164,8 +165,10 @@ return [
     'failed_note_message'         => 'un mensaje sin texto',
 
     // Issue #59: el numero del remitente esta en mas de una ficha de cliente.
-    'not_sent_several_numbers'    => 'No se ha enviado nada a WhatsApp: este cliente tiene más de un número de WhatsApp en su ficha y esta conversación no tiene ningún mensaje entrante que diga a cuál hay que responder. Vuestra respuesta está aquí en FreeScout, pero el cliente no la ha recibido. Abrid la conversación que ha empezado el cliente, o dejad solo el número correcto en su ficha.',
+    'not_sent_several_numbers'    => 'No se ha enviado nada a WhatsApp: este cliente tiene más de un número de WhatsApp en su ficha y esta conversación no tiene ningún mensaje entrante que diga a cuál hay que responder. Vuestra respuesta está aquí en FreeScout, pero el cliente no la ha recibido. Cuando el cliente vuelva a escribir desde el número que hay que usar, volved a enviarla.',
     'not_sent_customer_changed'   => 'Mientras se enviaba esta respuesta se ha cambiado el cliente de la conversación, y por eso no se ha enviado. Volved a enviarla si todavía tiene que salir.',
+    // #76, 3.7.1: the last inbound message gave a business-scoped ID and no number.
+    'not_sent_id_only'            => 'No se ha enviado nada a WhatsApp: el último mensaje del cliente solo traía su ID de WhatsApp, no un número de teléfono, y este módulo de momento solo envía a números de teléfono. Vuestra respuesta está aquí en FreeScout, pero el cliente no la ha recibido. Volved a enviarla cuando llegue un mensaje del cliente con su número de teléfono.',
     // Issue #60: Meta dice que el contacto ha cambiado de numero.
     'contact_number_changed'      => 'WhatsApp nos ha dicho que este contacto ha cambiado de número de teléfono. El enlace del canal y esta conversación se han movido al número nuevo, así que las respuestas de aquí le siguen llegando. Ninguno de los dos números se escribe en esta nota, porque una nota es uno de los pocos sitios donde una petición de supresión no puede llegar.',
     'contact_moved_to_customer'   => 'El contacto de WhatsApp de esta conversación ahora es del cliente al que se ha movido, así que sus siguientes mensajes llegan a este cliente y las respuestas de aquí siguen yendo al número que escribió. El cliente anterior conserva su lista de teléfonos y sus otras conversaciones. Ningún número se escribe en esta nota, porque una nota es uno de los pocos sitios donde una petición de supresión no puede llegar.',

@@ -3,6 +3,9 @@
 namespace Modules\MetaWhatsApp\Support;
 
 use App\Thread;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 
 /**
@@ -114,7 +117,35 @@ class OutboundFailure
             $pending->wamid = self::syntheticWamid($thread, $attachmentId);
             $pending->save();
         } else {
-            WhatsAppMessage::firstOrCreate(['wamid' => self::syntheticWamid($thread, $attachmentId)], $values);
+            $wamid = self::syntheticWamid($thread, $attachmentId);
+
+            // Two runs of one reply can both fail before begin() and both
+            // miss on the lookup inside firstOrCreate; the second insert hits
+            // the unique wamid. That run recorded it and writes the note, so
+            // this one stops quietly. Any other error is thrown on without
+            // the database's message, which spells out the phone. The insert
+            // runs in its own transaction, a savepoint when the caller has
+            // one open, as in OutboundRecord::begin(): on PostgreSQL a failed
+            // statement aborts the transaction around it.
+            try {
+                DB::transaction(function () use ($wamid, $values) {
+                    WhatsAppMessage::firstOrCreate(['wamid' => $wamid], $values);
+                });
+            } catch (QueryException $e) {
+                if (!OutboundRecord::isDuplicateKey($e)) {
+                    // No previous exception: the worker's log line would
+                    // print its message, bindings and all.
+                    throw new \RuntimeException('[MetaWhatsApp] Could not write the failed row: ' . Logger::describe($e));
+                }
+
+                Log::debug('[MetaWhatsApp] Another run already recorded this failed send: no second note', [
+                    'account_id'    => $accountId,
+                    'thread_id'     => $thread->id,
+                    'attachment_id' => $attachmentId,
+                ]);
+
+                return;
+            }
         }
 
         // The note also reopens the conversation, inside noteRefusal(): an

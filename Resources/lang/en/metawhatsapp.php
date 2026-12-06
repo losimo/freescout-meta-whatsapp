@@ -104,11 +104,12 @@ return [
     'template_sent'                => 'Template message queued for sending.',
     'template_not_configured'      => 'No recovery template is configured for this WhatsApp account.',
     'template_no_phone'            => 'No phone number could be resolved for this conversation.',
-    'template_several_numbers'     => 'No template was sent: this customer has more than one WhatsApp number on their record and the conversation does not say which one to write to. Leave only the right number on their record.',
-    'template_several_numbers_notice' => 'This customer has more than one WhatsApp number on their record and this conversation does not say which one to write to, so a template can\'t be sent from here. Leave only the right number on their record.',
+    'template_several_numbers'     => 'No template was sent: this customer has more than one WhatsApp number on their record and the conversation does not say which one to write to. Once the customer writes again from the number to use, you can answer them there: with a normal reply while their 24-hour window is open, or with a template after it closes.',
+    'template_several_numbers_notice' => 'This customer has more than one WhatsApp number on their record and this conversation does not say which one to write to, so a template can\'t be sent from here. Once the customer writes again from the number to use, you can answer them there: with a normal reply while their 24-hour window is open, or with a template after it closes.',
     'template_no_phone_notice'     => 'This contact has no phone number on file, only their WhatsApp ID. Meta accepts a WhatsApp ID as a message recipient; this module only sends to phone numbers so far, so the recovery template cannot go out from here.',
     'template_window_open'         => 'The customer window is open again - send a normal reply instead of a paid template.',
     'template_already_sent'        => 'A template was sent for this conversation and is still pending: Meta may not have accepted it yet, or it was sent less than a minute ago. Before sending another, check the conversation.',
+    'template_try_again'           => 'The template was not sent: someone else was changing this conversation at the same moment. Please try again.',
     'template_pending_line'        => 'Template sent by :user at :time.',
     'template_pending_line_no_user' => 'Template sent at :time.',
     'template_unconfirmed_line'    => 'The previous template, sent by :user at :time, is still unconfirmed. Check with the customer before sending another one.',
@@ -165,8 +166,10 @@ return [
     'failed_note_message'         => 'a message with no text',
 
     // Issue #59: the sender's number is on more than one customer record.
-    'not_sent_several_numbers'    => 'Nothing was sent to WhatsApp: this customer has more than one WhatsApp number on their record and this conversation has no incoming message to say which one to answer. Your reply is here in FreeScout, but the customer has not received it. Open the conversation the customer started, or leave only the right number on their record.',
+    'not_sent_several_numbers'    => 'Nothing was sent to WhatsApp: this customer has more than one WhatsApp number on their record and this conversation has no incoming message to say which one to answer. Your reply is here in FreeScout, but the customer has not received it. Once the customer writes again from the number to use, send it again.',
     'not_sent_customer_changed'   => 'The customer was changed while this reply was being sent, so it was not sent. Send it again if it should still go out.',
+    // #76, 3.7.1: the last inbound message gave a business-scoped ID and no number.
+    'not_sent_id_only'            => 'Nothing was sent to WhatsApp: the customer\'s last message came with their WhatsApp ID only, not a phone number, and this module only sends to phone numbers so far. Your reply is here in FreeScout, but the customer has not received it. Send it again once a message from the customer arrives with their phone number.',
     // Issue #60: Meta says the contact changed their phone number.
     'contact_number_changed'      => 'WhatsApp has told us this contact changed their phone number. The channel link and this conversation have been moved to the new one, so replies here still reach them. Neither number is written in this note, because a note is one of the few places a right-of-erasure request cannot reach.',
     'contact_moved_to_customer'   => 'The WhatsApp contact of this conversation now belongs to the customer it was moved to, so their next messages arrive on this customer and replies here still go to the number that wrote. The previous customer keeps their phone list and their other conversations. No number is written in this note, because a note is one of the few places a right-of-erasure request cannot reach.',

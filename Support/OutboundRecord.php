@@ -3,6 +3,8 @@
 namespace Modules\MetaWhatsApp\Support;
 
 use App\Thread;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
 
@@ -73,20 +75,71 @@ class OutboundRecord
      * Meta gives one, and it travels with the send as
      * `biz_opaque_callback_data`, so the status webhook can name the row even
      * when the answer to the send itself never arrived.
+     *
+     * The reservation is send_key, which holds the same value and is never
+     * rewritten (#98). The wamid alone was not enough: learning Meta's id
+     * replaced it, and a second run of the same reply that reached this
+     * insert afterwards wrote a second row and sent the reply again.
+     *
+     * Returns null when the insert hit the unique key: another run of this
+     * reply owns the send, and the caller sends nothing. A debug line says
+     * so, without the number. Any other failure of the insert is thrown
+     * again without the database's message, which spells out every bound
+     * value, the phone among them, and would reach laravel.log through the
+     * worker.
+     *
+     * The insert runs in its own transaction, a savepoint when the caller
+     * has one open: on PostgreSQL a failed statement aborts the transaction
+     * around it, and the duplicate key is an answer here, not an error, so
+     * whatever the caller runs next must still work.
      */
-    public static function begin(int $accountId, Thread $thread, string $toPhone, string $category, ?int $attachmentId = null): WhatsAppMessage
+    public static function begin(int $accountId, Thread $thread, string $toPhone, string $category, ?int $attachmentId = null): ?WhatsAppMessage
     {
-        return WhatsAppMessage::create([
-            'wamid'           => self::pendingWamid($thread->id, $attachmentId),
-            'account_id'      => $accountId,
-            'conversation_id' => $thread->conversation_id,
-            'thread_id'       => $thread->id,
-            'attachment_id'   => $attachmentId,
-            'contact_phone'   => $toPhone,
-            'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
-            'category'        => $category,
-            'status'          => WhatsAppMessage::STATUS_SENDING,
-        ]);
+        $key = self::pendingWamid($thread->id, $attachmentId);
+
+        try {
+            return DB::transaction(function () use ($key, $accountId, $thread, $toPhone, $category, $attachmentId) {
+                return WhatsAppMessage::create([
+                    'wamid'           => $key,
+                    'send_key'        => $key,
+                    'account_id'      => $accountId,
+                    'conversation_id' => $thread->conversation_id,
+                    'thread_id'       => $thread->id,
+                    'attachment_id'   => $attachmentId,
+                    'contact_phone'   => $toPhone,
+                    'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
+                    'category'        => $category,
+                    'status'          => WhatsAppMessage::STATUS_SENDING,
+                ]);
+            });
+        } catch (QueryException $e) {
+            if (!self::isDuplicateKey($e)) {
+                // No previous exception: the worker's log line would print
+                // its message, bindings and all.
+                throw new \RuntimeException('[MetaWhatsApp] Could not write the outbound row: ' . Logger::describe($e));
+            }
+
+            Log::debug('[MetaWhatsApp] Another run already owns this send: not sent again', [
+                'account_id'    => $accountId,
+                'thread_id'     => $thread->id,
+                'attachment_id' => $attachmentId,
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
+     * MySQL and MariaDB say 1062; PostgreSQL says SQLSTATE 23505. Also asked
+     * by OutboundFailure::record(), whose synthetic wamid races the same way.
+     */
+    public static function isDuplicateKey(QueryException $e): bool
+    {
+        $info = is_array($e->errorInfo) ? $e->errorInfo : [];
+
+        return (int) ($info[1] ?? 0) === 1062
+            || (string) ($info[0] ?? '') === '23505'
+            || (string) $e->getCode() === '23505';
     }
 
     /**
@@ -123,6 +176,54 @@ class OutboundRecord
         $fresh = $row->fresh();
         if ($fresh) {
             $row->setRawAttributes($fresh->getAttributes(), true);
+        }
+    }
+
+    /**
+     * Meta accepted the send and sent() threw while recording it (#77). The
+     * row stays `sending`, so the send is not repeated; what is left is
+     * telling the agent, which noteIfUnconfirmed() does once the row is
+     * older than IN_FLIGHT_SECONDS. The job therefore releases itself for
+     * longer than that and does not throw: the worker's own retry comes
+     * within seconds, finds the row too young and stays silent, and the
+     * exception would carry the database's message, phone and Meta's id
+     * included, to laravel.log. A release on the job's last attempt is
+     * failed by the worker when it is picked up again, and failed() tells
+     * the agent through the same check.
+     *
+     * This is the log line of that path: ids only.
+     */
+    public static function notRecorded(WhatsAppMessage $row, \Throwable $e): void
+    {
+        Log::error('[MetaWhatsApp] Meta accepted the send but recording it failed: not sent again; the retry tells the agent if the send is still unconfirmed', [
+            'account_id'    => $row->account_id,
+            'thread_id'     => $row->thread_id,
+            'attachment_id' => $row->attachment_id,
+            'row_id'        => $row->id,
+            'error'         => Logger::describe($e),
+        ]);
+    }
+
+    /**
+     * Puts a job whose send notRecorded() logged back on the queue, for
+     * longer than IN_FLIGHT_SECONDS, so its retry finds the row old enough
+     * to tell the agent.
+     *
+     * The database that failed in sent() can fail here too: the database
+     * queue's release() deletes the job and inserts it again, and the
+     * insert's error spells out the serialized job, phone included. That
+     * error is thrown on as another one, with no previous exception, so the
+     * worker's log line never prints it. Whether the job survives is up to
+     * the queue; only what reaches the log is decided here.
+     *
+     * @param \Illuminate\Contracts\Queue\ShouldQueue $job a queued job using InteractsWithQueue
+     */
+    public static function putBack($job): void
+    {
+        try {
+            $job->release(self::IN_FLIGHT_SECONDS + 5);
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('[MetaWhatsApp] Could not put the job back on the queue: ' . Logger::describe($e));
         }
     }
 

@@ -84,6 +84,25 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.7.2
+
+- **Una respuesta o una plantilla se rechaza cuando el último mensaje del cliente solo traía su identificador de WhatsApp** (#76), se haya cambiado el cliente o no. Antes iba al número de la ficha del cliente, aunque nada ligaba ese número con la persona que había escrito. La nota de la respuesta dice que el último mensaje no traía ningún número de teléfono y pide que la volváis a enviar cuando llegue un mensaje del cliente con su número; el aviso de ventana caducada dice que el contacto solo tiene su identificador de WhatsApp y no muestra ningún botón de enviar. Un último mensaje vaciado después de una petición de supresión recibe la nota habitual de un contacto sin número de teléfono.
+- **Las notas de un cliente con varios números ya no os piden que quitéis uno** (#76), algo que FreeScout no deja hacer a ningún agente. Dicen que volváis a enviar la respuesta cuando el cliente vuelva a escribir desde el número que hay que usar o, si es una plantilla, que podréis responderle allí.
+- **El selector de plantillas nombra el campo rechazado con la etiqueta que muestra** (#92), como «Encabezado» o «Variable 1» en lugar de `{{1}}`, y un valor hecho solo de espacios ahora marca su campo.
+- **Los ticks azules vuelven a funcionar después de mover una conversación a otro buzón** (#103). La confirmación de lectura pasaba por la cuenta del buzón nuevo, y Meta no la acepta para un mensaje que recibió otra cuenta, así que no funcionaban desde la 3.5.0; ahora pasa por la cuenta que recibió el mensaje.
+- **Una respuesta, un archivo o una plantilla ya no sale dos veces cuando se solapan dos ejecuciones del mismo envío** (#98). El lugar que reserva un envío ahora dura tanto como su fila, y la ejecución que lo encuentra ocupado termina sin enviar. Hacían falta dos workers de la cola, o un worker atascado cuyo trabajo se volvía a recoger; el planificador del propio FreeScout ejecuta uno solo.
+- **El número de teléfono del cliente ya no llega a `laravel.log` en dos casos** (#98, #77): cuando dos ejecuciones de la misma respuesta compiten, porque el error de clave duplicada de la base de datos lo llevaba, y cuando falla registrar la aceptación de Meta, porque el identificador del mensaje de Meta lo lleva.
+- **Dos sitios más ya no escriben el número del cliente en `laravel.log`** (#98, #77): un envío fallido que registran dos ejecuciones a la vez, donde el error de clave duplicada de la base de datos lo llevaba (la segunda ejecución ahora termina sin ruido, porque la otra escribe la nota), y un trabajo que no se pudo volver a poner en la cola, cuyo error llevaba el trabajo serializado (ahora se vuelve a lanzar sin esa parte).
+- **Cuando Meta ha aceptado un envío y el módulo no ha podido registrarlo, el agente ahora recibe la nota «no confirmado»** (#77) en lugar de silencio. No se vuelve a enviar nada, y la nota llega con el reintento, aproximadamente un minuto después.
+- **Dos envíos de plantilla a la misma conversación en el mismo instante ya no pueden salir los dos** (#91), tanto si los hacen dos agentes como dos formularios. El segundo se rechaza como pendiente. En el caso raro de que la conversación siga ocupada demasiado tiempo (un interbloqueo, o una espera que se agota), el agente lee «No se ha enviado la plantilla: otra persona estaba modificando esta conversación en ese mismo momento. Volved a intentarlo.»
+- El gancho de la respuesta ya no pone el texto en el pie del primer archivo cuando el texto ya tiene su fila de una ejecución anterior que no vio ningún archivo (#98).
+
+Una cosa que quizá notéis: los agentes verán más rechazos que antes, también en conversaciones en las que nadie ha cambiado el cliente. Cada rechazo dice por qué.
+
+Lo reportó [@MarkoD](https://github.com/MarkoD) en las #76, #92, #103, #98, #91 y #77.
+
+No hay que configurar nada, hay un cambio en la base de datos que solo añade una columna y su índice único (FreeScout lo aplica al actualizar), y el FreeScout mínimo sigue siendo la 1.8.234. Probado hasta FreeScout 1.8.254, y con `master`, sobre MySQL 8.
+
 ## Novedades en la v3.7.0
 
 - **Una conversación en la que no ha entrado ningún mensaje se responde al número con el que está guardada** (#76). Borrar un canal quita el registro que el módulo tenía de sus mensajes, así que las conversaciones antiguas de ese canal no tienen ningún mensaje entrante en el que fijarse. Si después un agente había cambiado el cliente, la respuesta se rechazaba porque el cliente nuevo tenía varios números, o iba al único número del cliente nuevo. Con FreeScout 1.8.253 o posterior, ahora va al número con el que está guardada la conversación.
@@ -111,19 +130,6 @@ No hace falta configurar nada, no hay cambios en la base de datos, y el FreeScou
 Lo reportó [@MarkoD](https://github.com/MarkoD), que además probó el caso de Manager con una cuenta real.
 
 No hace falta configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
-
-## Novedades en la v3.5.0
-
-- **Al cliente solo le llega la respuesta que acabáis de enviar** (#89). Una respuesta anterior sin registro de envío volvía a salir la siguiente vez que alguien escribía en la conversación: después de borrar un canal y volver a crearlo, todo el historial del agente en las conversaciones antiguas; y una respuesta rechazada con el canal apagado, o con el cliente sin número o con varios números, salía tarde con la siguiente. Ahora una respuesta sale cuando se escribe, o no sale: ya no vuelve más tarde con otra.
-- **Una respuesta rechazada con el canal apagado se queda rechazada.** Cuando el canal vuelve, no sale sola; la nota del agente lo dice y pide que se vuelva a enviar.
-- **Una conversación movida entre buzones se responde por el número que toca.** La respuesta sale por el canal del buzón donde está la conversación cuando sale, y una conversación de WhatsApp en un buzón que ya no tiene canal recibe una nota en lugar de una respuesta que parece enviada. Una conversación de chat de otro módulo movida a un buzón de WhatsApp no se responde por WhatsApp.
-- **El panel de salud dice la verdad sobre el token de acceso** (#88, #94). "No caduca" solo aparece cuando Meta lo ha dicho. Si Meta rechaza la comprobación, la página muestra el mensaje de Meta y el panel dice que el token todavía no se ha confirmado; si Meta dice que el token no es válido, el panel lo dice y pide uno nuevo.
-- **Un agente que encuentra credenciales ilegibles recibe la indicación de avisar a un administrador** (#87), en lugar de enviarlo a una página de configuración que solo puede abrir un administrador.
-- Correcciones pequeñas: un marcador de plantilla con espacios dentro de las llaves, como `{{ nombre }}`, o un `{{1}}` repetido, aparece en la lista con el motivo y sin botón de enviar (#83): Meta lee el primero como texto, y WhatsApp Manager no acepta el segundo; y una readmisión ya no se anota como error cuando Meta envía el estado con espacios (#66).
-
-Una cosa que quizá notéis: un canal con App ID y un token de acceso permanente muestra *Todavía no se ha confirmado con Meta* hasta que lo guardéis una vez después de actualizar, porque nada de lo que había guardado distingue un token permanente de una comprobación que falló.
-
-Dos cambios pequeños en la base de datos, que solo añaden columnas, y el suelo de FreeScout sigue en la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
 
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

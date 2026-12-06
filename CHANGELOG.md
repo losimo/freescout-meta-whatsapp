@@ -4,6 +4,44 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.7.2 (date set at publishing)
+
+The third digit: a reply or template is refused when the customer's last message came with a WhatsApp ID only, instead of going to the number on their record, and the blue ticks work again after a conversation moves mailbox. A reply, file or template goes out once when two runs of the same send overlap, a send Meta accepted but the module could not record now tells the agent, and the customer's phone number stays out of `laravel.log` in those cases. Nothing to configure, one migration that only adds a column and its unique index, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.253, 1.8.254 and `master`, all on MySQL 8.
+
+### Replies and templates
+
+- **Behaviour change**: when the customer's last incoming message came with their WhatsApp ID (BSUID) only and no phone number, the reply and every template are now refused, whether or not the customer was changed (#76). Until now the customer's record decided, so a record with one number got the reply even though nothing tied that number to the person who wrote. The reply gets its own note: "Nothing was sent to WhatsApp: the customer's last message came with their WhatsApp ID only, not a phone number, and this module only sends to phone numbers so far. Your reply is here in FreeScout, but the customer has not received it. Send it again once a message from the customer arrives with their phone number." It also gets its own line in FreeScout's log, at error level. A template, from the expired-window banner or from the template list, is refused as having no phone number, and the banner shows its existing notice for a contact known only by their WhatsApp ID, with no send button. Agents will see more refusals than before, also in conversations where nobody changed the customer.
+- When the customer was changed during the undo delay and the last incoming message carries only a WhatsApp ID, the note is the WhatsApp ID one above, no longer the one saying the customer was changed.
+- A last incoming message emptied by the right-of-erasure screen, with neither a number nor an ID, is refused with the usual note for a contact with no phone number, whatever the customer's record holds.
+- The texts for a customer with several numbers no longer ask the agent to leave only the right number on the record, which nothing in FreeScout lets an agent do (#76). The reply's note says to send it again once the customer writes again from the number to use. The template refusal and the expired-window banner say that, once the customer writes again from that number, they can be answered there: with a normal reply while their 24-hour window is open, or with a template after it closes. The several-numbers case is now reached only by a conversation with no incoming message, so its note and log line, which say the conversation has no incoming message, are now always right.
+
+### Template picker
+
+- The message at the top of the page names a refused field as the picker labels it (#92): "Header", "Variable 1", or the variable's name, such as "first_name", instead of `{{1}}` or `{{first_name}}`. A link button's field is still "the link". The picker and the message now take the label from the same place.
+- A value made only of spaces now marks its field when the form comes back (#92). The message is still "Fill in every field before sending.", and nothing is written under the field.
+
+### Read receipts
+
+- **Fix**: after a conversation was moved to another WhatsApp mailbox, the customer's last message was no longer marked as read, so the blue ticks stopped (#103). Broken since 3.5.0, when replies started leaving through the mailbox the conversation is in when they go out. The reply leaves through the account of the mailbox the conversation is in, and the read receipt went through that account too, which Meta refuses for a message another account received; the error is ignored on purpose, so nothing showed. The read receipt now goes through the account that received the message. When that account has been deleted, is switched off or has unreadable credentials, nothing is marked and the reply still counts as sent, and nothing thrown while marking can make the job fail or send the reply again.
+
+### Sending once
+
+- **Fix**: a reply, a file or a template could go out twice when two runs of the same send overlapped (#98). A send held its place with a temporary message ID, and that ID was replaced by Meta's once Meta accepted the send, which freed the place for a second run that started meanwhile. The row now keeps the reservation in a new column, `send_key`, with a unique index, for as long as the row exists. A run that finds the place taken ends without sending. It took two queue workers, or a worker that stalled and had its job picked up again, to get there; FreeScout's own scheduler runs one.
+- **Fix**: the customer's phone number could reach `laravel.log` when two runs of the same reply raced (#98). The run that lost threw the database's duplicate-key error, and its text carried the number. It now ends quietly, with a debug line holding the account, thread and attachment ids and no number. Any other database error on that insert is rethrown with the number left out.
+- **Fix**: two more places could put the customer's number in `laravel.log` (#98, #77). When two runs of one reply both failed before their row was written, the second insert hit the unique key and its error spelled out the number; that run now ends quietly with a debug line, since the other one recorded the failure and writes the note, and any other error on that insert is rethrown with the number left out. And when putting a job back on the queue failed after Meta had accepted its send, the queue's insert error, which carries the serialized job, was logged; it is now rethrown as another error without the previous one, so only its class and code reach the log.
+- **Fix**: the reply hook no longer puts the text in the first file's caption when the text already has its row from an earlier run that saw no file (#98).
+- **Fix**: when Meta accepted a send and the module then failed to record it, the job threw an error whose text carried Meta's message ID, which carries the number, and the agent was told nothing (#77). The job now logs one error line (account, thread, attachment and row ids, and the error's class and code when it is a database error; no number and no Meta ID), is released for 65 seconds, and does not send again. The retry finds the row still unconfirmed and writes the existing note: "The module could not confirm whether this reply reached the customer..." If it was the last attempt, the worker marks the job failed on its next pickup and the note is written there instead, once.
+- **Fix**: two template sends for the same conversation at the same instant, from two agents or two forms, could both go out (#91). The template send now checks for a pending template and writes its audit thread inside one transaction that first locks the conversation's row. The second send waits for the first, finds it pending and is refused as before. The push to other agents' screens and the queued job now happen after the commit.
+- A new text, when a template send finds the conversation busy (#91), for example while a customer change holds its row, and the wait runs out: "The template was not sent: someone else was changing this conversation at the same moment. Please try again." The log gets a warning with the conversation id. Nothing was written or queued, so sending it again is safe.
+
+### Database
+
+- One migration adds `send_key` (nullable, 100 characters) to `meta_whatsapp_messages`, with a unique index, and only adds: rows that exist keep it empty, since filling it could stop the migration on two rows the bug had left for one reply. FreeScout applies it on update. It is reversible, and it also adds the index when the column was already there from a migration that stopped halfway.
+
+PostgreSQL is covered by code for the duplicate key and the lock, but our tests ran on MySQL 8 only.
+
+Reported by [@MarkoD](https://github.com/MarkoD) in #76, #92, #103, #98, #91 and #77.
+
 ## 3.7.0 (2026-12-05)
 
 The second digit: an agent notices the template picker naming the field it

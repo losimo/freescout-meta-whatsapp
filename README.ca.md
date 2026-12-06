@@ -83,6 +83,25 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.7.2
+
+- **Una resposta o una plantilla es refusa quan l'últim missatge del client només portava el seu identificador de WhatsApp** (#76), tant si s'ha canviat el client com si no. Abans anava al número de la fitxa del client, tot i que res no lligava aquell número amb la persona que havia escrit. La nota de la resposta diu que l'últim missatge no portava cap número de telèfon i demana que la torneu a enviar quan arribi un missatge del client amb el seu número; l'avís de finestra caducada diu que el contacte només té el seu identificador de WhatsApp i no mostra cap botó d'enviar. Un últim missatge buidat després d'una petició de supressió rep la nota habitual d'un contacte sense número de telèfon.
+- **Les notes d'un client amb diversos números ja no us demanen que en tragueu un** (#76), cosa que el FreeScout no deixa fer a cap agent. Diuen que torneu a enviar la resposta quan el client torni a escriure des del número que cal fer servir o, si és una plantilla, que li podreu respondre allà.
+- **El selector de plantilles anomena el camp refusat amb l'etiqueta que mostra** (#92), com «Capçalera» o «Variable 1» en lloc de `{{1}}`, i un valor fet només d'espais ara marca el seu camp.
+- **Les marques blaves tornen a funcionar després de moure una conversa a una altra bústia** (#103). La confirmació de lectura passava pel compte de la bústia nova, i Meta no l'accepta per a un missatge que va rebre un altre compte, de manera que no funcionaven des de la 3.5.0; ara passa pel compte que va rebre el missatge.
+- **Una resposta, un fitxer o una plantilla ja no surt dos cops quan es superposen dues execucions del mateix enviament** (#98). El lloc que reserva un enviament ara dura tant com la seva fila, i l'execució que el troba ocupat acaba sense enviar. Calien dos processos de la cua, o un procés encallat la feina del qual es tornava a agafar; el planificador del mateix FreeScout n'executa un de sol.
+- **El número de telèfon del client ja no arriba a `laravel.log` en dos casos** (#98, #77): quan dues execucions de la mateixa resposta competeixen, perquè l'error de clau duplicada de la base de dades el portava, i quan falla registrar l'acceptació de Meta, perquè l'identificador del missatge de Meta el porta.
+- **Dos llocs més ja no escriuen el número del client a `laravel.log`** (#98, #77): un enviament fallit que registren dues execucions alhora, on l'error de clau duplicada de la base de dades el portava (la segona execució ara acaba sense soroll, perquè l'altra escriu la nota), i una feina que no s'ha pogut tornar a posar a la cua, l'error de la qual portava la feina serialitzada (ara es torna a llançar sense aquesta part).
+- **Quan Meta ha acceptat un enviament i el mòdul no ha pogut registrar-lo, l'agent ara rep la nota «no confirmat»** (#77) en lloc de silenci. No es torna a enviar res, i la nota arriba amb el reintent, aproximadament un minut després.
+- **Dos enviaments de plantilla a la mateixa conversa en el mateix instant ja no poden sortir tots dos** (#91), tant si els fan dos agents com dos formularis. El segon es refusa com a pendent. En el cas rar que la conversa estigui ocupada massa estona (un bloqueig mutu, o una espera que s'esgota), l'agent llegeix «No s'ha enviat la plantilla: algú altre estava modificant aquesta conversa en aquell mateix moment. Torneu-ho a provar.»
+- El ganxo de la resposta ja no posa el text al peu de la primera imatge o fitxer quan el text ja té la seva fila d'una execució anterior que no va veure cap fitxer (#98).
+
+Una cosa que potser notareu: els agents veuran més refusos que abans, també en converses on ningú no ha canviat el client. Cada refús diu per què.
+
+Ho va reportar [@MarkoD](https://github.com/MarkoD) a les #76, #92, #103, #98, #91 i #77.
+
+No cal configurar res, hi ha un canvi a la base de dades que només afegeix una columna i el seu índex únic (el FreeScout l'aplica en actualitzar), i el FreeScout mínim continua sent la 1.8.234. Provat fins al FreeScout 1.8.254, i amb `master`, sobre MySQL 8.
+
 ## Novetats a la v3.7.0
 
 - **Una conversa on no ha entrat cap missatge es respon al número amb què està desada** (#76). Esborrar un canal treu el registre que el mòdul tenia dels seus missatges, i per això les converses antigues d'aquell canal no tenen cap missatge d'entrada on mirar. Si després un agent havia canviat el client, la resposta es refusava perquè el client nou tenia diversos números, o anava a l'únic número del client nou. Amb el FreeScout 1.8.253 o posterior, ara va al número amb què està desada la conversa.
@@ -110,19 +129,6 @@ No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mí
 Ho va reportar [@MarkoD](https://github.com/MarkoD), que a més va provar el cas del Manager amb un compte real.
 
 No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
-
-## Novetats a la v3.5.0
-
-- **Al client només li arriba la resposta que acabeu d'enviar** (#89). Una resposta anterior que no tenia registre d'enviament tornava a sortir la propera vegada que algú escrivia a la conversa: després d'esborrar un canal i tornar-lo a crear, tot l'historial de l'agent a les converses antigues; i una resposta refusada amb el canal apagat, o amb el client sense número o amb diversos números, sortia tard amb la següent. Ara una resposta surt quan s'escriu, o no surt: ja no torna més tard amb una altra.
-- **Una resposta refusada amb el canal apagat es queda refusada.** Quan el canal torna, no surt sola; la nota de l'agent ho diu i demana que es torni a enviar.
-- **Una conversa moguda entre bústies es respon pel número que toca.** La resposta surt pel canal de la bústia on és la conversa quan surt, i una conversa de WhatsApp en una bústia que ja no té canal rep una nota en lloc d'una resposta que sembla enviada. Una conversa de xat d'un altre mòdul moguda a una bústia de WhatsApp no es respon per WhatsApp.
-- **El panell de salut diu la veritat sobre el testimoni d'accés** (#88, #94). "No caduca" només surt quan Meta ho ha dit. Si Meta refusa la comprovació, la pàgina mostra el missatge de Meta i el panell diu que el testimoni encara no s'ha confirmat; si Meta diu que el testimoni no és vàlid, el panell ho diu i en demana un de nou.
-- **Un agent que troba credencials il·legibles rep l'indicació d'avisar un administrador** (#87), en lloc d'enviar-lo a una pàgina de configuració que només pot obrir un administrador.
-- Correccions petites: un marcador de plantilla amb espais dins de les claus, com `{{ nom }}`, o un `{{1}}` repetit, surt a la llista amb el motiu i sense botó d'enviar (#83): Meta llegeix el primer com a text, i el WhatsApp Manager no accepta el segon; i una readmissió ja no s'anota com a error quan Meta envia l'estat amb espais (#66).
-
-Una cosa que potser notareu: un canal amb App ID i un testimoni d'accés permanent mostra *Encara no s'ha confirmat amb Meta* fins que el deseu un cop després d'actualitzar, perquè res del que hi havia desat no distingeix un testimoni permanent d'una comprovació que va fallar.
-
-Dos canvis petits a la base de dades, que només hi afegeixen columnes, i el sòl del FreeScout continua a la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
 
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

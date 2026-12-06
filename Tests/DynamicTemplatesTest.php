@@ -1233,8 +1233,8 @@ class DynamicTemplatesTest extends TestCase
         $mixed = $this->tokenFor($account, $conversation, 'shipped', 'en', $this->mixedComponents());
 
         // The header text 'Order {{1}}' leaves 60 - 6 = 54 characters for the value.
-        $long    = 'The value for {{first_name}} is too long: at most 500 characters.';
-        $control = "The value for {{first_name}} has characters that can't be sent, such as tabs, line breaks or more than four spaces in a row.";
+        $long    = 'The value for first_name is too long: at most 500 characters.';
+        $control = "The value for first_name has characters that can't be sent, such as tabs, line breaks or more than four spaces in a row.";
         $cases = [
             'body too long'   => [$named, ['body' => ['first_name' => str_repeat('a', 501), 'order_id' => '1']], $long],
             'line break'      => [$named, ['body' => ['first_name' => "An\nna", 'order_id' => '1']], $control],
@@ -1243,7 +1243,7 @@ class DynamicTemplatesTest extends TestCase
             'line separator'  => [$named, ['body' => ['first_name' => "An\u{2028}na", 'order_id' => '1']], $control],
             'invalid utf-8'   => [$named, ['body' => ['first_name' => "An\xC3na", 'order_id' => '1']], $control],
             'header too long' => [$mixed, ['header' => ['1' => str_repeat('h', 55)], 'body' => ['1' => 'B'], 'button' => ['1' => 'c']],
-                'The value for {{1}} is too long: at most 54 characters.'],
+                'The value for Header is too long: at most 54 characters.'],
         ];
 
         foreach ($cases as $what => $case) {

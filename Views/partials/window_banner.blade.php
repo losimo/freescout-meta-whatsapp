@@ -92,7 +92,15 @@
                 </button>
             </form>
         @endforeach
-    @elseif (empty($templates))
+    @elseif (!empty($severalNumbers))
+        {{-- The card has several numbers and the conversation names none
+             (3.7.0 review of #76): a send would be refused, so none is
+             offered and this says why. --}}
+        <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_several_numbers_notice') }}</p>
+    @elseif (!$phone)
+        {{-- Contacte només amb BSUID (sense telèfon): fase 2b. --}}
+        <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_no_phone_notice') }}</p>
+    @else
         {{-- Sense plantilla configurada. Mateix criteri: només enllaça qui
              pot entrar-hi. Això venia de la v1.3.0 i portava els agents a
              un 403 des del principi. --}}
@@ -105,14 +113,6 @@
                 {{ __('metawhatsapp::metawhatsapp.template_not_configured_agent') }}
             @endif
         </p>
-    @elseif (!empty($severalNumbers))
-        {{-- The card has several numbers and the conversation names none
-             (3.7.0 review of #76): a send would be refused, so none is
-             offered and this says why. --}}
-        <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_several_numbers_notice') }}</p>
-    @else
-        {{-- Contacte només amb BSUID (sense telèfon): fase 2b. --}}
-        <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_no_phone_notice') }}</p>
     @endif
 
     @php

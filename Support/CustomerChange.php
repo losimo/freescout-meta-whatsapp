@@ -147,8 +147,9 @@ class CustomerChange
      *    number, even when the core's column holds one from an earlier
      *    message, because nothing in that message shows who holds the number
      *    now. hold() then empties the column, so the core stops naming a
-     *    number the reply path no longer takes from the column; the reply
-     *    can still reach it through the current card's single row;
+     *    number the reply path no longer takes from the column. Since 3.7.1
+     *    (#76) the reply and the templates are refused in this case, card or
+     *    no card, until the customer writes again from a number;
      * 3. no inbound message at all: the core's column, the only record left.
      *    The column is written by this module's inbound job (stamp()) and
      *    by this class (hold()), followed by a number change (rewrite()) and

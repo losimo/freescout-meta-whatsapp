@@ -155,6 +155,10 @@ class SendWhatsAppMessage implements ShouldQueue
             return;
         }
         $row    = OutboundRecord::begin($account->id, $thread, $this->toPhone, WhatsAppMessage::CATEGORY_SERVICE);
+        // Another run of this reply holds its row and sends it (#98).
+        if (!$row) {
+            return;
+        }
         // Anything that throws between the row and Meta's answer: the row
         // stays `sending`, and the worker's retry comes within seconds, well
         // inside the window in which noteIfUnconfirmed() stays silent, so the
@@ -169,8 +173,20 @@ class SendWhatsAppMessage implements ShouldQueue
         }
 
         if ($result['ok']) {
-            OutboundRecord::sent($row, $result['wamid']);
-            ReadReceipt::markLastInbound($this->apiClient($account), $thread->conversation_id);
+            // Meta accepted it, so nothing may send it again. A throw here
+            // leaves the row `sending`; see OutboundRecord::notRecorded()
+            // for why the job is released past the in-flight window instead
+            // of thrown on (#77).
+            try {
+                OutboundRecord::sent($row, $result['wamid']);
+            } catch (\Throwable $e) {
+                OutboundRecord::notRecorded($row, $e);
+                OutboundRecord::putBack($this);
+                return;
+            }
+            ReadReceipt::markLastInbound(function (WhatsAppAccount $receiving) {
+                return $this->apiClient($receiving);
+            }, $thread->conversation_id);
             return;
         }
 

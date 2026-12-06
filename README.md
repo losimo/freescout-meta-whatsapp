@@ -84,6 +84,25 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.7.2
+
+- **A reply or template is refused when the customer's last message came with their WhatsApp ID only** (#76), whether or not the customer was changed. It used to go to the number on the customer's record, although nothing tied that number to the person who wrote. The reply's note says the last message had no phone number and asks for the reply to be sent again once a message from the customer arrives with one; the expired-window banner says the contact has only their WhatsApp ID and shows no send button. A last message emptied after a right-of-erasure request gets the usual note for a contact with no phone number.
+- **The notes for a customer with several numbers no longer ask you to remove one** (#76), which nothing in FreeScout lets an agent do. They say to send the reply again once the customer writes again from the number to use or, for a template, that you can answer them there.
+- **The template picker names a refused field by the label it shows** (#92), such as "Header" or "Variable 1" instead of `{{1}}`, and a value made only of spaces now marks its field.
+- **The blue ticks work again after a conversation is moved to another mailbox** (#103). The read receipt went through the new mailbox's account, which Meta refuses for a message another account received, so they had stopped since 3.5.0; it now goes through the account that received the message.
+- **A reply, file or template no longer goes out twice when two runs of the same send overlap** (#98). The place a send holds now lasts as long as its row, and a run that finds it taken ends without sending. It took two queue workers, or a worker that stalled and had its job picked up again; FreeScout's own scheduler runs one.
+- **The customer's phone number no longer reaches `laravel.log` in two cases** (#98, #77): when two runs of the same reply race, because the database's duplicate-key error carried it, and when recording Meta's acceptance fails, because Meta's message ID carries it.
+- **Two more places no longer write the customer's number to `laravel.log`** (#98, #77): a failed send recorded by two runs at once, where the database's duplicate-key error carried it (the second run now ends quietly, since the other one writes the note), and a job that could not be put back on the queue, whose error carried the serialized job (it is now rethrown without it).
+- **When Meta accepted a send and the module could not record it, the agent now gets the "not confirmed" note** (#77) instead of silence. Nothing is sent again, and the note arrives with the retry, a minute or so later.
+- **Two template sends for the same conversation at the same instant can no longer both go out** (#91), whether from two agents or two forms. The second is refused as pending. In the rare case the conversation stays busy too long (a deadlock, or a wait that runs out), the agent reads "The template was not sent: someone else was changing this conversation at the same moment. Please try again."
+- The reply hook no longer puts the text in the first file's caption when the text already has its row from an earlier run that saw no file (#98).
+
+One thing you may notice: agents will see more refusals than before, also in conversations where nobody changed the customer. Each one says why.
+
+Reported by [@MarkoD](https://github.com/MarkoD) in #76, #92, #103, #98, #91 and #77.
+
+Nothing to configure, one database change that only adds a column and its unique index (FreeScout applies it on update), and the FreeScout floor stays at 1.8.234. Tested up to FreeScout 1.8.254, and on `master`, on MySQL 8.
+
 ## What's new in v3.7.0
 
 - **A conversation that no message has come into is answered on the number it is held with** (#76). Deleting a channel removes the module's record of its messages, so its older conversations have no incoming message to go by. If an agent had then changed the customer, a reply was refused because the new customer had several numbers, or went to the new customer's only number. On FreeScout 1.8.253 and later it now goes to the number the conversation is held with.
@@ -111,19 +130,6 @@ Nothing to configure, no database change, and the FreeScout floor stays at 1.8.2
 Reported by [@MarkoD](https://github.com/MarkoD), who also tested the Manager case on a real account.
 
 Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
-
-## What's new in v3.5.0
-
-- **Only the reply you just sent goes to the customer** (#89). An earlier reply that had no send record went out again the next time anyone wrote in the conversation: after a channel was deleted and created again, the agent's whole history in older conversations; and a reply refused while the channel was off, or while the customer had no number or several, went out late with the next one. Now a reply goes out when it is written, or not at all: it never comes back later with another one.
-- **A reply refused while the channel was off stays refused.** When the channel is back it does not go out by itself; the agent's note says so and asks for it to be sent again.
-- **A conversation moved between mailboxes is answered on the right number.** A reply goes out on the channel of the mailbox the conversation is in when it leaves, and a WhatsApp conversation in a mailbox whose channel was deleted gets a note instead of a reply that looks delivered. A chat conversation of another module moved into a WhatsApp mailbox is not answered over WhatsApp.
-- **The health panel tells the truth about the access token** (#88, #94). "Does not expire" now appears only when Meta has said so. If Meta refuses the check, the page shows Meta's message and the panel says the token is not confirmed yet; if Meta says the token is not valid, the panel says so and asks for a new one.
-- **An agent who meets unreadable credentials is asked to call an administrator** (#87), instead of being sent to a settings page only an administrator can open.
-- Smaller fixes: a template marker with spaces inside the braces, such as `{{ name }}`, or a repeated `{{1}}`, is listed with the reason and no send button (#83): Meta reads the first as plain text, and WhatsApp Manager does not accept the second; and a reinstatement is no longer filed as an error when Meta pads its state with spaces (#66).
-
-One thing you may notice: a channel with an App ID and a permanent access token shows *Not confirmed with Meta yet* until you save it once after updating, because nothing stored before tells a permanent token apart from a check that failed.
-
-Two small database changes, which only add columns, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

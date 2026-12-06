@@ -868,6 +868,10 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                 \Log::error('[MetaWhatsApp] Reply not sent: the customer has several WhatsApp numbers and the conversation has no inbound message to choose one', [
                     'conversation_id' => $current->id,
                 ]);
+            } elseif ($refusal === \Modules\MetaWhatsApp\Support\ReplyRecipient::ID_ONLY) {
+                \Log::error('[MetaWhatsApp] Reply not sent: the last inbound message carries a business-scoped ID only', [
+                    'conversation_id' => $current->id,
+                ]);
             } elseif ($refusal === \Modules\MetaWhatsApp\Support\ReplyRecipient::CUSTOMER_CHANGED) {
                 \Log::error('[MetaWhatsApp] Reply not sent: the customer was changed while it was being sent', [
                     'conversation_id' => $current->id,
@@ -917,7 +921,12 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // no retry around it.
         $text         = trim(\Helper::htmlToText($fresh->body));
         $firstIsAudio = \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::mediaCategory($attachments->first()->mime_type) === 'audio';
+        $textExists   = \Modules\MetaWhatsApp\Support\OutboundRecord::textExists($fresh->id);
+        // A text that already has its row went on its own, from an earlier
+        // run of this hook that saw no file (undo, then send again). The
+        // file goes without it, or the customer gets the words twice.
         $textRides    = $text !== ''
+            && !$textExists
             && !$firstIsAudio
             && mb_strlen($text) <= \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::MAX_CAPTION;
 
@@ -930,9 +939,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // the module stricter than Meta on an administrator's own margin,
         // refusing a text that Meta might still have taken. Meta decides,
         // and its refusal leaves a note like any other.
-        if ($text !== '' && !$textRides
-            && !\Modules\MetaWhatsApp\Support\OutboundRecord::textExists($fresh->id)
-        ) {
+        if ($text !== '' && !$textRides && !$textExists) {
             \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
         }
 

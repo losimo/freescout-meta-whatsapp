@@ -18,9 +18,18 @@ use Modules\MetaWhatsApp\Models\WhatsAppMessage;
  * 2. only when the conversation has no inbound message at all, the number
  *    the conversation is held with (ConversationIdentity::heldNumber(), the
  *    core's conversations.channel_id, null on cores without that column);
- * 3. only when steps 1 and 2 found no number: if the customer was changed
- *    between the agent pressing send and the hook running, nothing, because
- *    no step left can name a number without guessing;
+ * ID only: when the conversation has inbound messages and the last one
+ *    carries a business-scoped ID and no number, nothing (3.7.1, #76). No
+ *    step left can tie a number to the person who wrote: the held number
+ *    was not checked against that message (B1) and the card is what the
+ *    agent chose, so this refusal comes before steps 3 and 4, whether or
+ *    not the customer was changed, and it names the real reason. A last
+ *    row with neither a number nor an ID (emptied by the erasure screen)
+ *    is refused at the same point with NO_PHONE, as no ID is left to name;
+ * 3. only when the conversation has no inbound message and step 2 found
+ *    no number: if the customer was changed between the agent pressing send
+ *    and the hook running, nothing, because no step left can name a number
+ *    without guessing;
  * 4. the WhatsApp rows of the conversation's current customer: one is the
  *    number, several or none are refused.
  *
@@ -39,13 +48,15 @@ use Modules\MetaWhatsApp\Models\WhatsAppMessage;
  *
  * A template send (the banner and the picker) asks forTemplate(), the same
  * order without step 3: it is sent in the request, so there is no queued
- * copy, and the conversation is read as it is now.
+ * copy, and the conversation is read as it is now. The ID-only refusal is
+ * a template's TEMPLATE_NO_PHONE, whose banner notice says this case.
  */
 class ReplyRecipient
 {
     const SEVERAL_NUMBERS  = 'metawhatsapp::metawhatsapp.not_sent_several_numbers';
     const NO_PHONE         = 'metawhatsapp::metawhatsapp.not_sent_no_phone';
     const CUSTOMER_CHANGED = 'metawhatsapp::metawhatsapp.not_sent_customer_changed';
+    const ID_ONLY          = 'metawhatsapp::metawhatsapp.not_sent_id_only';
 
     const TEMPLATE_SEVERAL_NUMBERS = 'metawhatsapp::metawhatsapp.template_several_numbers';
     const TEMPLATE_NO_PHONE        = 'metawhatsapp::metawhatsapp.template_no_phone';
@@ -61,9 +72,20 @@ class ReplyRecipient
         // 1 and 2. The number that wrote last, or the held number only when
         // nothing ever came in (B1). The rule lives in answeringNumber(),
         // which the change of customer reads too.
-        $phone = ConversationIdentity::answeringNumber($current, WhatsAppMessage::lastInbound($current->id));
+        $lastInbound = WhatsAppMessage::lastInbound($current->id);
+        $phone       = ConversationIdentity::answeringNumber($current, $lastInbound);
         if ($phone !== null) {
             return self::phone($phone);
+        }
+
+        // ID only (#76, 3.7.1). There is a last inbound message and it gave
+        // no number: the person who wrote is known by the ID alone, and
+        // neither the held number nor the card says that person holds them.
+        // A row with no ID either was emptied by the erasure screen
+        // (PersonalDataErasure), so the reason is no number, not an ID; it
+        // is refused here as well and never reaches the card.
+        if ($lastInbound) {
+            return self::refusal((string) $lastInbound->contact_user_id !== '' ? self::ID_ONLY : self::NO_PHONE);
         }
 
         // 3. The card the queued copy named is no longer the conversation's
@@ -92,7 +114,8 @@ class ReplyRecipient
      * The number a template goes to: choose() with the conversation's own
      * current customer, so step 3 never fires (3.7.0 review of #76). The
      * refusal is a template refusal key: TEMPLATE_SEVERAL_NUMBERS when the
-     * card has several numbers, TEMPLATE_NO_PHONE for any other reason.
+     * card has several numbers, TEMPLATE_NO_PHONE for any other reason,
+     * the ID-only refusal included.
      *
      * @return array ['phone' => ?string, 'refusal' => ?string], exactly one of them set
      */

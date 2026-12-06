@@ -306,9 +306,54 @@ class TemplatePickerRefillTest extends TestCase
         $this->refuse($account, $conversation, 'first_one', $this->twoFields(), null, ['body' => ['1' => 'ok', '2' => "a\tb"]]);
 
         $this->assertSame(
-            "The value for {{2}} has characters that can't be sent, such as tabs, line breaks or more than four spaces in a row.",
+            "The value for Variable 2 has characters that can't be sent, such as tabs, line breaks or more than four spaces in a row.",
             $this->refusalMessage()
         );
+        $html = $this->openPicker($conversation);
+        $this->assertSame(1, substr_count($html, 'form-group has-error'));
+        $this->assertMatchesRegularExpression('/has-error">\s*<label>[^<]*<\/label>\s*<input[^>]*name="values\[body\]\[2\]"/', $html);
+    }
+
+    public function test_the_top_message_names_a_header_and_a_positional_body_field_the_way_the_picker_does()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $conversation = $this->expiredConversation($account, 'wamid.r20');
+        $components   = [
+            ['type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Order {{1}}'],
+            ['type' => 'BODY', 'text' => 'Hi {{1}}'],
+        ];
+        $this->listing([$this->row('first_one', $components)]);
+
+        $this->refuse($account, $conversation, 'first_one', $components, null, ['header' => ['1' => str_repeat('h', 100)], 'body' => ['1' => 'ok']]);
+        $this->assertStringStartsWith('The value for Header is too long', $this->refusalMessage());
+
+        $this->refuse($account, $conversation, 'first_one', $components, null, ['header' => ['1' => 'ok'], 'body' => ['1' => str_repeat('x', 501)]]);
+        $this->assertStringStartsWith('The value for Variable 1 is too long', $this->refusalMessage());
+    }
+
+    public function test_the_top_message_names_a_named_body_field_by_its_key()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $conversation = $this->expiredConversation($account, 'wamid.r21');
+        $components   = [['type' => 'BODY', 'text' => 'Hi {{first_name}}']];
+        $this->listing([$this->row('first_one', $components)]);
+
+        $this->refuse($account, $conversation, 'first_one', $components, 'NAMED', ['body' => ['first_name' => str_repeat('x', 501)]]);
+
+        $this->assertStringStartsWith('The value for first_name is too long', $this->refusalMessage());
+    }
+
+    public function test_a_spaces_only_value_marks_its_field()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $conversation = $this->expiredConversation($account, 'wamid.r22');
+        $this->listing([$this->row('first_one', $this->twoFields())]);
+
+        $this->refuse($account, $conversation, 'first_one', $this->twoFields(), null, ['body' => ['1' => 'ok', '2' => '   ']]);
+
         $html = $this->openPicker($conversation);
         $this->assertSame(1, substr_count($html, 'form-group has-error'));
         $this->assertMatchesRegularExpression('/has-error">\s*<label>[^<]*<\/label>\s*<input[^>]*name="values\[body\]\[2\]"/', $html);
@@ -376,7 +421,7 @@ class TemplatePickerRefillTest extends TestCase
         );
     }
 
-    public function test_an_empty_refusal_shows_no_help_block()
+    public function test_an_empty_refusal_marks_the_field_and_shows_no_help_block()
     {
         Queue::fake();
         $account      = $this->createTestAccount();
@@ -387,7 +432,7 @@ class TemplatePickerRefillTest extends TestCase
         $html = $this->openPicker($conversation);
 
         $this->assertStringNotContainsString('help-block', $html);
-        $this->assertStringNotContainsString('has-error', $html);
+        $this->assertSame(1, substr_count($html, 'form-group has-error'));
     }
 
     public function test_has_error_is_not_shown_when_the_shape_changed()

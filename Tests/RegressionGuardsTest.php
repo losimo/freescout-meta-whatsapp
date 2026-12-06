@@ -1983,4 +1983,78 @@ class RegressionGuardsTest extends TestCase
         $recipient = $this->sourceWithoutComments(file_get_contents($root . '/Support/ReplyRecipient.php'));
         $this->assertStringContainsString('self::choose(', $this->methodBody($recipient, 'forTemplate'), 'forTemplate() no longer goes through the reply\'s rule');
     }
+
+    /**
+     * #92. The top message named a refused field "{{key}}" while the picker
+     * labelled it "Header" or "Variable 1", so the agent looked for a field
+     * that was not on the page. The label is built in one place and both the
+     * picker and the controller use it.
+     */
+    public function test_the_refused_field_is_named_by_the_label_the_picker_draws()
+    {
+        $root       = __DIR__ . '/..';
+        $controller = $this->sourceWithoutComments(file_get_contents($root . '/Http/Controllers/MetaWhatsAppController.php'));
+        $this->assertStringNotContainsString("'{{' . \$field['key'] . '}}'", $controller, 'the controller names a refused field with braces again');
+        $this->assertStringContainsString('TemplateFieldLabel::for(', $controller);
+        $this->assertStringContainsString('TemplateFieldLabel::for(', file_get_contents($root . '/Views/templates_picker.blade.php'));
+    }
+
+    /**
+     * #91. The pending check and the audit-thread insert of a template run
+     * inside one DB::transaction() that starts with a row lock on the
+     * conversation, so two POSTs cannot both get past the check. A call to
+     * either outside a transaction, or a transaction that reads before it
+     * locks, brings the race back. And createTemplateAuditThread() must not
+     * push the thread itself: the push runs after the commit.
+     */
+    public function test_template_sends_check_and_insert_under_the_conversation_lock()
+    {
+        $code = $this->sourceWithoutComments(file_get_contents(__DIR__ . '/../Http/Controllers/MetaWhatsAppController.php'));
+
+        // Every transaction in the controller: [start of its parentheses, end].
+        $transactions = [];
+        $offset = 0;
+        while (($at = strpos($code, 'DB::transaction(', $offset)) !== false) {
+            $open  = $at + strlen('DB::transaction');
+            $depth = 0;
+            for ($i = $open; $i < strlen($code); $i++) {
+                if ($code[$i] === '(') {
+                    $depth++;
+                } elseif ($code[$i] === ')' && --$depth === 0) {
+                    break;
+                }
+            }
+            $transactions[] = [$open, $i];
+            $offset = $i;
+        }
+
+        foreach (['->createTemplateAuditThread(', '->templateWindowOrPendingRefusal('] as $call) {
+            $calls  = 0;
+            $offset = 0;
+            while (($at = strpos($code, $call, $offset)) !== false) {
+                $calls++;
+                $inside = null;
+                foreach ($transactions as $t) {
+                    if ($at > $t[0] && $at < $t[1]) {
+                        $inside = $t;
+                    }
+                }
+                $this->assertNotNull($inside, $call . ' is called outside DB::transaction(), so two POSTs can both pass the pending check (#91)');
+
+                // The first statement of the closure is the lock.
+                $body  = strpos($code, '{', $inside[0]);
+                $first = substr($code, $body + 1, strpos($code, ';', $body) - $body);
+                $this->assertStringContainsString('lockForUpdate()', $first, 'the transaction around ' . $call . ' does not start with the conversation lock (#91)');
+                $this->assertStringContainsString('Conversation::', $first, 'the transaction around ' . $call . ' does not lock the conversation row (#91)');
+                $offset = $at + 1;
+            }
+            $this->assertGreaterThan(0, $calls, $call . ' was not found, so this guard checked nothing');
+        }
+
+        $this->assertStringNotContainsString(
+            'announceTemplateThread(',
+            $this->methodBody($code, 'createTemplateAuditThread'),
+            'createTemplateAuditThread() pushes the thread from inside the lock again (#91)'
+        );
+    }
 }

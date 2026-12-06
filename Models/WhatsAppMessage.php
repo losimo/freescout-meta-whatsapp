@@ -48,6 +48,9 @@ class WhatsAppMessage extends Model
         'meta_sent_at',
         'read_at',
         'failure_noted_at',
+        // The reservation a send makes before calling Meta, never rewritten
+        // (#98). See OutboundRecord::begin().
+        'send_key',
     ];
 
     protected $casts = [

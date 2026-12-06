@@ -804,7 +804,9 @@ class ReplyHookEventReplyOnlyTest extends TestCase
      * Spec B1: the held number is read only when the conversation has no
      * inbound row at all. A last inbound row with a BSUID and no number did
      * not have its number checked on the way in, so the held number may be
-     * another person on the same card, and the refusal stays.
+     * another person on the same card, and the refusal stays. Since 3.7.1
+     * (#76) it is refused for the ID itself, before the card is read, so the
+     * note says that and not "several numbers".
      */
     public function test_a_bsuid_only_last_inbound_with_two_numbers_is_still_refused()
     {
@@ -824,7 +826,100 @@ class ReplyHookEventReplyOnlyTest extends TestCase
         [, $queued] = $this->replyOverHttp($this->agent(), $conversation, 'last inbound carries only a BSUID');
 
         $this->assertSame([], $queued);
-        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_several_numbers'], $this->refusalReasons($conversation));
+        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_id_only'], $this->refusalReasons($conversation));
+    }
+
+    /** Drops the number from the row the customer's message left, as a BSUID-only message has none. */
+    private function lastInboundCarriesTheIdOnly(Thread $thread): void
+    {
+        WhatsAppMessage::where('thread_id', $thread->id)->update([
+            'contact_phone'   => null,
+            'contact_user_id' => 'ES.BSUID.' . uniqid(),
+        ]);
+    }
+
+    /**
+     * #76, 3.7.1: a last inbound message with a business-scoped ID only is
+     * refused even when the card has a single number. Until 3.7.0 the reply
+     * went to that number, which nothing in the message tied to the person
+     * who wrote.
+     */
+    public function test_a_bsuid_only_last_inbound_is_refused_when_the_card_has_one_number()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $customer     = $this->customer([self::PHONE]);
+        $conversation = $this->conversation($account, $customer);
+        $this->lastInboundCarriesTheIdOnly($this->customerWrites($account, $conversation, self::PHONE));
+
+        [, $queued] = $this->replyOverHttp($this->agent(), $conversation, 'ID only, one number on the card');
+
+        $this->assertSame([], $queued, 'sent to ' . json_encode($this->queuedPhones()));
+        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_id_only'], $this->refusalReasons($conversation));
+    }
+
+    /**
+     * The erasure screen leaves the inbound row with neither a number nor an
+     * ID (PersonalDataErasure). The reply is refused as having no number,
+     * not for an ID the message no longer carries, and the card is not read
+     * either: a number left on it says nothing about who wrote.
+     */
+    public function test_an_erased_last_inbound_is_refused_as_having_no_number()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $customer     = $this->customer([self::PHONE]);
+        $conversation = $this->conversation($account, $customer);
+        $thread       = $this->customerWrites($account, $conversation, self::PHONE);
+        WhatsAppMessage::where('thread_id', $thread->id)->update([
+            'contact_phone'   => null,
+            'contact_user_id' => null,
+        ]);
+
+        [, $queued] = $this->replyOverHttp($this->agent(), $conversation, 'last inbound erased');
+
+        $this->assertSame([], $queued, 'sent to ' . json_encode($this->queuedPhones()));
+        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_no_phone'], $this->refusalReasons($conversation));
+    }
+
+    /** MarkoD's case on #76: the agent moved the conversation to a card with one number first. */
+    public function test_a_bsuid_only_last_inbound_is_refused_after_a_customer_change_to_a_card_with_one_number()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $previous     = $this->customer([]);
+        $next         = $this->customer([self::OTHER_PHONE]);
+        $conversation = $this->conversation($account, $previous);
+        $this->lastInboundCarriesTheIdOnly($this->customerWrites($account, $conversation, self::PHONE));
+        $agent = $this->agent();
+        $this->changeCustomer($conversation, $next, $agent);
+
+        [, $queued] = $this->replyOverHttp($agent, $conversation, 'ID only, then the customer was changed');
+
+        $this->assertSame([], $queued, 'sent to ' . json_encode($this->queuedPhones()));
+        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_id_only'], $this->refusalReasons($conversation));
+    }
+
+    /**
+     * The customer changed during the undo delay as well: the note names the
+     * ID, the real reason, and not the change of customer.
+     */
+    public function test_a_bsuid_only_last_inbound_is_refused_for_the_id_when_the_customer_changed_before_the_worker()
+    {
+        Queue::fake();
+        $account      = $this->createTestAccount();
+        $previous     = $this->customer([]);
+        $next         = $this->customer([self::OTHER_PHONE]);
+        $conversation = $this->conversation($account, $previous);
+        $this->lastInboundCarriesTheIdOnly($this->customerWrites($account, $conversation, self::PHONE));
+        $agent = $this->agent();
+
+        [, $queued] = $this->replyOverHttp($agent, $conversation, 'ID only, customer changed before the worker ran', [], null, function () use ($conversation, $next, $agent) {
+            $this->changeCustomer($conversation, $next, $agent);
+        });
+
+        $this->assertSame([], $queued, 'sent to ' . json_encode($this->queuedPhones()));
+        $this->assertSame(['metawhatsapp::metawhatsapp.not_sent_id_only'], $this->refusalReasons($conversation));
     }
 
     /**

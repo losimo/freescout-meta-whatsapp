@@ -5,6 +5,7 @@ namespace Modules\MetaWhatsApp\Http\Controllers;
 use App\Conversation;
 use App\Mailbox;
 use App\Thread;
+use Illuminate\Database\DetectsDeadlocks;
 use Illuminate\Routing\Controller;
 use Modules\MetaWhatsApp\Http\Requests\WhatsAppAccountRequest;
 use Modules\MetaWhatsApp\Jobs\SendWhatsAppTemplate;
@@ -15,6 +16,7 @@ use Modules\MetaWhatsApp\Support\ServiceUsage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\AccountEventLog;
 use Modules\MetaWhatsApp\Support\CoreCompat;
+use Modules\MetaWhatsApp\Support\TemplateFieldLabel;
 use Modules\MetaWhatsApp\Support\DebugLog;
 use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 use Modules\MetaWhatsApp\Support\NoteAuthor;
@@ -24,6 +26,8 @@ use Modules\MetaWhatsApp\Support\TemplateShapeToken;
 
 class MetaWhatsAppController extends Controller
 {
+    use DetectsDeadlocks;
+
     /**
      * Permisos que el mòdul necessita per funcionar. Si en falta algun, els
      * enviaments fallen d'una manera difícil de diagnosticar des de fora, i
@@ -691,22 +695,20 @@ class MetaWhatsAppController extends Controller
         $template = null;
         $refusal  = $this->bannerTemplateRefusal($request, $conversation, $account, $phone, $noPhone, $template);
         if ($refusal !== null) {
-            // The banner lives on the conversation page, which does not print
-            // the send_template error bag (only the picker does). The core's
-            // floating flash is rendered by its layout on every page, outside
-            // the banner, so the live refresh of the banner (window-state.js)
-            // can neither remove it nor show it a second time.
-            \Session::flash('flash_error_floating', $refusal);
-
-            return $this->refuseTemplate($refusal);
+            return $this->refuseBannerTemplate($refusal);
         }
 
         // Text de l'auditoria (issue #2, punt 3): el recovery_text llegible
         // configurat per l'admin, si n'hi ha; si no, el nom de la plantilla.
         // A row edited by hand may lack the key, which on PHP 8 is an
         // ErrorException under FreeScout's error_reporting(-1), so a 500.
-        $thread = $this->createTemplateAuditThread($conversation, e(($template['recovery_text'] ?? null) ?: $template['id']));
+        $thread = $this->claimTemplateSend($conversation, $account, e(($template['recovery_text'] ?? null) ?: $template['id']));
+        if (is_string($thread)) {
+            // Refused under the lock: the window reopened, or another template is pending.
+            return $this->refuseBannerTemplate($thread);
+        }
 
+        $this->announceTemplateThread($conversation, $thread);
         SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $template['id'], $template['language']);
 
         \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
@@ -714,9 +716,24 @@ class MetaWhatsAppController extends Controller
     }
 
     /**
-     * Every reason the banner's send is refused, in the order they are
-     * checked, as the message to show; null when the send may go ahead.
-     * $template is set to the template to send.
+     * The banner's refusal. The banner lives on the conversation page, which
+     * does not print the send_template error bag (only the picker does). The
+     * core's floating flash is rendered by its layout on every page, outside
+     * the banner, so the live refresh of the banner (window-state.js) can
+     * neither remove it nor show it a second time.
+     */
+    private function refuseBannerTemplate(string $refusal): \Illuminate\Http\RedirectResponse
+    {
+        \Session::flash('flash_error_floating', $refusal);
+
+        return $this->refuseTemplate($refusal);
+    }
+
+    /**
+     * Every reason the banner's send is refused before the lock, in the
+     * order they are checked, as the message to show; null when the send may
+     * go on to claimTemplateSend(), which checks the window and the pending
+     * template under the lock. $template is set to the template to send.
      */
     private function bannerTemplateRefusal(\Illuminate\Http\Request $request, Conversation $conversation, WhatsAppAccount $account, ?string $phone, ?string $noPhone, &$template): ?string
     {
@@ -744,7 +761,7 @@ class MetaWhatsAppController extends Controller
             return __('metawhatsapp::metawhatsapp.template_not_configured');
         }
 
-        return $this->templateWindowOrPendingRefusal($conversation, $account);
+        return null;
     }
 
     /**
@@ -865,17 +882,18 @@ class MetaWhatsAppController extends Controller
             return $send;
         }
 
-        if ($refusal = $this->templateWindowOrPendingRefusal($conversation, $account)) {
-            return $this->refusePickerTemplate($refusal);
-        }
-
         // The note is a thread body, shown as HTML to every agent. The
         // purifier drops scripts but keeps an <img>, so a value could load a
         // remote image for each of them: escape what the agent typed. The
         // "[WhatsApp template]" prefix the idempotency guard matches is ours
         // and stays as it is.
         $label  = e($send['name']) . (empty($send['values']) ? '' : ' (' . implode(', ', array_map('e', $send['values'])) . ')');
-        $thread = $this->createTemplateAuditThread($conversation, $label);
+        $thread = $this->claimTemplateSend($conversation, $account, $label);
+        if (is_string($thread)) {
+            return $this->refusePickerTemplate($thread);
+        }
+
+        $this->announceTemplateThread($conversation, $thread);
 
         if ($send['components'] === null) {
             // The shape 3.3.1 sent: no fields, or positional body fields
@@ -972,14 +990,12 @@ class MetaWhatsAppController extends Controller
             $value   = trim((string) $received[$field['id']]);
             $problem = TemplateParameters::validateValue($field['slot'], $value, $field['max_length']);
             if ($problem === 'empty') {
-                return $refuse('template_value_missing');
+                return $refuse('template_value_missing', [], $field['id'], $problem);
             }
             if ($problem !== null) {
-                // The field is named the way the page labels it: a button has
-                // no label in the signed shape, so it is "the link".
-                $named = $field['slot'] === 'button'
-                    ? __('metawhatsapp::metawhatsapp.template_field_link')
-                    : '{{' . $field['key'] . '}}';
+                // The field is named the way the page labels it; a button has
+                // no text in the signed shape, so it is "the link".
+                $named = TemplateFieldLabel::for($field, $shape['format']);
                 $key = $problem === 'control'
                     ? 'template_value_control'
                     : ($field['slot'] === 'button' ? 'template_value_too_long_link' : 'template_value_too_long');
@@ -1212,8 +1228,70 @@ class MetaWhatsAppController extends Controller
     }
 
     /**
+     * Checks the window and the pending template and writes the audit thread
+     * under a row lock on the conversation (#91), so two POSTs for one
+     * conversation can never both get past the check: the second waits for
+     * the first to commit and then finds its thread pending. Returns the
+     * audit thread, or the message to refuse with.
+     *
+     * The lock is the first statement of the transaction. Under MySQL's
+     * REPEATABLE READ the snapshot is taken at the first plain read, so a
+     * read before the lock would let the waiting request check against what
+     * was there before the first one committed. For the same reason no
+     * transaction may be open when this runs: Laravel would only add a
+     * savepoint inside it. Both send actions call this from a plain web
+     * request.
+     *
+     * Only the lock, the check and the insert are inside. The push to open
+     * pages and the job come after the commit (the caller does both), so the
+     * lock is held for milliseconds and no job can run before its thread is
+     * visible.
+     *
+     * One attempt, the default: the insert fires thread.created, and other
+     * modules' listeners must not run twice. A deadlock or a lock wait
+     * timeout (the conversation row is also written by the inbound job and
+     * by a customer change) is refused with "please try again"; any other
+     * error goes out as before.
+     *
+     * @return Thread|string
+     */
+    private function claimTemplateSend(Conversation $conversation, WhatsAppAccount $account, string $label)
+    {
+        $refusal = null;
+        $thread  = null;
+
+        try {
+            \DB::transaction(function () use ($conversation, $account, $label, &$refusal, &$thread) {
+                Conversation::whereKey($conversation->id)->lockForUpdate()->value('id');
+
+                $refusal = $this->templateWindowOrPendingRefusal($conversation, $account);
+                if ($refusal !== null) {
+                    return;
+                }
+
+                $thread = $this->createTemplateAuditThread($conversation, $label);
+            });
+        } catch (\Exception $e) {
+            if (!$this->causedByDeadlock($e)) {
+                throw $e;
+            }
+
+            \Log::warning('[MetaWhatsApp] A template send was refused: the conversation was locked by another write', [
+                'conversation_id' => $conversation->id,
+                'error'           => \Modules\MetaWhatsApp\Support\Logger::describe($e),
+            ]);
+
+            return __('metawhatsapp::metawhatsapp.template_try_again');
+        }
+
+        return $refusal ?? $thread;
+    }
+
+    /**
      * Thread d'auditoria: deixa constància visible a la conversa de qui i
      * quan s'ha disparat l'enviament d'una plantilla (estàtica o dinàmica).
+     * Written inside claimTemplateSend()'s lock; the caller announces it
+     * after the commit.
      */
     private function createTemplateAuditThread(Conversation $conversation, string $bodyText): Thread
     {
@@ -1238,8 +1316,6 @@ class MetaWhatsAppController extends Controller
         $thread->customer_id        = $conversation->customer_id;
         $thread->created_by_user_id = auth()->id();
         $thread->save();
-
-        $this->announceTemplateThread($conversation, $thread);
 
         return $thread;
     }
