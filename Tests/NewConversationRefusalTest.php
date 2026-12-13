@@ -288,4 +288,46 @@ class NewConversationRefusalTest extends TestCase
             'the rule is injected after the body opens, so the button flashes before it hides'
         );
     }
+
+    /**
+     * FreeScout 1.8.255 draws a second, larger "New Conversation" button
+     * above the folder list (`.sidebar-new-conv`), outside the strip the
+     * first rule covers, and shows it on a WhatsApp mailbox because the
+     * mailbox stores the PHP mail out method. The rule has to cover it.
+     *
+     * Checked against the rendered page: when the core draws that button,
+     * the page must also carry the rule that hides it, in the <head>.
+     * On a core that does not draw it, only the rule is asserted.
+     */
+    public function test_the_sidebar_also_hides_the_large_new_conversation_button()
+    {
+        $account = $this->createTestAccount();
+
+        $html = $this->actingAs($this->makeAdminUser())
+            ->get($this->url('/mailbox/' . $account->mailbox_id))
+            ->getContent();
+
+        $rulePosition = strpos($html, 'a.sidebar-new-conv[href*="/new-ticket"]');
+        $this->assertNotFalse($rulePosition, 'the large button has no rule hiding it');
+        $this->assertLessThan(stripos($html, '<body'), $rulePosition);
+
+        if (preg_match('/<a[^>]*class="[^"]*\bsidebar-new-conv\b[^"]*"[^>]*href="([^"]+)"/', $html, $m)) {
+            $this->assertStringContainsString('/new-ticket', $m[1], 'the core button no longer matches the rule');
+        }
+    }
+
+    /**
+     * The new selector stays out of mailboxes that are not WhatsApp, so the
+     * core button keeps working everywhere else.
+     */
+    public function test_the_large_button_rule_is_absent_from_a_mailbox_without_whatsapp()
+    {
+        $mailbox = $this->plainMailbox();
+
+        $html = $this->actingAs($this->makeAdminUser())
+            ->get($this->url('/mailbox/' . $mailbox->id))
+            ->getContent();
+
+        $this->assertStringNotContainsString('sidebar-new-conv[href', $html);
+    }
 }

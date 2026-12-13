@@ -628,15 +628,22 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
      * marker element would claim a column of its own and skew the row. The
      * rule keys on markup the core already writes.
      *
-     * Inert from FreeScout 1.8.252, and deliberately kept. That release
-     * gates the link on `$mailbox->isConnected()` in
-     * resources/views/mailboxes/sidebar_menu_view.blade.php, so on a
-     * WhatsApp mailbox it is no longer rendered and this rule matches
-     * nothing. It is not behind a version check on purpose: the module's
-     * floor is still 1.8.234, so the rule is needed from there to 1.8.251
-     * anyway, and a check could misread a patched template and bring the
-     * button back on an install where the route refuses it regardless. The
-     * rule goes away on its own when the floor rises past 1.8.251.
+     * FreeScout 1.8.252 to 1.8.254 gate the link on `$mailbox->isConnected()`
+     * in resources/views/mailboxes/sidebar_menu_view.blade.php, so on a
+     * WhatsApp mailbox it is not rendered there and the rule matches nothing.
+     * FreeScout 1.8.255 brings it back in a new place: a large
+     * `.sidebar-new-conv` button above the folder list, outside
+     * `.sidebar-buttons`, gated on `$mailbox->isOutActive()`. A WhatsApp
+     * mailbox stores the PHP mail out method, so isOutActive() is true and
+     * the button shows; the route still refuses it. The second selector
+     * hides that button, keyed on its own class and the same link, so it
+     * cannot reach anything else in the sidebar. The small link inside
+     * `.sidebar-buttons` is kept in 1.8.255 for narrow screens, so the
+     * first selector is still needed there too.
+     *
+     * Neither selector sits behind a version check on purpose: a check could
+     * misread a patched template and bring the button back on an install
+     * where the route refuses it regardless.
      *
      * Deliberately only this one link. Hiding the whole strip when it has
      * nothing left (an agent without permission to see the settings button)
@@ -648,7 +655,8 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
      */
     protected function hideSidebarNewConversationCss(): string
     {
-        return '<style>.sidebar-buttons a[href*="/new-ticket"] { display: none !important; }</style>';
+        return '<style>.sidebar-buttons a[href*="/new-ticket"], '
+            . 'a.sidebar-new-conv[href*="/new-ticket"] { display: none !important; }</style>';
     }
 
     /**
