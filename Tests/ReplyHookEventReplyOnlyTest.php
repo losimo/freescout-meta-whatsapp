@@ -161,7 +161,14 @@ class ReplyHookEventReplyOnlyTest extends TestCase
         ]);
     }
 
-    private function fileOn(?Thread $thread, string $name = 'photo.jpg'): Attachment
+    /**
+     * A file without a thread stands for one the agent has just uploaded in
+     * the editor, so it carries the uploader: from FreeScout 1.8.255 the core
+     * binds a thread-less file to a reply only when the replying user uploaded
+     * it (ConversationsController, GHSA-ghx7-crh4-qqgr), as its own upload
+     * route always records.
+     */
+    private function fileOn(?Thread $thread, string $name = 'photo.jpg', ?int $uploaderId = null): Attachment
     {
         $attachment = Attachment::create(
             $name,
@@ -170,7 +177,8 @@ class ReplyHookEventReplyOnlyTest extends TestCase
             'fake-bytes',
             '',
             false,
-            $thread ? $thread->id : null
+            $thread ? $thread->id : null,
+            $uploaderId
         );
 
         if ($thread) {
@@ -626,9 +634,10 @@ class ReplyHookEventReplyOnlyTest extends TestCase
         $sentFile = $this->earlierReply($conversation, 'a file that did');
         $this->sentRow($account, $sentFile, $this->fileOn($sentFile, 'sent.jpg')->id);
 
-        $newFile = $this->fileOn(null, 'new.jpg');
+        $agent   = $this->agent();
+        $newFile = $this->fileOn(null, 'new.jpg', $agent->id);
 
-        [$reply, $queued] = $this->replyOverHttp($this->agent(), $conversation, 'the new reply with its file', [$newFile]);
+        [$reply, $queued] = $this->replyOverHttp($agent, $conversation, 'the new reply with its file', [$newFile]);
 
         $this->assertNotEmpty($reply->attachments()->get()->all(), 'the core did not attach the file to the new reply, so this tests less than it says');
         // The text is short, so it rides as the caption of the file: one message.
