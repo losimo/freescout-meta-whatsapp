@@ -4,7 +4,7 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
-## 3.7.2 (date set at publishing)
+## 3.7.2 (2026-12-20)
 
 The third digit: a reply or template is refused when the customer's last message came with a WhatsApp ID only, instead of going to the number on their record, and the blue ticks work again after a conversation moves mailbox. A reply, file or template goes out once when two runs of the same send overlap, a send Meta accepted but the module could not record now tells the agent, and the customer's phone number stays out of `laravel.log` in those cases. Nothing to configure, one migration that only adds a column and its unique index, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.253, 1.8.254 and `master`, all on MySQL 8.
 
