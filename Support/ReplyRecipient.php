@@ -48,8 +48,9 @@ use Modules\MetaWhatsApp\Models\WhatsAppMessage;
  *
  * A template send (the banner and the picker) asks forTemplate(), the same
  * order without step 3: it is sent in the request, so there is no queued
- * copy, and the conversation is read as it is now. The ID-only refusal is
- * a template's TEMPLATE_NO_PHONE, whose banner notice says this case.
+ * copy, and the conversation is read as it is now. The ID-only refusal has
+ * its own template key, TEMPLATE_ID_ONLY, so the banner and the flash say
+ * the sender came with an ID and not that no number exists (#113).
  */
 class ReplyRecipient
 {
@@ -60,6 +61,7 @@ class ReplyRecipient
 
     const TEMPLATE_SEVERAL_NUMBERS = 'metawhatsapp::metawhatsapp.template_several_numbers';
     const TEMPLATE_NO_PHONE        = 'metawhatsapp::metawhatsapp.template_no_phone';
+    const TEMPLATE_ID_ONLY         = 'metawhatsapp::metawhatsapp.template_id_only';
 
     /**
      * @param Conversation $current          the conversation as it is now in the database
@@ -114,8 +116,8 @@ class ReplyRecipient
      * The number a template goes to: choose() with the conversation's own
      * current customer, so step 3 never fires (3.7.0 review of #76). The
      * refusal is a template refusal key: TEMPLATE_SEVERAL_NUMBERS when the
-     * card has several numbers, TEMPLATE_NO_PHONE for any other reason,
-     * the ID-only refusal included.
+     * card has several numbers, TEMPLATE_ID_ONLY when the last inbound
+     * message came with an ID only, TEMPLATE_NO_PHONE for any other reason.
      *
      * @return array ['phone' => ?string, 'refusal' => ?string], exactly one of them set
      */
@@ -126,7 +128,12 @@ class ReplyRecipient
             return $choice;
         }
 
-        return self::refusal($choice['refusal'] === self::SEVERAL_NUMBERS ? self::TEMPLATE_SEVERAL_NUMBERS : self::TEMPLATE_NO_PHONE);
+        $map = [
+            self::SEVERAL_NUMBERS => self::TEMPLATE_SEVERAL_NUMBERS,
+            self::ID_ONLY         => self::TEMPLATE_ID_ONLY,
+        ];
+
+        return self::refusal($map[$choice['refusal']] ?? self::TEMPLATE_NO_PHONE);
     }
 
     private static function phone(string $phone): array

@@ -104,6 +104,42 @@ class SharedWabaSignatureTest extends TestCase
         Queue::assertPushed(ProcessInboundWebhook::class, 1);
     }
 
+    protected function timedAccountEvent(string $waba, int $time, string $event = 'ACCOUNT_VIOLATION'): string
+    {
+        return json_encode(['object' => 'whatsapp_business_account', 'entry' => [[
+            'id' => $waba, 'time' => $time,
+            'changes' => [['field' => 'account_update', 'value' => ['event' => $event]]],
+        ]]]);
+    }
+
+    /** Meta resends an account event with only entry[].time changed (#58). */
+    public function test_an_account_event_resent_with_a_new_time_is_processed_once()
+    {
+        $waba = 'waba-time-58-' . uniqid();
+        $this->createTestAccount(['waba_id' => $waba, 'phone_number' => '+34600000591']);
+        $first  = $this->timedAccountEvent($waba, 1700000000);
+        $second = $this->timedAccountEvent($waba, 1700000007);
+
+        $this->assertSame(200, $this->deliver($first, $this->signedHeaders($first))->getStatusCode());
+        $this->assertSame(200, $this->deliver($second, $this->signedHeaders($second))->getStatusCode());
+
+        Queue::assertPushed(ProcessInboundWebhook::class, 1);
+    }
+
+    /** The key must not be so broad that a different event is swallowed. */
+    public function test_two_account_events_that_differ_in_their_changes_are_both_processed()
+    {
+        $waba = 'waba-diff-58-' . uniqid();
+        $this->createTestAccount(['waba_id' => $waba, 'phone_number' => '+34600000592']);
+        $first  = $this->timedAccountEvent($waba, 1700000000, 'ACCOUNT_VIOLATION');
+        $second = $this->timedAccountEvent($waba, 1700000000, 'ACCOUNT_RESTRICTION');
+
+        $this->assertSame(200, $this->deliver($first, $this->signedHeaders($first))->getStatusCode());
+        $this->assertSame(200, $this->deliver($second, $this->signedHeaders($second))->getStatusCode());
+
+        Queue::assertPushed(ProcessInboundWebhook::class, 2);
+    }
+
     /** Copies from a second app are expected misses while the channel's own deliveries verify. */
     public function test_misses_while_the_channel_verifies_its_own_deliveries_are_not_recorded()
     {

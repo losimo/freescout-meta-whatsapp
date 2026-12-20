@@ -395,7 +395,7 @@ class TokenStatePanelTest extends TestCase
     {
         $before = app()->getLocale();
         try {
-            foreach (['en', 'ca', 'es'] as $locale) {
+            foreach (['en', 'ca', 'es', 'sk'] as $locale) {
                 app()->setLocale($locale);
                 $invalid = $this->text('health_token_invalid');
                 $this->assertNotSame('metawhatsapp::metawhatsapp.health_token_invalid', $invalid, "no $locale text");

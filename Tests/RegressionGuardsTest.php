@@ -2,6 +2,9 @@
 
 namespace Modules\MetaWhatsApp\Tests;
 
+use Modules\MetaWhatsApp\Models\WhatsAppAccount;
+use Modules\MetaWhatsApp\Models\WhatsAppMessage;
+use Modules\MetaWhatsApp\Support\DeliveryFailure;
 use Modules\MetaWhatsApp\Support\TemplateParameters;
 
 /**
@@ -167,41 +170,160 @@ class RegressionGuardsTest extends TestCase
         );
     }
 
-    /**
-     * Issue #18: 131047 was logged at warning level, so on an installation
-     * running log_level above warning the one line saying why a reply never
-     * reached the customer was the line nobody could read. Since #25 the
-     * message is built by DeliveryFailure, which is where the level is
-     * guaranteed.
-     *
-     * The guard also checks that the jobs delegate to it, because a job that
-     * grows its own copy again is how the two paths diverged in the first
-     * place.
-     */
-    public function test_131047_is_logged_as_error_and_not_as_warning()
+    private const FAILED_ROW_WAMID = 'wamid.rg131047.';
+
+    /** Accounts the #18 tests committed: this class does not roll back. */
+    private $createdAccounts = [];
+
+    /** Last error record before the first account, for tearDown(). */
+    private $lastRecordBefore;
+
+    protected function tearDown(): void
     {
-        $handler = file_get_contents(__DIR__ . '/../Support/DeliveryFailure.php');
+        // A failure without a code is account-wide, so record() files it in
+        // the error record, and this class does not roll back: an entry left
+        // there is counted by the next test that reads the record.
+        if ($this->lastRecordBefore !== null) {
+            \Spatie\Activitylog\Models\Activity::where('log_name', \Modules\MetaWhatsApp\Support\ErrorRecord::LOG_NAME)
+                ->where('id', '>', $this->lastRecordBefore)
+                ->delete();
+            $this->lastRecordBefore = null;
+        }
+        // The accounts, their mailboxes and the rows pointing at them go, or
+        // another test that asks who else answers on a WABA sees them.
+        if ($this->createdAccounts) {
+            $ids       = array_column($this->createdAccounts, 'id');
+            $mailboxes = array_column($this->createdAccounts, 'mailbox_id');
+            WhatsAppMessage::whereIn('account_id', $ids)->delete();
+            WhatsAppAccount::whereIn('id', $ids)->delete();
+            \App\Mailbox::whereIn('id', $mailboxes)->delete();
+            $this->createdAccounts = [];
+        }
+        parent::tearDown();
+    }
 
-        $this->assertStringNotContainsString(
-            'Log::warning',
-            $handler,
-            'DeliveryFailure: no delivery failure may be logged at warning level (issue #18)'
-        );
+    private function guardAccount(): WhatsAppAccount
+    {
+        if ($this->lastRecordBefore === null) {
+            $this->lastRecordBefore = (int) \Spatie\Activitylog\Models\Activity::max('id');
+        }
+        $account = $this->createTestAccount(['waba_id' => 'rg-waba-' . uniqid()]);
+        $this->createdAccounts[] = ['id' => $account->id, 'mailbox_id' => $account->mailbox_id];
 
-        $this->assertStringContainsString(
-            'Log::error(',
-            $handler,
-            'DeliveryFailure has stopped logging failures at error level (issue #18)'
-        );
+        return $account;
+    }
 
-        $this->assertStringContainsString(
-            'Outside the 24h window (131047)',
-            $handler,
-            'DeliveryFailure has stopped naming 131047 as an expired window (issue #18)'
-        );
+    private function failedRow(WhatsAppAccount $account, ?string $code): WhatsAppMessage
+    {
+        return WhatsAppMessage::create([
+            'wamid'           => self::FAILED_ROW_WAMID . $account->id,
+            'account_id'      => $account->id,
+            'conversation_id' => 4242,
+            'contact_phone'   => '+34611222333',
+            'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
+            'status'          => WhatsAppMessage::STATUS_FAILED,
+            'error_code'      => $code,
+        ]);
+    }
 
-        // No job may grow its own copy of the error handling again: that is
-        // how the two paths diverged.
+    /**
+     * Issue #18, then #102. 131047 was logged at warning level, so on an
+     * installation running log_level above warning the one line saying why a
+     * reply never reached the customer was the line nobody could read. Since
+     * #25 the message is built by DeliveryFailure, which is where the level
+     * is guaranteed; since #102 a change of code rides on that same line as
+     * previous_code instead of a second line at warning, so DeliveryFailure
+     * has no warning left at all.
+     *
+     * These five check what record() logs, not how its source reads: the
+     * text search they replace failed on any wording that kept the rule.
+     */
+    public function test_131047_with_no_previous_code_is_one_error_naming_the_window()
+    {
+        $account = $this->guardAccount();
+        $row     = $this->failedRow($account, null);
+
+        \Log::spy();
+        DeliveryFailure::record($account, DeliveryFailure::SOURCE_ASYNC, DeliveryFailure::SUBJECT_MESSAGE, '131047', null, [], $row);
+
+        \Log::shouldHaveReceived('error')->once()->withArgs(function ($message, $context = []) {
+            return strpos($message, 'Outside the 24h window (131047)') !== false
+                && ($context['error_code'] ?? null) === '131047'
+                && !array_key_exists('previous_code', $context);
+        });
+        \Log::shouldNotHaveReceived('warning');
+        $this->assertSame('131047', $row->fresh()->error_code, 'the code was not stored');
+    }
+
+    public function test_131047_after_another_code_is_one_error_carrying_the_previous_code()
+    {
+        $account = $this->guardAccount();
+        $row     = $this->failedRow($account, '131026');
+
+        \Log::spy();
+        DeliveryFailure::record($account, DeliveryFailure::SOURCE_ASYNC, DeliveryFailure::SUBJECT_MESSAGE, '131047', null, [], $row);
+
+        \Log::shouldHaveReceived('error')->once()->withArgs(function ($message, $context = []) use ($account) {
+            return ($context['previous_code'] ?? null) === '131026'
+                && ($context['error_code'] ?? null) === '131047'
+                && !in_array('+34611222333', $context, true)
+                && !in_array(self::FAILED_ROW_WAMID . $account->id, $context, true);
+        });
+        \Log::shouldNotHaveReceived('warning');
+        $this->assertSame('131047', $row->fresh()->error_code, 'the new code was not stored');
+    }
+
+    public function test_the_same_code_twice_is_one_error_per_call_and_no_previous_code()
+    {
+        $account = $this->guardAccount();
+        $row     = $this->failedRow($account, '131047');
+
+        \Log::spy();
+        DeliveryFailure::record($account, DeliveryFailure::SOURCE_ASYNC, DeliveryFailure::SUBJECT_MESSAGE, '131047', null, [], $row);
+        DeliveryFailure::record($account, DeliveryFailure::SOURCE_ASYNC, DeliveryFailure::SUBJECT_MESSAGE, '131047', null, [], $row);
+
+        \Log::shouldHaveReceived('error')->twice()->withArgs(function ($message, $context = []) {
+            return ($context['error_code'] ?? null) === '131047'
+                && !array_key_exists('previous_code', $context);
+        });
+        \Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_an_empty_code_after_a_previous_one_keeps_the_stored_code()
+    {
+        $account = $this->guardAccount();
+        $row     = $this->failedRow($account, '131026');
+
+        \Log::spy();
+        DeliveryFailure::record($account, DeliveryFailure::SOURCE_ASYNC, DeliveryFailure::SUBJECT_MESSAGE, '', null, [], $row);
+
+        \Log::shouldHaveReceived('error')->once()->withArgs(function ($message, $context = []) {
+            return !array_key_exists('previous_code', $context);
+        });
+        \Log::shouldNotHaveReceived('warning');
+        $this->assertSame('131026', $row->fresh()->error_code, 'an empty code erased the stored one');
+    }
+
+    public function test_a_send_job_failure_without_a_row_is_one_error_and_no_warning()
+    {
+        $account = $this->guardAccount();
+
+        \Log::spy();
+        DeliveryFailure::record($account, DeliveryFailure::SOURCE_SYNC, DeliveryFailure::SUBJECT_MESSAGE, '131047', 'Re-engagement message', ['thread_id' => null]);
+
+        \Log::shouldHaveReceived('error')->once()->withArgs(function ($message, $context = []) {
+            return strpos($message, 'Outside the 24h window (131047)') !== false
+                && !array_key_exists('previous_code', $context);
+        });
+        \Log::shouldNotHaveReceived('warning');
+    }
+
+    /**
+     * Issue #25: no job may grow its own copy of the error handling again,
+     * which is how the two paths diverged in the first place.
+     */
+    public function test_every_outbound_job_delegates_its_failures_to_delivery_failure()
+    {
         foreach (self::JOB_FILES as $file) {
             $source = file_get_contents($file);
 
@@ -2056,5 +2178,463 @@ class RegressionGuardsTest extends TestCase
             $this->methodBody($code, 'createTemplateAuditThread'),
             'createTemplateAuditThread() pushes the thread from inside the lock again (#91)'
         );
+    }
+
+    /**
+     * #90. No note writer and no text the webhook stores translates outside
+     * NoteLanguage::build(): a part built outside comes out in whatever
+     * language the worker (or the agent's request) was left in, which after
+     * the core's SendNotificationToUsers is the last recipient's.
+     *
+     * Read on tokens and not on characters, so a parenthesis inside a string
+     * does not move the end of a build() call. The module's PHP source is
+     * walked recursively (Tests/, vendor/, Resources/ and Views/ left out),
+     * and two rules apply:
+     *
+     * - Whole file: every translation in a file that writes a note
+     *   (ConversationNote::write(), found wherever it is) or that builds text
+     *   to be stored: OutboundFailure, whose advice reaches noteRefusal()
+     *   already translated, the webhook job, which also stores texts on
+     *   threads and conversations, and PersonalDataErasure, which stores the
+     *   erased contact's name. None of them shows anything on a screen.
+     * - Arguments only: in every file that calls noteRefusal() or
+     *   ConversationNote::write(), any translation inside that call's
+     *   parentheses. Those callers (the send jobs, OutboundRecord, the
+     *   service provider) may well translate screen text one day, so a
+     *   file-wide ban there would be wrong.
+     *
+     * MetaErrorCodes may translate only inside noteAdvice(), and every call
+     * to noteAdvice() anywhere in the module has to sit inside a build()
+     * call.
+     *
+     * What it does not catch: a translated value put in a variable first and
+     * then passed to noteRefusal() from a file outside the whole-file list;
+     * a helper other than noteAdvice() that returns translated text into a
+     * note; and a translator reached by injection or under another name than
+     * __(), trans(), trans_choice(), Lang:: or 'translator'. The whole-file
+     * rule for stored texts covers only the files named above: a new file
+     * that stores text without writing a note is not checked until it is
+     * added to that list.
+     */
+    public function test_notes_and_stored_texts_are_translated_only_inside_note_language()
+    {
+        $root    = realpath(__DIR__ . '/..');
+        $sources = array_values(array_filter($this->allModuleSourceFiles(), function ($file) use ($root) {
+            return strpos($file, $root . '/Resources/') !== 0 && strpos($file, $root . '/Views/') !== 0;
+        }));
+        $this->assertGreaterThanOrEqual(30, count($sources), 'the module files were not found, so this guard checked nothing');
+
+        $wholeFile = [
+            $root . '/Support/OutboundFailure.php',
+            $root . '/Jobs/ProcessInboundWebhook.php',
+            // The erased contact's name is stored on the customer record.
+            $root . '/Support/PersonalDataErasure.php',
+        ];
+        $noteCallers = [];
+        foreach ($sources as $file) {
+            $code = $this->sourceWithoutComments(file_get_contents($file));
+            if (strpos($code, 'ConversationNote::write(') !== false) {
+                $wholeFile[] = $file;
+            }
+            if (strpos($code, 'ConversationNote::write(') !== false || strpos($code, 'noteRefusal(') !== false) {
+                $noteCallers[] = $file;
+            }
+        }
+        $wholeFile = array_values(array_unique(array_map('realpath', $wholeFile)));
+        $this->assertGreaterThanOrEqual(5, count($wholeFile));
+        $this->assertGreaterThanOrEqual(8, count($noteCallers), 'the callers of noteRefusal() were not found, so this guard checked nothing');
+
+        // Arguments only, in every caller.
+        $arguments = 0;
+        foreach ($noteCallers as $file) {
+            $tokens  = $this->codeTokens(file_get_contents($file));
+            $allowed = $this->noteLanguageRanges($tokens);
+            foreach ($tokens as $i => $token) {
+                $name = $this->tokenText($token);
+                if (!in_array($name, ['noteRefusal', 'write'], true) || ($tokens[$i + 1] ?? null) !== '(') {
+                    continue;
+                }
+                if ($name === 'write' && ltrim($this->tokenText($tokens[$i - 2] ?? ''), '\\') !== 'ConversationNote'
+                    && substr($this->tokenText($tokens[$i - 2] ?? ''), -strlen('\\ConversationNote')) !== '\\ConversationNote'
+                ) {
+                    continue;
+                }
+                if (is_array($tokens[$i - 1] ?? null) && $tokens[$i - 1][0] === T_FUNCTION) {
+                    continue;
+                }
+                $arguments++;
+                $call = [$i + 1, $this->closingParenthesis($tokens, $i + 1)];
+                foreach ($this->translatorCalls($tokens) as $at) {
+                    if ($this->insideAny($at, [$call])) {
+                        $this->assertTrue(
+                            $this->insideAny($at, $allowed),
+                            basename($file) . ' passes a translation into ' . $name . '() outside NoteLanguage::build() (line '
+                                . $this->tokenLine($tokens, $at) . '), so that text follows the worker\'s language (#90)'
+                        );
+                    }
+                }
+            }
+        }
+        $this->assertGreaterThanOrEqual(15, $arguments, 'the note calls were not found, so this guard checked nothing');
+
+        // Whole file.
+        $translations = 0;
+        foreach ($wholeFile as $file) {
+            $tokens  = $this->codeTokens(file_get_contents($file));
+            $allowed = $this->noteLanguageRanges($tokens);
+            foreach ($this->translatorCalls($tokens) as $at) {
+                $translations++;
+                $this->assertTrue(
+                    $this->insideAny($at, $allowed),
+                    basename($file) . ' translates "' . $this->tokenText($tokens[$at]) . '" outside NoteLanguage::build() (line '
+                        . $this->tokenLine($tokens, $at) . '), so that text follows the worker\'s language and not the installation\'s (#90)'
+                );
+            }
+        }
+        $this->assertGreaterThanOrEqual(20, $translations, 'the translations were not found, so this guard checked nothing');
+
+        // MetaErrorCodes translates only inside noteAdvice().
+        $tokens = $this->codeTokens(file_get_contents($root . '/Support/MetaErrorCodes.php'));
+        $advice = $this->methodRange($tokens, 'noteAdvice');
+        $this->assertNotNull($advice, 'MetaErrorCodes::noteAdvice() was not found');
+        foreach ($this->translatorCalls($tokens) as $at) {
+            $this->assertTrue($this->insideAny($at, [$advice]), 'MetaErrorCodes translates outside noteAdvice() (line ' . $this->tokenLine($tokens, $at) . ')');
+        }
+
+        // Every noteAdvice() call sits inside a build() call.
+        $adviceCalls = 0;
+        foreach ($this->allModuleSourceFiles() as $file) {
+            if (strpos($file, '/Tests/') !== false) {
+                continue;
+            }
+            $tokens  = $this->codeTokens(file_get_contents($file));
+            $allowed = $this->noteLanguageRanges($tokens);
+            foreach ($tokens as $i => $token) {
+                if ($this->tokenText($token) === 'noteAdvice'
+                    && isset($tokens[$i + 1]) && $tokens[$i + 1] === '('
+                    && isset($tokens[$i - 1]) && !(is_array($tokens[$i - 1]) && $tokens[$i - 1][0] === T_FUNCTION)
+                ) {
+                    $adviceCalls++;
+                    $this->assertTrue(
+                        $this->insideAny($i, $allowed),
+                        basename($file) . ' calls noteAdvice() outside NoteLanguage::build() (line ' . $this->tokenLine($tokens, $i) . ') (#90)'
+                    );
+                }
+            }
+        }
+        $this->assertGreaterThanOrEqual(2, $adviceCalls, 'the noteAdvice() calls were not found, so this guard checked nothing');
+    }
+
+    /**
+     * Every way into the module goes through DatabaseErrors (spec section 7
+     * of 3.8.0): a QueryException's message is its statement with the
+     * bindings spliced in, the module queries by phone number, WhatsApp ID
+     * and Meta message ID, and FreeScout's handler writes that message to
+     * laravel.log. The review that found it listed ten sites and said there
+     * would be more, so the fix is at the doors, and this guard is what
+     * keeps a new door from opening without it.
+     *
+     * Three kinds of door. A job: handle() and failed() are each one call
+     * to DatabaseErrors::run() and nothing else, and so is the handle() of
+     * the module's middleware on the core's routes. A route: every group in
+     * routes.php carries the middleware first, and no route sits outside a
+     * group.
+     * A hook: every addAction(), addFilter() and listen() in the module, on
+     * whatever receiver, is registered as DatabaseErrors::hook(...).
+     *
+     * What it does not catch: a door of another kind (an artisan command, a
+     * view composer, a model observer registered outside the provider), and
+     * a route group that names the middleware in a comment-free string that
+     * is not its middleware key.
+     */
+    public function test_every_job_and_middleware_entry_point_goes_through_database_errors()
+    {
+        $jobs = glob(__DIR__ . '/../Jobs/*.php') ?: [];
+        $this->assertGreaterThanOrEqual(4, count($jobs), 'the jobs were not found, so this guard checked nothing');
+
+        // A middleware of the module's own on the core's routes runs its
+        // queries in the core's request, so it is a door too. The one that
+        // swaps the handler is the routes' door itself.
+        $middleware = array_values(array_filter(glob(__DIR__ . '/../Http/Middleware/*.php') ?: [], function ($file) {
+            return basename($file) !== 'ReportDatabaseErrorsWithoutValues.php';
+        }));
+        $this->assertGreaterThanOrEqual(1, count($middleware), 'the middleware was not found, so this guard checked nothing');
+
+        foreach (array_merge($jobs, $middleware) as $file) {
+            $tokens = $this->codeTokens(file_get_contents($file));
+            foreach (['handle', 'failed'] as $method) {
+                $range = $this->methodRange($tokens, $method);
+                if ($method === 'handle') {
+                    $this->assertNotNull($range, basename($file) . ' has no handle(), so this guard checked nothing');
+                }
+                if ($range === null) {
+                    continue;
+                }
+
+                $this->assertTrue(
+                    $this->bodyIsOneCall($tokens, $range, 'run'),
+                    basename($file) . ': ' . $method . '() is not one call to DatabaseErrors::run(), so a failed query'
+                        . ' leaves it with the values of its statement in its message (3.8.0, spec section 7)'
+                );
+            }
+        }
+    }
+
+    /** See test_every_job_and_middleware_entry_point_goes_through_database_errors(). */
+    public function test_every_module_route_group_carries_the_database_errors_middleware()
+    {
+        $tokens = $this->codeTokens(file_get_contents(__DIR__ . '/../Http/routes.php'));
+
+        $groups = [];
+        $routes = [];
+        foreach ($tokens as $i => $token) {
+            if (ltrim($this->tokenText($token), '\\') !== 'Route'
+                || !is_array($tokens[$i + 1] ?? null) || $tokens[$i + 1][0] !== T_DOUBLE_COLON
+                || ($tokens[$i + 3] ?? null) !== '('
+            ) {
+                continue;
+            }
+            $range = [$i + 3, $this->closingParenthesis($tokens, $i + 3)];
+            if ($this->tokenText($tokens[$i + 2]) === 'group') {
+                $groups[] = $range;
+            } else {
+                $routes[] = [$i, $this->tokenText($tokens[$i + 2])];
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(2, count($groups), 'the route groups were not found, so this guard checked nothing');
+        $this->assertGreaterThanOrEqual(10, count($routes), 'the routes were not found, so this guard checked nothing');
+
+        foreach ($groups as $range) {
+            $attributes = '';
+            for ($j = $range[0] + 1; $j < $range[1] && !(is_array($tokens[$j]) && $tokens[$j][0] === T_FUNCTION); $j++) {
+                $attributes .= $this->tokenText($tokens[$j]);
+            }
+            // First in the list, so it also covers the middleware after it.
+            $this->assertMatchesRegularExpression(
+                '/[\'"]middleware[\'"]=>\\[[\\\\\\w]*ReportDatabaseErrorsWithoutValues::class[,\\]]/',
+                $attributes,
+                'a route group in routes.php (line ' . $this->tokenLine($tokens, $range[0]) . ') does not carry the middleware first, so a'
+                    . ' failed query in its controller is reported with the customer\'s number (3.8.0, spec section 7)'
+            );
+        }
+
+        foreach ($routes as $route) {
+            $this->assertTrue(
+                $this->insideAny($route[0], $groups),
+                'Route::' . $route[1] . '() on line ' . $this->tokenLine($tokens, $route[0]) . ' of routes.php sits outside a group,'
+                    . ' and only the groups carry the middleware'
+            );
+        }
+    }
+
+    /** See test_every_job_and_middleware_entry_point_goes_through_database_errors(). */
+    public function test_every_hook_the_module_registers_goes_through_database_errors()
+    {
+        $registered = 0;
+
+        foreach ($this->allModuleSourceFiles() as $file) {
+            $tokens = $this->codeTokens(file_get_contents($file));
+            foreach ($tokens as $i => $token) {
+                // Any receiver: the Eventy or Event facade by any name,
+                // app('events')->listen(), $events->listen(), DB::listen().
+                $facade = ltrim($this->tokenText($token), '\\');
+                $method = $this->tokenText($tokens[$i + 2] ?? '');
+                if (!is_array($tokens[$i + 1] ?? null)
+                    || !in_array($tokens[$i + 1][0], [T_DOUBLE_COLON, T_OBJECT_OPERATOR], true)
+                    || ($tokens[$i + 3] ?? null) !== '('
+                    || !in_array($method, ['addAction', 'addFilter', 'listen'], true)
+                ) {
+                    continue;
+                }
+                $registered++;
+
+                // The listener is the second argument: after the first comma
+                // at the call's own depth.
+                $close = $this->closingParenthesis($tokens, $i + 3);
+                $depth = 0;
+                $start = null;
+                for ($j = $i + 3; $j < $close; $j++) {
+                    $text = $this->tokenText($tokens[$j]);
+                    if (in_array($text, ['(', '['], true)) {
+                        $depth++;
+                    } elseif (in_array($text, [')', ']'], true)) {
+                        $depth--;
+                    } elseif ($text === ',' && $depth === 1) {
+                        $start = $j + 1;
+                        break;
+                    }
+                }
+
+                $this->assertTrue(
+                    $start !== null && $this->startsWithDatabaseErrorsCall($tokens, $start, 'hook', $end)
+                        && in_array($this->tokenText($tokens[$end + 1] ?? ''), [',', ')'], true),
+                    basename($file) . ' line ' . $this->tokenLine($tokens, $i) . ': ' . $facade . '::' . $method . '() registers a'
+                        . ' listener that is not DatabaseErrors::hook(...), so a failed query in it is reported by the core'
+                        . ' with the customer\'s number (3.8.0, spec section 7)'
+                );
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(14, $registered, 'the provider\'s hooks were not found, so this guard checked nothing');
+    }
+
+    /**
+     * Whether the method body in $range is `[return] DatabaseErrors::<$call>(...);`
+     * and nothing else.
+     */
+    private function bodyIsOneCall(array $tokens, array $range, string $call): bool
+    {
+        $open = $range[0];
+        while ($open < $range[1] && $this->tokenText($tokens[$open]) !== '{') {
+            $open++;
+        }
+
+        $at = $open + 1;
+        if (is_array($tokens[$at]) && $tokens[$at][0] === T_RETURN) {
+            $at++;
+        }
+
+        return $this->startsWithDatabaseErrorsCall($tokens, $at, $call, $end)
+            && $this->tokenText($tokens[$end + 1] ?? '') === ';'
+            && $end + 2 === $range[1];
+    }
+
+    /**
+     * Whether the tokens from $at are a call DatabaseErrors::<$call>(, by
+     * its short or qualified name; $end is set to its closing parenthesis.
+     */
+    private function startsWithDatabaseErrorsCall(array $tokens, int $at, string $call, &$end = null): bool
+    {
+        // A qualified name is one token on PHP 8 and several on PHP 7.
+        while (is_array($tokens[$at] ?? null) && $tokens[$at][0] === T_NS_SEPARATOR
+            || (is_array($tokens[$at] ?? null) && $tokens[$at][0] === T_STRING
+                && is_array($tokens[$at + 1] ?? null) && $tokens[$at + 1][0] === T_NS_SEPARATOR)
+        ) {
+            $at++;
+        }
+
+        $name = $this->tokenText($tokens[$at] ?? '');
+        if (!($name === 'DatabaseErrors' || substr($name, -strlen('\\DatabaseErrors')) === '\\DatabaseErrors')
+            || !is_array($tokens[$at + 1] ?? null) || $tokens[$at + 1][0] !== T_DOUBLE_COLON
+            || $this->tokenText($tokens[$at + 2] ?? '') !== $call
+            || ($tokens[$at + 3] ?? null) !== '('
+        ) {
+            return false;
+        }
+
+        $end = $this->closingParenthesis($tokens, $at + 3);
+
+        return true;
+    }
+
+    /** The source's tokens without whitespace and comments, lines kept on the arrays. */
+    private function codeTokens(string $source): array
+    {
+        return array_values(array_filter(token_get_all($source), function ($token) {
+            return !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true);
+        }));
+    }
+
+    private function tokenText($token): string
+    {
+        return is_array($token) ? $token[1] : $token;
+    }
+
+    private function tokenLine(array $tokens, int $at): int
+    {
+        for ($i = $at; $i >= 0; $i--) {
+            if (is_array($tokens[$i])) {
+                return $tokens[$i][2];
+            }
+        }
+
+        return 0;
+    }
+
+    /** The index of the parenthesis that closes the one at $open. */
+    private function closingParenthesis(array $tokens, int $open): int
+    {
+        $depth = 0;
+        for ($i = $open; $i < count($tokens); $i++) {
+            if ($tokens[$i] === '(') {
+                $depth++;
+            } elseif ($tokens[$i] === ')' && --$depth === 0) {
+                return $i;
+            }
+        }
+
+        return count($tokens);
+    }
+
+    /** [open, close] of the parentheses of every NoteLanguage::build( call. */
+    private function noteLanguageRanges(array $tokens): array
+    {
+        $ranges = [];
+        foreach ($tokens as $i => $token) {
+            $text = ltrim($this->tokenText($token), '\\');
+            if (($text === 'NoteLanguage' || substr($text, -strlen('\\NoteLanguage')) === '\\NoteLanguage')
+                && isset($tokens[$i + 3])
+                && is_array($tokens[$i + 1]) && $tokens[$i + 1][0] === T_DOUBLE_COLON
+                && $this->tokenText($tokens[$i + 2]) === 'build'
+                && $tokens[$i + 3] === '('
+            ) {
+                $ranges[] = [$i + 3, $this->closingParenthesis($tokens, $i + 3)];
+            }
+        }
+
+        return $ranges;
+    }
+
+    /** Indexes of every call that translates: __(), trans(), trans_choice(), the Lang facade, the translator. */
+    private function translatorCalls(array $tokens): array
+    {
+        $calls = [];
+        foreach ($tokens as $i => $token) {
+            $text     = ltrim($this->tokenText($token), '\\');
+            $previous = $tokens[$i - 1] ?? null;
+            $isMember = is_array($previous) && in_array($previous[0], [T_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true);
+
+            if (in_array($text, ['__', 'trans', 'trans_choice', '@lang'], true) && ($tokens[$i + 1] ?? null) === '(' && !$isMember) {
+                $calls[] = $i;
+            } elseif ($text === 'Lang' && is_array($tokens[$i + 1] ?? null) && $tokens[$i + 1][0] === T_DOUBLE_COLON) {
+                $calls[] = $i;
+            } elseif (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING && in_array(trim($token[1], '\'"'), ['translator'], true)) {
+                $calls[] = $i;
+            }
+        }
+
+        return $calls;
+    }
+
+    /** [start, end] of a method's body, from its name to the brace that closes it. */
+    private function methodRange(array $tokens, string $method): ?array
+    {
+        foreach ($tokens as $i => $token) {
+            if (is_array($token) && $token[0] === T_FUNCTION && $this->tokenText($tokens[$i + 1] ?? '') === $method) {
+                $depth = 0;
+                for ($j = $i; $j < count($tokens); $j++) {
+                    $text = $this->tokenText($tokens[$j]);
+                    if ($text === '{' || $text === '${' || (is_array($tokens[$j]) && in_array($tokens[$j][0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+                        $depth++;
+                    } elseif ($text === '}' && --$depth === 0) {
+                        return [$i, $j];
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function insideAny(int $at, array $ranges): bool
+    {
+        foreach ($ranges as $range) {
+            if ($at > $range[0] && $at < $range[1]) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

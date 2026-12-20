@@ -1,6 +1,6 @@
 # Política de seguridad
 
-[Català](SECURITY.ca.md) · [English](SECURITY.md) · [Castellano](SECURITY.es.md)
+[Català](SECURITY.ca.md) · [English](SECURITY.md) · [Castellano](SECURITY.es.md) · [Slovenčina](SECURITY.sk.md)
 
 MetaWhatsApp toca, por definición, las piezas más sensibles de una instalación de FreeScout: credenciales de la API de Meta, un webhook expuesto públicamente, colas de trabajo y una integración externa que mueve conversaciones privadas de clientes. Por eso los reportes responsables de seguridad son especialmente importantes para este proyecto, y nos los tomamos en serio.
 
@@ -8,7 +8,7 @@ MetaWhatsApp toca, por definición, las piezas más sensibles de una instalació
 
 | Versión | Soporte de seguridad |
 |---|---|
-| 1.x (rama principal) | Sí |
+| La última versión publicada | Sí |
 | Versiones anteriores | No |
 
 Este módulo está pensado para FreeScout 1.8.x. Las vulnerabilidades en versiones de FreeScout no soportadas por el proyecto upstream quedan fuera del alcance de este proyecto.

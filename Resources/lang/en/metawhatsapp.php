@@ -104,12 +104,15 @@ return [
     'template_sent'                => 'Template message queued for sending.',
     'template_not_configured'      => 'No recovery template is configured for this WhatsApp account.',
     'template_no_phone'            => 'No phone number could be resolved for this conversation.',
+    'template_id_only'             => 'No template was sent: the customer\'s last message came with their WhatsApp ID only, not a phone number. You can send one once a message from the customer arrives with their phone number.',
     'template_several_numbers'     => 'No template was sent: this customer has more than one WhatsApp number on their record and the conversation does not say which one to write to. Once the customer writes again from the number to use, you can answer them there: with a normal reply while their 24-hour window is open, or with a template after it closes.',
     'template_several_numbers_notice' => 'This customer has more than one WhatsApp number on their record and this conversation does not say which one to write to, so a template can\'t be sent from here. Once the customer writes again from the number to use, you can answer them there: with a normal reply while their 24-hour window is open, or with a template after it closes.',
-    'template_no_phone_notice'     => 'This contact has no phone number on file, only their WhatsApp ID. Meta accepts a WhatsApp ID as a message recipient; this module only sends to phone numbers so far, so the recovery template cannot go out from here.',
+    'template_no_phone_notice'     => 'No WhatsApp phone number could be found for this conversation, so a template can\'t be sent from here.',
+    'template_id_only_notice'      => 'The customer\'s last message came with their WhatsApp ID only, not a phone number, and this module needs the sender\'s phone number to send a template. You can send one once a message from the customer arrives with their phone number.',
     'template_window_open'         => 'The customer window is open again - send a normal reply instead of a paid template.',
     'template_already_sent'        => 'A template was sent for this conversation and is still pending: Meta may not have accepted it yet, or it was sent less than a minute ago. Before sending another, check the conversation.',
     'template_try_again'           => 'The template was not sent: someone else was changing this conversation at the same moment. Please try again.',
+    'template_queue_failed'        => 'The template was not sent: it could not be queued for sending. Please try again, and tell an administrator if it happens again.',
     'template_pending_line'        => 'Template sent by :user at :time.',
     'template_pending_line_no_user' => 'Template sent at :time.',
     'template_unconfirmed_line'    => 'The previous template, sent by :user at :time, is still unconfirmed. Check with the customer before sending another one.',
@@ -121,7 +124,7 @@ return [
     'template_field_link'          => 'the link',
     'template_picker_reload'       => 'This template list is out of date. Open it again and send from there.',
 
-    // Picker dinàmic de plantilles (issue #2, punt 2 complet).
+    // Dynamic template picker (issue #2, point 2 in full).
     'account_inactive_notice'          => 'This WhatsApp channel is currently inactive, so nothing can be sent. Open the channel settings to check the connection and reactivate it.',
     'not_sent_channel_deleted'    => 'Nothing was sent to WhatsApp: this mailbox no longer has a WhatsApp channel. Once an administrator sets it up again, the message has to be sent again.',
     'not_sent_channel_inactive'   => 'Nothing was sent to WhatsApp: this channel is inactive. Once an administrator restores the connection, the message has to be sent again.',
@@ -139,7 +142,7 @@ return [
     'diagnostics_window'          => 'Switch on for',
     'diagnostics_window_off'      => 'Off',
     'diagnostics_window_keep'     => 'Leave as it is',
-    'diagnostics_window_days'     => ':days days',
+    'diagnostics_window_days'     => '{1} :days day|[0,*] :days days',
     'diagnostics_window_always'   => 'Until I turn it off',
     'diagnostics_retention'       => 'Keep log files for',
     'diagnostics_retention_help'  => 'Days. One file per day; older ones are deleted. 0 keeps every file forever: think about that before choosing it, since this log holds message text and phone numbers.',
@@ -154,11 +157,12 @@ return [
     'credentials_broken_detail'   => 'This is not a Meta or network error, and retrying will not fix it. FreeScout\'s APP_KEY changed since these were saved. Re-enter the token and secret below.',
     'health_token'                => 'Access token',
     'health_token_unknown'        => 'Not checked. Add the App ID above and save to find out when it expires.',
+    'health_token_unreadable'     => 'Can\'t be checked: the credentials can\'t be decrypted. See above.',
     'health_token_invalid'        => 'Meta says this access token is not valid. Generate a new one in Meta Business Manager and save the channel.',
     'health_token_unchecked'      => 'Not confirmed with Meta yet. Save the channel to check it.',
     'health_token_never_expires'  => 'Does not expire',
     'health_token_expired'        => 'Expired on :date',
-    'health_token_expires'        => 'Expires on :date, in :days days',
+    'health_token_expires'        => '{1} Expires on :date, in :days day|[0,*] Expires on :date, in :days days',
     'not_sent_no_phone'           => 'Nothing was sent to WhatsApp: this contact has no phone number on file. The reply is here in FreeScout, but the customer has not received it.',
     'not_sent_attachment_missing' => 'A file was not sent to WhatsApp: the attachment could not be found. Any text in the same reply may have gone out on its own.',
     'not_sent_contact_erased'     => 'Nothing was sent to WhatsApp: this contact\'s WhatsApp identity was erased while the reply was waiting to go out. The reply is here in FreeScout, but the customer has not received it.',
@@ -232,10 +236,10 @@ return [
     'credentials_unreadable_agent' => 'This channel\'s credentials can\'t be read. Ask an administrator to re-enter them in the channel settings.',
     'templates_picker_refresh' => 'Refresh list',
 
-    // Reconciliació d'esdeveniments outbound.
+    // Outbound event reconciliation.
     'async_delivery_failed'        => 'WhatsApp reported this message as failed after it was accepted for sending. Error: :error. :advice',
 
-    // Registre automàtic de webhook.
+    // Automatic webhook subscription.
     'webhook_subscribe_button'     => 'Subscribe webhook',
     'webhook_subscribed_success'   => 'Webhook subscription confirmed with Meta.',
     'webhook_subscribe_failed'     => 'Could not subscribe to Meta webhooks: :error',

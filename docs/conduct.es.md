@@ -1,6 +1,6 @@
 # Código de conducta
 
-[Català](conduct.ca.md) · [English](../CODE_OF_CONDUCT.md) · [Castellano](conduct.es.md)
+[Català](conduct.ca.md) · [English](../CODE_OF_CONDUCT.md) · [Castellano](conduct.es.md) · [Slovenčina](conduct.sk.md)
 
 Este proyecto quiere una comunidad abierta y exigente a la vez. La regla general cabe en una frase: trata a las personas con respeto y a las ideas con rigor.
 

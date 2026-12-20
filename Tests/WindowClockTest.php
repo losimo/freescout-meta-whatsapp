@@ -397,13 +397,13 @@ class WindowClockTest extends TestCase
      * The clock partial must carry data-expires-at plus the raw,
      * already-translated templates (with their :placeholder markers
      * intact) for JS to do its own arithmetic — never a format JS has to
-     * reimplement. Checked in all three active locales, not just English
-     * (spec §8, item 1): a JS-side reformat bug would otherwise only show
-     * up for ca/es users.
+     * reimplement. Checked in every locale the module writes itself, not just
+     * English (spec §8, item 1): a JS-side reformat bug would otherwise only
+     * show up for non-English users.
      */
     public function test_clock_partial_carries_data_attributes_for_js_in_every_locale()
     {
-        foreach (['en', 'es', 'ca'] as $locale) {
+        foreach (['en', 'es', 'ca', 'sk'] as $locale) {
             app()->setLocale($locale);
 
             $html = \View::make('metawhatsapp::partials/window_clock', [

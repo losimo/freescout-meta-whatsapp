@@ -310,7 +310,12 @@ class OutboundGuard
         // de-duplicate per reply and per reason, and the reopening below.
         $note = ConversationNote::write(
             $conversation,
-            self::NOTE_MARKER . ' ' . __($translationKey, $replace),
+            // In the installation's language (#90). A replacement that is
+            // itself translated (OutboundFailure's advice) is built inside
+            // its own NoteLanguage::build() by the caller.
+            NoteLanguage::build(function () use ($translationKey, $replace) {
+                return self::NOTE_MARKER . ' ' . __($translationKey, $replace);
+            }),
             $agentId ?: null,
             [
                 self::META_REFUSED_THREAD => (string) $thread->id,

@@ -168,7 +168,7 @@ class LogHygieneTest extends TestCase
         $this->assertFalse($this->loggedAt('warning', 'Identity change'), 'a documented omission was reported as a changed payload');
     }
 
-    public function test_an_identity_change_to_the_same_identifier_stays_at_info()
+    public function test_an_identity_change_to_the_same_identifier_is_debug()
     {
         $account = $this->createTestAccount();
 
@@ -177,8 +177,121 @@ class LogHygieneTest extends TestCase
             'body' => 'User changed number', 'wa_id' => '34611222333', 'type' => 'user_changed_number',
         ]));
 
-        $this->assertTrue($this->loggedAt('info', 'old and new identifiers are the same'));
+        $this->assertTrue($this->loggedAt('debug', 'old and new identifiers are the same'));
         $this->assertFalse($this->loggedAt('warning', 'Identity change'), 'a harmless no-op was raised to warning');
+    }
+
+    /**
+     * #102: what an installation at APP_LOG_LEVEL=info reads, and what the
+     * default level (error) must not lose.
+     */
+    public function test_processing_a_webhook_is_debug()
+    {
+        $account = $this->createTestAccount();
+
+        \Log::spy();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.lh102a', '34611222333', 'Hola'));
+
+        $this->assertTrue($this->loggedAt('debug', 'Processing inbound webhook'));
+        $this->assertFalse($this->loggedAt('info', 'Processing inbound webhook'), 'the per-webhook line is still at info');
+    }
+
+    public function test_an_identity_change_with_neither_identifier_to_move_is_debug()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.lh102b', '34611222333', 'Hola'));
+
+        \Log::spy();
+        $this->runJob($account, $this->identityChange($account, 'wamid.lhs102b', '34611222333', [
+            'body' => 'User changed number', 'wa_id' => '34655444555', 'type' => 'user_changed_number',
+        ]));
+
+        $this->assertTrue($this->loggedAt('debug', 'neither identifier of this kind is on the message'));
+        $this->assertFalse($this->loggedAt('info', 'neither identifier of this kind is on the message'));
+    }
+
+    public function test_a_channel_without_a_mailbox_drops_the_message_at_error()
+    {
+        $account = $this->createTestAccount();
+        $payload = $this->inboundPayload($account, 'wamid.lh102c', '34611222333', 'Hola');
+        // The mailbox of a channel can be deleted under it; the key would
+        // refuse the update, so it is switched off for this one statement.
+        \DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            $account->mailbox_id = 999999999;
+            $account->save();
+        } finally {
+            \DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        }
+
+        \Log::spy();
+        $this->runJob($account, $payload);
+
+        $this->assertTrue($this->loggedAt('error', 'account has no mailbox'), 'a dropped message was not logged at error');
+    }
+
+    public function test_a_message_event_without_phone_number_id_is_dropped_at_error()
+    {
+        $account = $this->createTestAccount();
+        $payload = $this->inboundPayload($account, 'wamid.lh102d', '34611222333', 'Hola');
+        unset($payload['entry'][0]['changes'][0]['value']['metadata']['phone_number_id']);
+
+        \Log::spy();
+        $this->runJob($account, $payload);
+
+        $this->assertTrue($this->loggedAt('error', 'without phone_number_id'), 'a dropped message was not logged at error');
+    }
+
+    public function test_a_job_for_a_channel_missing_or_switched_off_is_an_error()
+    {
+        $account = $this->createTestAccount();
+        $payload = $this->inboundPayload($account, 'wamid.lh102e', '34611222333', 'Hola');
+        $account->is_active = false;
+        $account->save();
+
+        \Log::spy();
+        $this->runJob($account, $payload);
+
+        $this->assertTrue($this->loggedAt('error', 'account missing or inactive'));
+    }
+
+    public function test_an_error_record_that_cannot_be_written_is_an_error()
+    {
+        $account = $this->createTestAccount();
+        $this->app->bind(\Spatie\Activitylog\ActivityLogger::class, function () {
+            throw new \RuntimeException('activity log unavailable');
+        });
+
+        \Log::spy();
+        \Modules\MetaWhatsApp\Support\ErrorRecord::record($account, 'webhook', '131026', 'Undeliverable');
+
+        $this->assertTrue($this->loggedAt('error', 'Could not write the error record'));
+    }
+
+    public function test_a_further_identifier_held_by_another_customer_is_an_error()
+    {
+        $holder = new Customer();
+        $holder->first_name = 'Holder';
+        $holder->save();
+        \Modules\MetaWhatsApp\Support\CustomerMatcher::linkChannel($holder, WhatsAppAccount::CHANNEL_BSUID, 'US.LH102F');
+        $other = new Customer();
+        $other->first_name = 'Other';
+        $other->save();
+
+        \Log::spy();
+        \Modules\MetaWhatsApp\Support\CustomerMatcher::linkChannel($other, WhatsAppAccount::CHANNEL_BSUID, 'US.LH102F');
+
+        $this->assertTrue($this->loggedAt('error', 'Could not add a further identifier'));
+    }
+
+    public function test_an_account_update_with_no_event_is_a_warning()
+    {
+        $account = $this->createTestAccount();
+
+        \Log::spy();
+        \Modules\MetaWhatsApp\Support\WebhookEventRouter::route($account, ['field' => 'account_update', 'value' => []]);
+
+        $this->assertTrue($this->loggedAt('warning', 'Account update with no event'));
     }
 
     /**
@@ -214,10 +327,12 @@ class LogHygieneTest extends TestCase
     }
 
     /**
-     * The second-error-code line names the conversation, so an administrator
-     * gets there without a lookup, and the message by its fingerprint.
+     * The failure line names the conversation, so an administrator gets
+     * there without a lookup, and the message by its fingerprint, also when
+     * the caller passed neither. Since #102 it is also the line that carries
+     * a second, different code, as previous_code.
      */
-    public function test_a_second_error_code_names_the_conversation_and_fingerprints_the_message()
+    public function test_the_failure_line_names_the_conversation_and_fingerprints_the_message()
     {
         $account = $this->createTestAccount();
         $row = WhatsAppMessage::create([
@@ -233,8 +348,9 @@ class LogHygieneTest extends TestCase
         \Log::spy();
         DeliveryFailure::record($account, DeliveryFailure::SOURCE_ASYNC, DeliveryFailure::SUBJECT_MESSAGE, '131049', null, [], $row);
 
-        \Log::shouldHaveReceived('error')->withArgs(function ($message, $context = []) use ($row) {
-            return strpos($message, 'second, different error code') !== false
+        \Log::shouldHaveReceived('error')->once()->withArgs(function ($message, $context = []) use ($row) {
+            return ($context['previous_code'] ?? null) === '131026'
+                && ($context['error_code'] ?? null) === '131049'
                 && ($context['conversation_id'] ?? null) === 4242
                 && ($context['message_fingerprint'] ?? null) === WhatsAppMessage::erasedWamid('wamid.HBgLMzQ2MTEyMjIzMzMVAgARGBI1')
                 && !in_array('wamid.HBgLMzQ2MTEyMjIzMzMVAgARGBI1', $context, true);
@@ -303,6 +419,27 @@ class LogHygieneTest extends TestCase
 
         $this->assertSame(403, $response->getStatusCode());
         $this->assertStringContainsString('lh-marker', $this->detailedLog(), 'only the first switched-off channel was asked');
+    }
+
+    /**
+     * #102 leaves this line where it was: a delivery for a channel nobody
+     * has is somebody else's traffic or a misconfigured callback, not a lost
+     * message of ours, so it stays at warning.
+     */
+    public function test_a_delivery_for_an_unknown_channel_is_rejected_at_warning()
+    {
+        $account = $this->createTestAccount();
+        $payload = $this->inboundPayload($account, 'wamid.lh102g', '34611222333', 'Hola');
+        $payload['entry'][0]['id'] = 'waba-nobody-' . uniqid();
+        $payload['entry'][0]['changes'][0]['value']['metadata']['phone_number_id'] = 'nobody' . uniqid();
+        $body = json_encode($payload);
+
+        \Log::spy();
+        $response = $this->call('POST', $this->url('/meta-whatsapp/webhook'), [], [], [], $this->signedHeaders($body), $body);
+
+        $this->assertSame(403, $response->getStatusCode());
+        $this->assertTrue($this->loggedAt('warning', 'Webhook rejected: unknown or inactive account'));
+        $this->assertFalse($this->loggedAt('error', 'Webhook rejected'), 'the rejection was raised to error');
     }
 
     public function test_an_unsigned_delivery_for_a_channel_switched_off_is_not_written()

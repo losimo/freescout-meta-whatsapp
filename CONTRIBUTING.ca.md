@@ -1,6 +1,6 @@
 # Guia de contribució
 
-[Català](CONTRIBUTING.ca.md) · [English](CONTRIBUTING.md) · [Castellano](CONTRIBUTING.es.md)
+[Català](CONTRIBUTING.ca.md) · [English](CONTRIBUTING.md) · [Castellano](CONTRIBUTING.es.md) · [Slovenčina](CONTRIBUTING.sk.md)
 
 MetaWhatsApp és un projecte obert amb manteniment responsable. La bona fe és el punt de partida, però l'obertura no vol dir acceptar qualsevol canvi sense criteri. El projecte té una arquitectura definida, un abast de MVP clar i unes línies vermelles que cal respectar.
 
@@ -78,13 +78,13 @@ Si el canvi altera alguna limitació o expectativa documentada, la documentació
 
 ## Idioma
 
-**L'anglès és l'idioma de treball d'aquest codi**: missatges de commit, comentaris, noms dels tests, logs i discussió als issues. Només es tradueix el text visible per l'usuari, que viu a `Resources/lang/` (anglès, català, castellà i neerlandès) i mai va escrit dins el codi.
+**L'anglès és l'idioma de treball d'aquest codi**: missatges de commit, comentaris, noms dels tests, logs i discussió als issues. Només es tradueix el text visible per l'usuari, que viu a `Resources/lang/` (anglès, català, castellà, neerlandès i eslovac) i mai va escrit dins el codi.
 
 **El vostre idioma hi és benvingut, i no cal que escriviu PHP.** El FreeScout porta una pantalla de traducció integrada, i llegeix també els mòduls de la comunitat: aneu a Gestionar » Traduir, premeu Importar traduccions, trieu el grup MetaWhatsApp i traduïu des del navegador. La [guia pas a pas](https://github.com/freescout-help-desk/freescout/wiki/Translate) del mateix FreeScout ho explica. Feu-nos arribar el resultat com us vagi millor, per un issue, una pull request o un correu, i sortirà a la versió següent.
 
 Les cadenes noves arriben primer en anglès, i un idioma que encara no les tingui ensenya l'anglès a la pantalla, mai la clau crua. Per tant una traducció mai no bloqueja ni queda trencada, només menys completa del que podria ser.
 
-**Qui manté cada idioma.** L'anglès, el català i el castellà els mantenen els autors del mòdul. El neerlandès el manté [@jeroenedig](https://github.com/jeroenedig). No escrivim traduccions d'un idioma que manté una altra persona, ni una sola cadena encara que estiguem dins del fitxer: qui el parla decideix com es llegeix. Si t'encarregues d'un idioma, el teu nom surt aquí.
+**Qui manté cada idioma.** L'anglès, el català, el castellà i l'eslovac els mantenen els autors del mòdul; l'eslovac, amb la revisió d'[@MarkoD](https://github.com/MarkoD). El neerlandès el manté [@jeroenedig](https://github.com/jeroenedig). No escrivim traduccions d'un idioma que manté una altra persona, ni una sola cadena encara que estiguem dins del fitxer: qui el parla decideix com es llegeix. Si t'encarregues d'un idioma, el teu nom surt aquí.
 
 El codi anterior porta comentaris i noms de test en català, d'abans que el projecte tingués col·laboradors de fora. Es van substituint a mesura que es toquen els fitxers, no de cop, així que durant un temps hi conviuran tots dos. El codi nou ha de ser en anglès.
 

@@ -97,8 +97,13 @@
              (3.7.0 review of #76): a send would be refused, so none is
              offered and this says why. --}}
         <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_several_numbers_notice') }}</p>
+    @elseif (!empty($idOnly))
+        {{-- The last inbound message came with an ID only (#113): a send
+             would be refused, so none is offered and this says why. --}}
+        <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_id_only_notice') }}</p>
     @elseif (!$phone)
-        {{-- Contacte només amb BSUID (sense telèfon): fase 2b. --}}
+        {{-- No number could be found for the conversation (any reason but
+             the several-numbers and ID-only cases above). --}}
         <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_no_phone_notice') }}</p>
     @else
         {{-- Sense plantilla configurada. Mateix criteri: només enllaça qui

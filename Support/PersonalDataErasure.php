@@ -479,7 +479,11 @@ class PersonalDataErasure
             }
 
             if (self::nameIsIdentifier($customer, $identifiers)) {
-                $customer->first_name = __('metawhatsapp::metawhatsapp.erased_contact_name');
+                // Stored on the record, so in the installation's language
+                // and not the language of whoever ran the erasure (#90).
+                $customer->first_name = NoteLanguage::build(function () {
+                    return __('metawhatsapp::metawhatsapp.erased_contact_name');
+                });
                 $customer->last_name  = '';
                 $changed              = true;
                 $renamed++;

@@ -15,7 +15,9 @@ use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\ErrorRecord;
 use Modules\MetaWhatsApp\Support\AgentNotifications;
 use Modules\MetaWhatsApp\Support\CredentialsUnreadable;
+use Modules\MetaWhatsApp\Support\DatabaseErrors;
 use Modules\MetaWhatsApp\Support\DeliveryFailure;
+use Modules\MetaWhatsApp\Support\JobQueue;
 use Modules\MetaWhatsApp\Support\OutboundFailure;
 use Modules\MetaWhatsApp\Support\OutboundGuard;
 use Modules\MetaWhatsApp\Support\OutboundRecord;
@@ -88,12 +90,15 @@ class SendWhatsAppMedia implements ShouldQueue
      */
     public function handle()
     {
-        return AgentNotifications::around(
-            function () {
-                return $this->run();
-            },
-            $this->notificationContext()
-        );
+        // A failed query leaves the job without its values (DatabaseErrors).
+        return DatabaseErrors::run(static::class, function () {
+            return AgentNotifications::around(
+                function () {
+                    return $this->run();
+                },
+                $this->notificationContext()
+            );
+        });
     }
 
     /** The job itself. Everything it writes is flushed by handle(). */
@@ -375,7 +380,10 @@ class SendWhatsAppMedia implements ShouldQueue
             return true;
         }
 
-        SendWhatsAppMessage::dispatch($this->accountId, $thread->id, $this->toPhone);
+        // Thrown on without the number if it cannot be queued.
+        JobQueue::push('the text of a reply', function () use ($thread) {
+            SendWhatsAppMessage::dispatch($this->accountId, $thread->id, $this->toPhone);
+        });
 
         return true;
     }
@@ -531,12 +539,15 @@ class SendWhatsAppMedia implements ShouldQueue
      */
     public function failed(\Throwable $e)
     {
-        AgentNotifications::around(
-            function () use ($e) {
-                $this->runFailed($e);
-            },
-            $this->notificationContext()
-        );
+        // A door of its own: the worker calls it once the retries are over.
+        DatabaseErrors::run(static::class . '::failed()', function () use ($e) {
+            AgentNotifications::around(
+                function () use ($e) {
+                    $this->runFailed($e);
+                },
+                $this->notificationContext()
+            );
+        });
     }
 
     /**

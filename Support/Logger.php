@@ -14,17 +14,50 @@ class Logger
      * A query exception's message includes the statement's bindings, and
      * the module's inserts carry phone numbers, message IDs and text: a
      * duplicate row in meta_whatsapp_messages logged both (whole-release
-     * review of 3.3.0). Its class and driver code say what went wrong
-     * without them. Any other exception keeps its message, which is the
-     * module's own text or the transport's.
+     * review of 3.3.0). Its class, its code (the SQLSTATE) and the
+     * driver's own error number say what went wrong without them: the
+     * number only, because the driver's message beside it can quote the
+     * value ("Duplicate entry '+34...' for key"). Any other exception keeps
+     * its message, which is the module's own text or the transport's.
      */
     public static function describe(\Throwable $e): string
     {
         if ($e instanceof \Illuminate\Database\QueryException || $e instanceof \PDOException) {
-            return get_class($e) . ' (code ' . $e->getCode() . ')';
+            $parts      = ['code ' . $e->getCode()];
+            $driverCode = $e->errorInfo[1] ?? null;
+            if (is_int($driverCode) || (is_string($driverCode) && ctype_digit($driverCode))) {
+                $parts[] = 'driver code ' . (int) $driverCode;
+            }
+            // Laravel's queue worker stops on a lost database connection by
+            // reading the message (DetectsLostConnections), and a worker left
+            // running on a dead connection fails every job after. The phrase
+            // it looks for is kept, in a fixed form that carries no value.
+            if (self::lostConnection($e)) {
+                $parts[] = 'Lost connection';
+            }
+
+            return get_class($e) . ' (' . implode(', ', $parts) . ')';
         }
 
         return $e->getMessage();
+    }
+
+    /** Laravel's own test for a lost connection, the one the queue worker uses. */
+    private static function lostConnection(\Exception $e): bool
+    {
+        static $detector = null;
+        if ($detector === null) {
+            $detector = new class {
+                use \Illuminate\Database\DetectsLostConnections;
+
+                public function lost(\Exception $e): bool
+                {
+                    return $this->causedByLostConnection($e);
+                }
+            };
+        }
+
+        return $detector->lost($e);
     }
 
     /**

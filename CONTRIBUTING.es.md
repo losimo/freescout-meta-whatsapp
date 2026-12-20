@@ -1,6 +1,6 @@
 # Guía de contribución
 
-[Català](CONTRIBUTING.ca.md) · [English](CONTRIBUTING.md) · [Castellano](CONTRIBUTING.es.md)
+[Català](CONTRIBUTING.ca.md) · [English](CONTRIBUTING.md) · [Castellano](CONTRIBUTING.es.md) · [Slovenčina](CONTRIBUTING.sk.md)
 
 MetaWhatsApp es un proyecto abierto con mantenimiento responsable. La buena fe es el punto de partida, pero la apertura no significa aceptar cualquier cambio sin criterio. El proyecto tiene una arquitectura definida, un alcance de MVP claro y unas líneas rojas que hay que respetar.
 
@@ -78,13 +78,13 @@ Si el cambio altera alguna limitación o expectativa documentada, la documentaci
 
 ## Idioma
 
-**El inglés es el idioma de trabajo de este código**: mensajes de commit, comentarios, nombres de los tests, logs y discusión en los issues. Solo se traduce el texto visible para el usuario, que vive en `Resources/lang/` (inglés, catalán, castellano y neerlandés) y nunca va escrito dentro del código.
+**El inglés es el idioma de trabajo de este código**: mensajes de commit, comentarios, nombres de los tests, logs y discusión en los issues. Solo se traduce el texto visible para el usuario, que vive en `Resources/lang/` (inglés, catalán, castellano, neerlandés y eslovaco) y nunca va escrito dentro del código.
 
 **Vuestro idioma es bienvenido, y no hace falta que escribáis PHP.** FreeScout lleva una pantalla de traducción integrada, y lee también los módulos de la comunidad: id a Gestionar » Traducir, pulsad Importar traducciones, escoged el grupo MetaWhatsApp y traducid desde el navegador. La [guía paso a paso](https://github.com/freescout-help-desk/freescout/wiki/Translate) del propio FreeScout lo explica. Hacednos llegar el resultado como os venga mejor, por un issue, una pull request o un correo, y saldrá en la versión siguiente.
 
 Las cadenas nuevas llegan primero en inglés, y un idioma que todavía no las tenga muestra el inglés en pantalla, nunca la clave cruda. Así que una traducción nunca bloquea ni queda rota, solo menos completa de lo que podría ser.
 
-**Quién mantiene cada idioma.** El inglés, el catalán y el castellano los mantienen los autores del módulo. El neerlandés lo mantiene [@jeroenedig](https://github.com/jeroenedig). No escribimos traducciones de un idioma que mantiene otra persona, ni una sola cadena aunque estemos dentro del fichero: quien lo habla decide cómo se lee. Si te haces cargo de un idioma, tu nombre aparece aquí.
+**Quién mantiene cada idioma.** El inglés, el catalán, el castellano y el eslovaco los mantienen los autores del módulo; el eslovaco, con la revisión de [@MarkoD](https://github.com/MarkoD). El neerlandés lo mantiene [@jeroenedig](https://github.com/jeroenedig). No escribimos traducciones de un idioma que mantiene otra persona, ni una sola cadena aunque estemos dentro del fichero: quien lo habla decide cómo se lee. Si te haces cargo de un idioma, tu nombre aparece aquí.
 
 El código anterior lleva comentarios y nombres de test en catalán, de antes de que el proyecto tuviera colaboradores externos. Se van sustituyendo a medida que se tocan los ficheros, no de golpe, así que durante un tiempo convivirán ambos. El código nuevo debe ser en inglés.
 

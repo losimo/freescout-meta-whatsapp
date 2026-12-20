@@ -65,6 +65,7 @@ class PendingCheckHardeningTest extends TestCase
             'en' => ['en', 'moments ago'],
             'ca' => ['ca', 'fa uns moments'],
             'es' => ['es', 'hace unos momentos'],
+            'sk' => ['sk', 'pred chvíľou'],
         ];
     }
 

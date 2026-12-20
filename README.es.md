@@ -2,7 +2,7 @@
 
 [![Última versión](https://img.shields.io/github/v/release/losimo/freescout-meta-whatsapp)](https://github.com/losimo/freescout-meta-whatsapp/releases/latest) [![Licencia](https://img.shields.io/github/license/losimo/freescout-meta-whatsapp)](LICENSE) [![Versión de FreeScout](https://img.shields.io/badge/FreeScout-1.8.234%2B-0078D7)](#compatibilidad-con-freescout) [![Versión de PHP](https://img.shields.io/badge/PHP-7.1%2B-777BB4)](#compatibilidad-con-freescout)
 
-[Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md)
+[Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md) · [Slovenčina](README.sk.md)
 
 > [!NOTE]
 > **Comprobad que vuestra cuenta de WhatsApp Business tenga un método de pago dado de alta.** Fuentes del sector afirman que las cuentas que no lo tengan dejan de tener sus mensajes de servicio entregados, en lugar de recibir la factura después. No aparece en ninguna página de Meta, este módulo no lo puede comprobar por vosotros, y el fallo es silencioso: los clientes siguen escribiendo y las respuestas dejan de llegar. Ver [Qué cobra Meta](#qué-cobra-meta).
@@ -84,6 +84,26 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.8.0
+
+- **Las notas y los textos guardados se escriben en el idioma de la instalación** (#90), el que se elige en la configuración general de FreeScout. Antes seguían el idioma del worker de la cola o de la petición del agente, y el trabajo de notificaciones de FreeScout deja el worker en el idioma del último destinatario, así que una misma instalación podía tener notas en varios idiomas. Afecta a las notas del módulo, incluida la que se escribe cuando un agente cambia el cliente, a los textos que guarda el webhook (el asunto de una conversación nueva, los textos que sustituyen archivos y contactos compartidos, las reacciones y similares) y al nombre de un contacto borrado. Lo que se muestra en pantalla sigue el idioma de cada persona, y los textos ya guardados se quedan en el suyo.
+- **El panel de salud del canal dice cuándo el token de acceso no se puede comprobar** (#95): «No se puede comprobar: las credenciales no se pueden descifrar. Mirad más arriba.» Antes mostraba la fecha guardada en la última comprobación, de unas credenciales que el módulo ya no puede leer. Si volvéis a poner la `APP_KEY` antigua, vuelve a aparecer el estado real.
+- **El selector de plantillas no muestra ningún botón de enviar cuando el secreto del canal no se puede descifrar** (#87). Con un token legible antes listaba las plantillas, y después se rechazaba cada envío; ahora muestra el mensaje de las credenciales. Y cuando no se pueden detener los eventos de un canal borrado, el motivo de Meta que sale en pantalla ahora se escapa y se corta a 300 caracteres, igual que el error de Meta y el nombre verificado del número después de probar la conexión o de suscribirse a los webhooks.
+- **Los niveles del registro dicen si alguien tiene que actuar** (#102). Un webhook de un canal que se ha borrado o desactivado entre su llegada y su procesamiento (el que se rechaza al llegar sigue siendo un aviso), un evento de mensaje sin `phone_number_id` o de un canal sin buzón, un registro de error que el módulo no ha podido escribir y un número o identificador que no ha podido añadir a un cliente ahora son errores, y aparecen con `APP_LOG_LEVEL=error`. La línea de cada webhook entrante ahora es de depuración (`debug`), y un segundo código de error de Meta para el mismo mensaje ya no tiene una línea propia: va dentro de la línea del error. Si el módulo no puede guardar el código de error de Meta, el agente recibe igualmente la nota del envío fallido.
+- **Una plantilla que no se puede poner en la cola no deja nada atrás.** Antes el agente veía una página de error, y las plantillas de esa conversación quedaban bloqueadas hasta diez minutos. Ahora se borra el hilo de auditoría, se restablecen el recuento y la vista previa de la conversación, y se avisa al agente de que no se ha podido poner en la cola y se le pide que lo vuelva a intentar; nada impide volver a enviarla.
+- **Un error de la base de datos dentro del módulo ya no escribe en `laravel.log` el número del cliente**, ni el identificador del mensaje de Meta ni el texto. El registro recibe los códigos del error y el lugar donde ocurrió, sin los valores, tanto en los trabajos de la cola como en las páginas del módulo, en el webhook y en el código que el módulo añade a las pantallas y trabajos de FreeScout. Desde PHP 7.4, cualquier otro error que se produzca mientras funciona el módulo se registra sin los argumentos de las llamadas que llevaron a él. Los errores del código propio de FreeScout, fuera del módulo, no entran.
+- **Un evento de la cuenta que Meta vuelve a enviar con una hora nueva se procesa una sola vez** (#58).
+- **Un mensaje entrante solo se omite como repetido cuando ya está realmente guardado.** Cuando guardar un mensaje fallaba por un duplicado, el módulo lo tomaba por un reenvío de Meta, incluso cuando el duplicado estaba en el cliente o en la conversación, y el mensaje se podía perder sin avisar a nadie. El error de duplicado de PostgreSQL no se reconocía, así que una repetición real hacía fallar el trabajo. Ahora solo se omite cuando el mensaje se encuentra ya registrado, tanto con MySQL como con PostgreSQL. Cualquier otra cosa se vuelve a intentar, y nada del mensaje va al registro. Lo reportó [@MarkoD](https://github.com/MarkoD).
+- **Una plantilla rechazada porque el cliente ha escrito solo con su identificador de WhatsApp ahora lo dice** (#113). El aviso decía que no había ningún número de teléfono guardado, y un envío desde el aviso o desde la lista de plantillas se rechazaba diciendo que no había ningún número que se pudiera resolver, lo que despistaba a los agentes que veían un número en la ficha del cliente. Qué envíos se rechazan no cambia.
+- **En FreeScout 1.8.255 y 1.8.256 el panel ya no ofrece «Nueva conversación» para un buzón de WhatsApp**, que terminaba en un rechazo. En la 1.8.256 el botón de configuración del buzón mantiene su forma habitual en la barra lateral.
+- **El módulo ahora también habla eslovaco**: las pantallas, las notas y los mensajes, este README, la guía de contribución, la política de seguridad y el código de conducta, con la revisión de [@MarkoD](https://github.com/MarkoD). Las capturas siguen en inglés de momento.
+
+Una cosa que quizá notéis: un agente que tiene FreeScout en un idioma distinto del de la instalación ahora lee las notas del módulo en el idioma de la instalación.
+
+Lo reportó [@MarkoD](https://github.com/MarkoD) en las #90, #95, #102, #87, #58, #111, #113 y #114, que además propuso la forma de las correcciones de la #90 y la #95.
+
+No hay que configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.255 y 1.8.256, sobre MySQL 8.
+
 ## Novedades en la v3.7.2
 
 - **Una respuesta o una plantilla se rechaza cuando el último mensaje del cliente solo traía su identificador de WhatsApp** (#76), se haya cambiado el cliente o no. Antes iba al número de la ficha del cliente, aunque nada ligaba ese número con la persona que había escrito. La nota de la respuesta dice que el último mensaje no traía ningún número de teléfono y pide que la volváis a enviar cuando llegue un mensaje del cliente con su número; el aviso de ventana caducada dice que el contacto solo tiene su identificador de WhatsApp y no muestra ningún botón de enviar. Un último mensaje vaciado después de una petición de supresión recibe la nota habitual de un contacto sin número de teléfono.
@@ -121,16 +141,6 @@ Casi todo lo reportó [@MarkoD](https://github.com/MarkoD) en las #76, #83, #91,
 
 No hace falta configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado hasta FreeScout 1.8.254, y con `master`.
 
-## Novedades en la v3.6.0
-
-- **Las plantillas con variables con nombre creadas en WhatsApp Manager ya se pueden enviar desde el selector** (#83, #85). Manager pone nombre a las variables de la cabecera y del cuerpo, pero escribe la variable de un botón de enlace como `{{1}}`, y el selector mostraba todas esas plantillas, y cualquiera con una variable con nombre en la cabecera, como plantillas que aún no podía enviar. Ahora ofrece un campo para cada una y envía los valores de la cabecera y del cuerpo con su nombre y el del botón sin él, que es lo que Meta aceptó en un envío real.
-- **Un envío rechazado conserva lo que el agente había escrito** (#92). Cuando el servidor rechaza una plantilla enviada desde el selector, por ejemplo porque un valor es demasiado largo, los valores vuelven al formulario de esa plantilla en lugar de uno vacío. Solo vuelven en la misma conversación, y solo si la plantilla no ha cambiado.
-- Una cabecera con una variable repetida, como `{{1}} - {{1}}`, ahora aparece con el motivo y sin botón de enviar.
-
-Lo reportó [@MarkoD](https://github.com/MarkoD), que además probó el caso de Manager con una cuenta real.
-
-No hace falta configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.252, 1.8.253 y `master`.
-
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## Compatibilidad con FreeScout
@@ -140,7 +150,7 @@ Las versiones anteriores están en la [página de releases](https://github.com/l
 | 1.10.0 y posteriores | 1.8.234 o superior |
 | hasta la 1.9.1 | cualquier 1.8.x |
 
-Probado hasta FreeScout 1.8.254, y con `master`.
+Probado hasta FreeScout 1.8.256.
 
 Desde la 1.10.0 el módulo usa la API de estados de conversación que FreeScout añadió en la 1.8.234, para que un estado aportado por otro módulo se entienda en lugar de quedar clasificado como desconocido. En versiones anteriores vuelve al comportamiento de siempre, que allí es exactamente el correcto, porque un núcleo sin esa API tampoco puede tener estados personalizados. No se rompe nada, y la pantalla de configuración del canal os dice qué ha encontrado.
 
@@ -153,11 +163,16 @@ Ir por encima de la 1.8.234 vale la pena por su cuenta: las 1.8.235, 1.8.236 y 1
 Sigue la [guía oficial de instalación de módulos personalizados de FreeScout](https://github.com/freescout-help-desk/freescout/wiki/FreeScout-Modules#3-installing-custom-modules):
 
 1. Descarga el zip del módulo desde la [página de Releases](https://github.com/losimo/freescout-meta-whatsapp/releases) (o copia/enlaza el código fuente) dentro de `Modules/MetaWhatsApp` en la instalación de FreeScout.
+
+> **Nota para las instalaciones manuales**
+>
+> Si copiáis o enlazáis directamente el código fuente del módulo en lugar de usar el zip de la página de Releases, ejecutad `composer dump-autoload` desde la raíz de FreeScout antes de activar el módulo. Hay que hacerlo cuando la instalación usa la carga automática optimizada o en caché (por ejemplo, `composer install --optimize-autoloader`). Si no, FreeScout no encuentra las clases del módulo.
+
 2. Ve a **Gestionar → Módulos** en FreeScout y activa **MetaWhatsApp**. FreeScout ejecuta las migraciones del módulo y limpia la caché automáticamente.
 3. El módulo aparecerá en **Gestionar → WhatsApp** para usuarios administradores.
 4. Comprobad que llega de verdad: abrid `https://vuestro-freescout/meta-whatsapp/webhook` en el navegador. Tenéis que ver una línea de texto plano diciendo que MetaWhatsApp está instalado y que el punto de entrada responde. Es la misma URL que después pegaréis en Meta, y contesta sin estar identificado, así que funciona aunque haya algún problema de sesiones o de permisos.
 
-> Si en el paso 4 os sale una página no encontrada, las rutas del módulo no llegan a FreeScout. Mirad la sección de resolución de problemas antes de configurar nada en Meta.
+> Si en el paso 4 os sale una página no encontrada, las rutas del módulo no llegan a FreeScout. Mirad [Resolución de problemas](#resolución-de-problemas) antes de configurar nada en Meta.
 
 Si prefieres la línea de comandos (por ejemplo, en un servidor sin acceso a la interfaz del gestor de módulos), los pasos equivalentes son:
 
@@ -326,7 +341,7 @@ Si Meta devuelve el error `190`:
 - la cuenta pasa a estado **Inactivo**,
 - el canal deja de enviar y recibir correctamente,
 - y hay que actualizar el token de acceso desde la edición de la cuenta.
-- Una respuesta que un agente escriba con el canal inactivo **no se descarta**. La conversación recibe una nota que lo dice, y la respuesta sale cuando alguien vuelva a responder en esa conversación con el canal restablecido, así que volver a escribirla enviaría la misma respuesta dos veces.
+- Una respuesta que un agente escriba con el canal inactivo se queda en FreeScout, pero no se envía a WhatsApp. La conversación recibe una nota que pide volver a enviarla cuando la conexión esté restablecida. Una respuesta rechazada nunca se envía más tarde por sí sola.
 
 ### Soporte multimedia (v1.4.0)
 

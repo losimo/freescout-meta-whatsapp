@@ -211,7 +211,7 @@ class ErrorRecord
         } catch (\Throwable $e) {
             // The record reports something that already happened, so failing
             // to write it must not undo the note or the send's outcome.
-            Log::warning('[MetaWhatsApp] Could not write the error record', [
+            Log::error('[MetaWhatsApp] Could not write the error record', [
                 'account_id' => $account->id,
                 'source'     => $source,
                 'error'      => get_class($e),

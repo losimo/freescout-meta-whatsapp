@@ -102,6 +102,11 @@ class WhatsAppAccount extends Model
      * When the access token expires, as the health panel shows it.
      *
      * - unknown: no App ID, so the module cannot ask Meta at all;
+     * - unreadable: the token or the secret cannot be decrypted with the
+     *   current APP_KEY (#95). It goes before every stored date and mark,
+     *   which belong to credentials the module can no longer use or check.
+     *   Nothing is written: put the old APP_KEY back and the real state
+     *   shows again at once;
      * - invalid: the last check Meta answered said the token is not valid
      *   (#94). It goes before any date Meta gave with it, which would
      *   otherwise read as "Does not expire" or as a countdown;
@@ -118,6 +123,10 @@ class WhatsAppAccount extends Model
     {
         if (!$this->app_id) {
             return 'unknown';
+        }
+
+        if (!$this->credentialsAreReadable()) {
+            return 'unreadable';
         }
 
         if ($this->token_invalid_at) {

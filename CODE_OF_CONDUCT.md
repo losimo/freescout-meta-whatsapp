@@ -1,6 +1,6 @@
 # Code of Conduct
 
-[Català](docs/conduct.ca.md) · [English](CODE_OF_CONDUCT.md) · [Castellano](docs/conduct.es.md)
+[Català](docs/conduct.ca.md) · [English](CODE_OF_CONDUCT.md) · [Castellano](docs/conduct.es.md) · [Slovenčina](docs/conduct.sk.md)
 
 This project wants a community that is open and demanding at the same time. The general rule fits in one sentence: treat people with respect and ideas with rigor.
 

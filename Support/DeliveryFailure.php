@@ -51,6 +51,13 @@ class DeliveryFailure
      * not about one recipient goes to the error record, whichever way it
      * arrived, so the two paths cannot disagree about who is told.
      *
+     * The order is deliberate (#102): the stored code is read first and
+     * written last. The line goes out before the error record because the
+     * record reads the database for the conversation number, and the code is
+     * stored after both because the stored code only feeds the health panel
+     * and the next comparison: a write that fails there must not cost the
+     * failure line, the record, or the agent's note the caller writes next.
+     *
      * @param string|null $title Meta's title for the code, the only text of
      *                           Meta's the error record keeps
      */
@@ -65,10 +72,31 @@ class DeliveryFailure
         ?string $title = null
     ): void {
         $errorCode = (string) $errorCode;
+        $previous  = $record ? (string) $record->error_code : '';
 
-        if ($record) {
-            self::persistErrorCode($record, $errorCode, $account, $source);
-        }
+        // Meta told us two different things about the same message: the
+        // earlier code rides on this line, which is at error and so readable
+        // on every installation, instead of a line of its own (#102).
+        $changed = $errorCode !== '' && $previous !== '' && $previous !== $errorCode;
+
+        // Read from the row when the caller did not say, so the line always
+        // leads to the conversation, and to the message by its fingerprint,
+        // never by Meta's raw ID (#71). The caller's context wins over these
+        // defaults and the base keys win over both: array_merge, because a
+        // '+' union would silently drop any key the base already holds, and
+        // nulls are kept, because "conversation_id: null" is precisely the
+        // diagnostic worth having.
+        $fromRow = $record ? [
+            'conversation_id'     => $record->conversation_id,
+            'message_fingerprint' => WhatsAppMessage::erasedWamid((string) $record->wamid),
+        ] : [];
+
+        Log::error(self::message($subject, $errorCode), array_merge($fromRow, $context, [
+            'account_id' => $account->id,
+            'source'     => $source,
+            'error_code' => $errorCode !== '' ? $errorCode : null,
+            'error'      => $errorMessage,
+        ], $changed ? ['previous_code' => $previous] : []));
 
         ErrorRecord::recordUnlessOneRecipient(
             $account,
@@ -78,16 +106,9 @@ class DeliveryFailure
             self::conversationOf($context, $record)
         );
 
-        // The caller's context wins nothing and loses nothing: base keys are
-        // applied over it with array_merge (a '+' union would silently drop
-        // any key the base already holds), and nulls are kept, because
-        // "conversation_id: null" is precisely the diagnostic worth having.
-        Log::error(self::message($subject, $errorCode), array_merge($context, [
-            'account_id' => $account->id,
-            'source'     => $source,
-            'error_code' => $errorCode !== '' ? $errorCode : null,
-            'error'      => $errorMessage,
-        ]));
+        if ($record && $errorCode !== '' && $previous !== $errorCode) {
+            self::persistErrorCode($record, $errorCode, $account, $source);
+        }
     }
 
     /** The conversation an error showed up in, from whatever the caller had. */
@@ -141,10 +162,19 @@ class DeliveryFailure
     }
 
     /**
-     * Never blanks a code we already had: an empty errors array on a later
-     * status must not erase the reason the message failed. A genuine change
-     * of code is kept but reported, because it means Meta told us two
-     * different things about the same message.
+     * Stores the new code on the row. The caller has already checked that
+     * it is not empty, so a later status without errors never erases the
+     * reason a message failed, and that it differs from the stored one.
+     *
+     * Through its own update query and not $record->save(): if the write
+     * fails, error_code must not stay dirty on $record, or the caller's
+     * later save of failure_noted_at would try it again, fail again after
+     * the note, and leave the retry to write a second note (#102).
+     *
+     * A database error here is logged once and not rethrown. Rethrowing
+     * would repeat the failure line and the error record on every retry and
+     * still never reach the note. Anything else is a programming error and
+     * goes on up.
      */
     protected static function persistErrorCode(
         WhatsAppMessage $record,
@@ -152,28 +182,27 @@ class DeliveryFailure
         WhatsAppAccount $account,
         string $source
     ): void {
-        if ($errorCode === '') {
-            return;
-        }
+        $code = substr($errorCode, 0, 20);
 
-        $previous = (string) $record->error_code;
-        if ($previous === $errorCode) {
-            return;
-        }
-
-        if ($previous !== '') {
-            Log::error('[MetaWhatsApp] Meta reported a second, different error code for the same message', [
-                'account_id'    => $account->id,
-                'source'        => $source,
-                'conversation_id'     => $record->conversation_id,
-                'message_fingerprint' => WhatsAppMessage::erasedWamid((string) $record->wamid),
-                'previous_code'       => $previous,
-                'error_code'    => $errorCode,
+        try {
+            WhatsAppMessage::where('id', $record->id)->update(['error_code' => $code]);
+        } catch (\Illuminate\Database\QueryException | \PDOException $e) {
+            Log::error('[MetaWhatsApp] Delivery failure: could not store the error code on the message', [
+                'account_id'      => $account->id,
+                'source'          => $source,
+                'row_id'          => $record->id,
+                'conversation_id' => $record->conversation_id,
+                'error_code'      => $code,
+                'error'           => Logger::describe($e),
             ]);
+
+            return;
         }
 
-        $record->error_code = substr($errorCode, 0, 20);
-        $record->save();
+        // The row now holds the code; the model says so too, without a dirty
+        // attribute for the next save to write again.
+        $record->error_code = $code;
+        $record->syncOriginalAttribute('error_code');
     }
 
     /**

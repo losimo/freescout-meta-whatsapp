@@ -74,7 +74,7 @@ class ChannelTeardown
                 // CredentialsUnreadable: a channel whose token cannot be
                 // decrypted still has to be deletable.
                 $result['unsubscribed'] = false;
-                $result['error']        = $e->getMessage();
+                $result['error']        = Logger::describe(DatabaseErrors::withoutValues($e, 'deleting a channel'));
             }
 
             if (!$result['unsubscribed']) {

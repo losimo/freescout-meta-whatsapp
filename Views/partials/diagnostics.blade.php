@@ -58,10 +58,10 @@
                     <select name="debug_window" class="form-control" style="max-width:320px">
                         <option value=""{{ (string) old('debug_window', '') === '' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_keep') }}</option>
                         <option value="off"{{ (string) old('debug_window', '') === 'off' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_off') }}</option>
-                        <option value="1"{{ (string) old('debug_window', '') === '1' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 1]) }}</option>
-                        <option value="3"{{ (string) old('debug_window', '') === '3' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 3]) }}</option>
-                        <option value="7"{{ (string) old('debug_window', '') === '7' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 7]) }}</option>
-                        <option value="30"{{ (string) old('debug_window', '') === '30' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_days', ['days' => 30]) }}</option>
+                        <option value="1"{{ (string) old('debug_window', '') === '1' ? ' selected' : '' }}>{{ trans_choice('metawhatsapp::metawhatsapp.diagnostics_window_days', 1, ['days' => 1]) }}</option>
+                        <option value="3"{{ (string) old('debug_window', '') === '3' ? ' selected' : '' }}>{{ trans_choice('metawhatsapp::metawhatsapp.diagnostics_window_days', 3, ['days' => 3]) }}</option>
+                        <option value="7"{{ (string) old('debug_window', '') === '7' ? ' selected' : '' }}>{{ trans_choice('metawhatsapp::metawhatsapp.diagnostics_window_days', 7, ['days' => 7]) }}</option>
+                        <option value="30"{{ (string) old('debug_window', '') === '30' ? ' selected' : '' }}>{{ trans_choice('metawhatsapp::metawhatsapp.diagnostics_window_days', 30, ['days' => 30]) }}</option>
                         <option value="always"{{ (string) old('debug_window', '') === 'always' ? ' selected' : '' }}>{{ __('metawhatsapp::metawhatsapp.diagnostics_window_always') }}</option>
                     </select>
                 </div>

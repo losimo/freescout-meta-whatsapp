@@ -110,7 +110,11 @@ class CustomerChange
             // of #76); the audit record only where something moved.
             ConversationNote::write(
                 $conversation,
-                '[WhatsApp] ' . __('metawhatsapp::metawhatsapp.contact_moved_to_customer'),
+                // In the installation's language and not the acting
+                // agent's: this runs in their request (#90).
+                NoteLanguage::build(function () {
+                    return '[WhatsApp] ' . __('metawhatsapp::metawhatsapp.contact_moved_to_customer');
+                }),
                 null,
                 [],
                 false

@@ -460,6 +460,43 @@ class SendKeyTest extends TestCase
         $this->assertCarriesNoNumber('the log', implode("\n", $lines->getArrayCopy()));
     }
 
+    /**
+     * The row written before the send is settled in place by save(). A
+     * failure of that update is thrown on like the insert's: the database's
+     * message spells out the bound values, the phone among them.
+     */
+    public function test_a_pending_row_update_error_is_rethrown_without_the_number()
+    {
+        $account = $this->createTestAccount();
+        $thread  = $this->reply($account);
+        $this->assertNotNull(OutboundRecord::begin($account->id, $thread, self::PHONE, WhatsAppMessage::CATEGORY_SERVICE));
+        $lines   = $this->recordLogs();
+
+        WhatsAppMessage::updating(function (WhatsAppMessage $row) {
+            $pdo = new \PDOException('SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded');
+            $pdo->errorInfo = ['HY000', 1205, 'Lock wait timeout exceeded'];
+
+            throw new QueryException('update meta_whatsapp_messages set contact_phone = ?, wamid = ? where id = ?', [$row->contact_phone, $row->wamid, $row->id], $pdo);
+        });
+
+        $thrown = null;
+        try {
+            \Modules\MetaWhatsApp\Support\OutboundFailure::record($account->id, $thread, 'account_inactive', self::PHONE);
+        } catch (\Throwable $e) {
+            $thrown = $e;
+        } finally {
+            WhatsAppMessage::flushEventListeners();
+        }
+
+        $this->assertNotNull($thrown, 'the failed update was swallowed');
+        $this->assertInstanceOf(\RuntimeException::class, $thrown);
+        $this->assertNotInstanceOf(QueryException::class, $thrown, 'the database exception itself went out, bindings and all');
+        $this->assertNull($thrown->getPrevious(), 'the database exception went out as the previous one');
+        $this->assertStringContainsString('QueryException', $thrown->getMessage());
+        $this->assertCarriesNoNumber('what record() threw', $this->chain($thrown));
+        $this->assertCarriesNoNumber('the log', implode("\n", $lines->getArrayCopy()));
+    }
+
     public function test_abandon_lets_the_retry_begin_again()
     {
         $account = $this->createTestAccount();

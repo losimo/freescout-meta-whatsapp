@@ -462,7 +462,7 @@ class WebhookEventRouter
         $event = trim((string) ($value['event'] ?? ''));
 
         if ($event === '') {
-            Log::info('[MetaWhatsApp] Account update with no event, nothing recorded', [
+            Log::warning('[MetaWhatsApp] Account update with no event, nothing recorded', [
                 'account_id' => $account->id,
             ]);
 

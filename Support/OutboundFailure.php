@@ -115,7 +115,14 @@ class OutboundFailure
             }
             $pending->fill($values);
             $pending->wamid = self::syntheticWamid($thread, $attachmentId);
-            $pending->save();
+            // The update binds contact_phone, and the database's message
+            // spells it out: thrown on as the insert below is, without the
+            // number and with no previous exception.
+            try {
+                $pending->save();
+            } catch (QueryException $e) {
+                throw new DatabaseErrorWithoutValues('[MetaWhatsApp] Could not settle the pending row as failed: ' . Logger::describe($e));
+            }
         } else {
             $wamid = self::syntheticWamid($thread, $attachmentId);
 
@@ -135,7 +142,7 @@ class OutboundFailure
                 if (!OutboundRecord::isDuplicateKey($e)) {
                     // No previous exception: the worker's log line would
                     // print its message, bindings and all.
-                    throw new \RuntimeException('[MetaWhatsApp] Could not write the failed row: ' . Logger::describe($e));
+                    throw new DatabaseErrorWithoutValues('[MetaWhatsApp] Could not write the failed row: ' . Logger::describe($e));
                 }
 
                 Log::debug('[MetaWhatsApp] Another run already recorded this failed send: no second note', [
@@ -242,7 +249,11 @@ class OutboundFailure
             $aboutOneFile ? 'not_sent_file_meta_error' : 'not_sent_meta_error',
             [
                 'error'  => $title !== '' ? $errorCode . ' (' . $title . ')' : $errorCode,
-                'advice' => MetaErrorCodes::noteAdvice($errorCode, $meta['details'] ?? null),
+                // Translated here, before noteRefusal() sees it, so it is
+                // built in the installation's language here too (#90).
+                'advice' => NoteLanguage::build(function () use ($errorCode, $meta) {
+                    return MetaErrorCodes::noteAdvice($errorCode, $meta['details'] ?? null);
+                }),
             ],
         ];
     }

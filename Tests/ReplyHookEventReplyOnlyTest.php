@@ -655,6 +655,7 @@ class ReplyHookEventReplyOnlyTest extends TestCase
             'en' => ['en', 'sent again', ['not discarded', 'twice']],
             'ca' => ['ca', 'tornar a enviar', ['no es descarta', 'dues vegades']],
             'es' => ['es', 'enviar el mensaje de nuevo', ['no se descarta', 'dos veces']],
+            'sk' => ['sk', 'odoslať znova', ['nezahodí', 'dvakrát']],
         ];
     }
 
@@ -668,6 +669,12 @@ class ReplyHookEventReplyOnlyTest extends TestCase
     public function test_both_paths_ask_for_the_reply_to_be_sent_again(string $locale, string $sendAgain, array $kept)
     {
         Queue::fake();
+        // Notes follow the installation's language since #90, not the
+        // worker's: the installation is in $locale and the worker is left in
+        // another one, so the note in $locale proves both at once. The
+        // application is rebuilt for every test, so this config goes with it.
+        config(['app.real_locale' => $locale]);
+        $workerLocale = $locale === 'es' ? 'ca' : 'es';
         $account  = $this->createTestAccount(['is_active' => false]);
         $customer = $this->customer([self::PHONE]);
         $agent    = $this->agent();
@@ -675,12 +682,12 @@ class ReplyHookEventReplyOnlyTest extends TestCase
         // The hook, through the core.
         $hookConversation = $this->conversation($account, $customer);
         $this->customerWrites($account, $hookConversation, self::PHONE);
-        $this->replyOverHttp($agent, $hookConversation, 'refused by the hook', [], $locale);
+        $this->replyOverHttp($agent, $hookConversation, 'refused by the hook', [], $workerLocale);
 
         // The job, for a reply the hook let through a moment before the channel went off.
         $jobConversation = $this->conversation($account, $customer);
         $jobReply = $this->earlierReply($jobConversation, 'refused by the job');
-        app()->setLocale($locale);
+        app()->setLocale($workerLocale);
         (new SendWhatsAppMessage($account->id, $jobReply->id, self::PHONE))->handle();
 
         $expected = __('metawhatsapp::metawhatsapp.not_sent_channel_inactive', [], $locale);

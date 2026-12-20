@@ -279,10 +279,11 @@ class PersonalDataErasureTest extends TestCase
     public function test_the_recovery_banner_falls_back_to_the_no_phone_notice()
     {
         $account = $this->createTestAccount();
-        // The view only reaches the "no phone on file" branch when a
-        // template is configured but there is no phone to send it to; with
-        // no template at all it shows "not configured" instead, regardless
-        // of phone. See Views/partials/window_banner.blade.php.
+        // The recipient refusal takes precedence over "not configured" in
+        // the banner (window_banner.blade.php:95-103), so the notice shows
+        // either way; a template is configured here to keep the setup
+        // realistic. The erased row has no ID either, so the notice is the
+        // generic one, not the ID-only one.
         $account->templates = [[
             'id' => 'recover_conversation', 'language' => 'es_ES',
             'display_name' => 'recover_conversation', 'recovery_text' => null,
@@ -307,7 +308,7 @@ class PersonalDataErasureTest extends TestCase
         $rendered = \Modules\MetaWhatsApp\Support\WindowState::renderBanner($conversation, $account->fresh());
 
         $this->assertStringContainsString(
-            __('metawhatsapp::metawhatsapp.template_no_phone_notice'),
+            e(__('metawhatsapp::metawhatsapp.template_no_phone_notice')),
             $rendered
         );
     }

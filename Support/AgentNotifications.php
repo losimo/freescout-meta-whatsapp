@@ -262,8 +262,9 @@ class AgentNotifications
      * to live or die with the identity move and the matched-several note has
      * to be written before the customer's thread, so both are written inside
      * a transaction that can still roll back, and on one of those paths the
-     * rollback is silent: ProcessInboundWebhook swallows the duplicate-wamid
-     * race (1062) and returns normally. Without the check, agents' browsers
+     * rollback is silent: ProcessInboundWebhook swallows a duplicate key only
+     * when the message's own row is already recorded (the duplicate-wamid
+     * race) and returns normally. Without the check, agents' browsers
      * would be pushed a new thread, and other modules a note, for a row that
      * no longer exists. Auto-increment ids are not reused after a rollback,
      * so asking for the row is a sound way to ask whether it survived.

@@ -602,18 +602,19 @@ class CustomerMatcher
     }
 
     /**
-     * One warning for both branches, because the two of them fail for the same
-     * reason: the identifier is held by another customer, and the unique index
-     * on (channel, channel_id) is what says so.
+     * One log line, at error, for both branches, because the two of them
+     * fail for the same reason: the identifier is held by another customer,
+     * and the unique index on (channel, channel_id) is what says so.
      *
-     * A warning rather than an exception. The message that brought us here
+     * A line rather than an exception. The message that brought us here
      * still has to be filed, and the next one will try again; what must not
      * happen is the link quietly never being made, which is what this issue
-     * was about in the first place.
+     * was about in the first place. The level is error since #102, so an
+     * installation at the default level keeps the line.
      */
     protected static function warnNotLinked(Customer $customer, int $channel): void
     {
-        Log::warning('[MetaWhatsApp] Could not add a further identifier to a customer', [
+        Log::error('[MetaWhatsApp] Could not add a further identifier to a customer', [
             'customer_id' => $customer->id,
             'channel'     => $channel,
         ]);

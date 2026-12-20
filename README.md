@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/losimo/freescout-meta-whatsapp)](https://github.com/losimo/freescout-meta-whatsapp/releases/latest) [![License](https://img.shields.io/github/license/losimo/freescout-meta-whatsapp)](LICENSE) [![FreeScout version](https://img.shields.io/badge/FreeScout-1.8.234%2B-0078D7)](#freescout-compatibility) [![PHP version](https://img.shields.io/badge/PHP-7.1%2B-777BB4)](#freescout-compatibility)
 
-[Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md)
+[Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md) · [Slovenčina](README.sk.md)
 
 > [!NOTE]
 > **Check that your WhatsApp Business Account has a payment method on file.** Industry sources report that accounts without one stop having their service messages delivered, rather than being billed afterwards. It is on no Meta page, this module cannot check it for you, and the failure is a quiet one: customers keep writing and replies stop arriving. See [What Meta charges](#what-meta-charges).
@@ -84,6 +84,26 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.8.0
+
+- **Notes and stored texts are written in the installation's language** (#90), the one chosen in FreeScout's general settings. They used to follow the language of the worker or of the agent's request, and FreeScout's notification job leaves the worker in the last recipient's language, so one installation could get notes in several languages. This covers the module's notes, the one written when an agent changes the customer included, the texts the webhook stores (a new conversation's subject, the placeholders for media and shared contacts, reactions and the like), and an erased contact's name. What is on screen still follows each person's language, and texts already stored keep theirs.
+- **The health panel says when the access token can't be checked** (#95): "Can't be checked: the credentials can't be decrypted. See above." It used to show the date stored from the last check, for credentials the module can no longer read. Putting the old `APP_KEY` back shows the real state again.
+- **The template picker shows no send button when the channel's secret can't be decrypted** (#87). With a readable token it used to list the templates, and every send was then refused; it now shows the credentials message. And when a deleted channel's events can't be stopped, Meta's reason on screen is now escaped and cut to 300 characters, as are Meta's error and the number's verified name after testing the connection or subscribing to webhooks.
+- **Log levels say whether someone needs to act** (#102). A webhook whose channel was deleted or switched off after it arrived and before it was processed (one refused on arrival is still a warning), a message event with no `phone_number_id` or for a channel with no mailbox, an error record the module could not write, and a number or ID it could not add to a customer are now errors, so they show at `APP_LOG_LEVEL=error`. The line for every incoming webhook is now debug, and a second error code from Meta for the same message goes into the failure line instead of a line of its own. If the module can't store Meta's error code, the agent still gets the note about the failed delivery.
+- **A template that can't be put on the queue leaves nothing behind.** The agent used to get an error page, and templates in that conversation stayed blocked for up to ten minutes. Now the audit thread is removed, the conversation's count and preview are put back, and the agent is told the template could not be queued and asked to try again; nothing blocks sending it again.
+- **A database error in the module no longer writes the customer's number to `laravel.log`**, nor Meta's message ID or the message text. In a job, on the module's pages, in the webhook or in a hook the module adds to FreeScout, the log gets the error's codes and where it happened, without the values. On PHP 7.4 and later, any other error raised while the module runs is logged without the arguments of the calls that led to it. Errors in FreeScout's own code, outside the module, are not covered.
+- **An account event Meta sends again with a new time is processed once** (#58).
+- **An incoming message is skipped as a repeat only when it is really already stored.** When saving a message failed because of a duplicate, the module took it for Meta sending the message again, even when the duplicate was in the customer or the conversation, so the message could be lost with nobody told. PostgreSQL's duplicate error was not recognised, so a real repeat there failed the job. Now it is skipped only when the message is found recorded, on MySQL and on PostgreSQL. Anything else is tried again, and nothing from the message goes to the log. Reported by [@MarkoD](https://github.com/MarkoD).
+- **A template refused because the customer wrote with their WhatsApp ID only now says so** (#113). The banner said no phone number was on file, and a send from the banner or the template list was refused as having no number that could be resolved, which misled agents who saw a number on the customer's card. Which sends are refused does not change.
+- **On FreeScout 1.8.255 and 1.8.256 the dashboard no longer offers "New Conversation" for a WhatsApp mailbox**, which led to a refusal. On 1.8.256 the mailbox settings button keeps its normal shape in the sidebar.
+- **The module now also speaks Slovak**: its screens, notes and messages, this README, the contribution guide, the security policy and the code of conduct, reviewed by [@MarkoD](https://github.com/MarkoD). The screenshots stay in English for now.
+
+One thing you may notice: an agent whose FreeScout is in another language than the installation's now reads the module's notes in the installation's language.
+
+Reported by [@MarkoD](https://github.com/MarkoD) in #90, #95, #102, #87, #58, #111, #113 and #114, who also proposed the shape of the #90 and #95 fixes.
+
+Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
+
 ## What's new in v3.7.2
 
 - **A reply or template is refused when the customer's last message came with their WhatsApp ID only** (#76), whether or not the customer was changed. It used to go to the number on the customer's record, although nothing tied that number to the person who wrote. The reply's note says the last message had no phone number and asks for the reply to be sent again once a message from the customer arrives with one; the expired-window banner says the contact has only their WhatsApp ID and shows no send button. A last message emptied after a right-of-erasure request gets the usual note for a contact with no phone number.
@@ -121,16 +141,6 @@ Most of this was reported by [@MarkoD](https://github.com/MarkoD) on #76, #83, #
 
 Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested up to FreeScout 1.8.254, and on `master`.
 
-## What's new in v3.6.0
-
-- **Templates with named variables built in WhatsApp Manager can now be sent from the picker** (#83, #85). Manager names the header and body variables but writes a link button's variable as `{{1}}`, and the picker listed every such template, and any template with a named variable in its header, as one it could not send yet. It now offers a field for each and sends the header and body values with their names and the button's value without one, which is what Meta accepted in a real send.
-- **A refused send keeps what the agent typed** (#92). When the server refuses a template sent from the picker, for example because a value is too long, the values come back in that template's form instead of an empty one. They come back only in the same conversation, and only if the template has not changed.
-- A header with a repeated variable, such as `{{1}} - {{1}}`, is now listed with the reason and no send button.
-
-Reported by [@MarkoD](https://github.com/MarkoD), who also tested the Manager case on a real account.
-
-Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.252, 1.8.253 and `master`.
-
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## FreeScout compatibility
@@ -140,13 +150,13 @@ Older releases are listed on the [releases page](https://github.com/losimo/frees
 | 1.10.0 and later | 1.8.234 or newer |
 | up to 1.9.1 | any 1.8.x |
 
-Tested up to FreeScout 1.8.254, and on `master`.
+Tested up to FreeScout 1.8.256.
 
 From 1.10.0 the module uses the conversation status API that FreeScout added in 1.8.234, so that a status contributed by another module is understood rather than filed as unknown. On anything older it falls back to the previous behaviour, which is exactly right there, since a core without that API cannot carry custom statuses either. Nothing breaks; the channel settings screen tells you what it found.
 
 Newer than 1.8.234 is worth having on its own: 1.8.235, 1.8.236 and 1.8.237 each closed security issues in FreeScout. 1.8.234 itself is also where FreeScout's own HTML sanitizer started allowing the `<code>` tag; on anything older, the monospace formatting this module renders for inbound WhatsApp text (see [Feature scope](#feature-scope)) gets silently stripped by the core, not by this module.
 
-1.8.252 is worth having for a reason that belongs to this module: it is the release where FreeScout's own sidebar stopped offering **New Conversation** on a mailbox that is not connected, which is what a WhatsApp mailbox is. Until then the module hid that button with a stylesheet rule, and the rule still ships because the module still supports 1.8.234 and up; from 1.8.252 it matches nothing. Starting a conversation by hand was refused server-side on every supported version anyway, so this changes what you see rather than what you can do.
+1.8.252 is worth having for a reason that belongs to this module: it is the release where FreeScout's own sidebar stopped offering **New Conversation** on a mailbox that is not connected, which is what a WhatsApp mailbox is. Until then the module hid that button with a stylesheet rule, and the rule still ships because the module still supports 1.8.234 and up; from 1.8.252 it matches nothing. 1.8.255 brings the button back in a new place, so the rule applies again there and in 1.8.256. Starting a conversation by hand was refused server-side on every supported version anyway, so this changes what you see rather than what you can do.
 
 **Before you update FreeScout past 1.8.253, update this module.** FreeScout 1.8.254 removes the `customers.channel_id` column, which module versions up to 3.2.0 still read: on that core their right-of-erasure screen fails and every customer merge logs a false error. This version measures the database instead of trusting the version number, because FreeScout's updater replaces the files before it runs the migrations, and works on both sides. The same release widens WhatsApp IDs to 191 characters, and the module uses that width as soon as the column has it.
 
@@ -333,7 +343,7 @@ If Meta returns error `190`:
 - the account switches to **Inactive**,
 - the channel stops sending and receiving properly,
 - and the access token must be updated from the account edit screen.
-- A reply an agent writes while the channel is inactive is **not discarded**. The conversation gets a note saying so, and the reply goes out when somebody next replies in that conversation with the channel reconnected, so writing it again would send the same answer twice.
+- A reply an agent writes while the channel is inactive stays in FreeScout but isn't sent to WhatsApp. The conversation gets a note asking for it to be sent again once the connection is restored. A refused reply is never sent later by itself.
 
 ### Media support (v1.4.0)
 

@@ -57,6 +57,7 @@ class WindowState
             'account'       => $account,
             'phone'         => $phone,
             'severalNumbers' => $recipient['refusal'] === ReplyRecipient::TEMPLATE_SEVERAL_NUMBERS,
+            'idOnly'        => $recipient['refusal'] === ReplyRecipient::TEMPLATE_ID_ONLY,
             'accountActive' => !$inactive,
             // #87: buttons a click could only get refused are not offered.
             // Asked only here, once the banner is going to show at all, and

@@ -4,6 +4,7 @@ namespace Modules\MetaWhatsApp\Http\Middleware;
 
 use Closure;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
+use Modules\MetaWhatsApp\Support\DatabaseErrors;
 
 /**
  * Issue #44. FreeScout's sidebar offers a "New Conversation" button on every
@@ -53,24 +54,27 @@ class RefuseNewConversation
 
     public function handle($request, Closure $next)
     {
-        $route = $request->route();
-        if (!$route || !in_array($route->getName(), self::REFUSED_ROUTES, true)) {
-            return $next($request);
-        }
+        // Its own query runs in the core's request: a failure leaves without its values (DatabaseErrors).
+        return DatabaseErrors::run(self::class, function () use ($request, $next) {
+            $route = $request->route();
+            if (!$route || !in_array($route->getName(), self::REFUSED_ROUTES, true)) {
+                return $next($request);
+            }
 
-        $mailboxId = $route->parameter('mailbox_id');
-        if (!$mailboxId || !WhatsAppAccount::where('mailbox_id', $mailboxId)->exists()) {
-            return $next($request);
-        }
+            $mailboxId = $route->parameter('mailbox_id');
+            if (!$mailboxId || !WhatsAppAccount::where('mailbox_id', $mailboxId)->exists()) {
+                return $next($request);
+            }
 
-        // The mailbox the agent came from, so refusing does not strand them
-        // on an error page. The flash says why, because a redirect with no
-        // explanation is the silent failure this issue is about.
-        \Session::flash(
-            'flash_error_floating',
-            __('metawhatsapp::metawhatsapp.new_conversation_refused')
-        );
+            // The mailbox the agent came from, so refusing does not strand them
+            // on an error page. The flash says why, because a redirect with no
+            // explanation is the silent failure this issue is about.
+            \Session::flash(
+                'flash_error_floating',
+                __('metawhatsapp::metawhatsapp.new_conversation_refused')
+            );
 
-        return redirect()->route('mailboxes.view', ['id' => $mailboxId]);
+            return redirect()->route('mailboxes.view', ['id' => $mailboxId]);
+        });
     }
 }

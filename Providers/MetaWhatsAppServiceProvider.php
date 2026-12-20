@@ -5,6 +5,7 @@ namespace Modules\MetaWhatsApp\Providers;
 use Illuminate\Support\ServiceProvider;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
+use Modules\MetaWhatsApp\Support\DatabaseErrors;
 use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 
 require_once __DIR__ . '/../vendor/autoload.php';
@@ -61,6 +62,12 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
 
     protected function hooks()
     {
+        // Every listener below is registered through DatabaseErrors::hook():
+        // each runs inside an agent's request or a core job, whose handler
+        // would report a failed query with the values of its statement, phone
+        // numbers and Meta's message IDs among them (3.8.0). A guard in
+        // Tests/RegressionGuardsTest.php fails on one that is not.
+
         // An agent's "Change customer" on a WhatsApp conversation (#76): the
         // number that wrote is the fact and the card is what the agent
         // corrected, so the identifier follows the conversation to the new
@@ -72,7 +79,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // no action here. Registering by class name does not autoload
         // anything, so it is safe on a core where the event does not exist:
         // it simply never fires.
-        \Event::listen(\App\Events\ConversationCustomerChanged::class, function ($event) {
+        \Event::listen(\App\Events\ConversationCustomerChanged::class, DatabaseErrors::hook('ConversationCustomerChanged', function ($event) {
             // An agent's change only. The core fires the same event when an
             // e-mail arrives from an address the conversation did not have
             // (FetchEmails.php:1699, by_user null): with the e-mail copy on, a
@@ -92,7 +99,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                     'error'           => get_class($e),
                 ]);
             }
-        });
+        }));
 
         // Before FreeScout 1.8.254 a merge deleted the absorbed customer's
         // channel rows, and with them the only route a business-scoped ID has
@@ -108,7 +115,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // and show the agent an error. Failing to move our rows is what
         // every merge did before this listener existed, so that is the
         // fallback, and the log says it happened.
-        \Eventy::addAction('customer.merged', function ($survivor, $absorbed) {
+        \Eventy::addAction('customer.merged', DatabaseErrors::hook('customer.merged', function ($survivor, $absorbed) {
             if (!($survivor instanceof \App\Customer) || !($absorbed instanceof \App\Customer)) {
                 return;
             }
@@ -121,21 +128,21 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                     'error'       => \Modules\MetaWhatsApp\Support\Logger::describe($e),
                 ]);
             }
-        }, 20, 2);
+        }), 20, 2);
 
         // Entrada al menú Gestionar (només admins).
-        \Eventy::addAction('menu.manage.append', function () {
+        \Eventy::addAction('menu.manage.append', DatabaseErrors::hook('menu.manage.append', function () {
             if (auth()->user() && auth()->user()->isAdmin()) {
                 echo view('metawhatsapp::menu')->render();
             }
-        });
+        }));
 
         // Registrar WhatsApp com a canal disponible.
-        \Eventy::addFilter('channels.list', function ($channels) {
+        \Eventy::addFilter('channels.list', DatabaseErrors::hook('channels.list', function ($channels) {
             $channels[WhatsAppAccount::CHANNEL] = WhatsAppAccount::CHANNEL_NAME;
             $channels[WhatsAppAccount::CHANNEL_BSUID] = WhatsAppAccount::CHANNEL_BSUID_NAME;
             return $channels;
-        }, 20, 1);
+        }), 20, 1);
 
         // The module's own activity log, offered in the picker an
         // administrator chooses from under Settings » Alerts (issue #60). The
@@ -147,17 +154,17 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // one: getAvailableLogs() builds a list that merges the log names
         // present in the table and then returns the filter applied to the
         // static list instead, so the merge never reaches the caller.
-        \Eventy::addFilter('activity_log.available_logs', function ($logs) {
+        \Eventy::addFilter('activity_log.available_logs', DatabaseErrors::hook('activity_log.available_logs', function ($logs) {
             $logs[] = IdentityChangeAudit::LOG_NAME;
             // #67: Meta errors an administrator has to know about.
             $logs[] = \Modules\MetaWhatsApp\Support\ErrorRecord::LOG_NAME;
 
             return $logs;
-        }, 20, 1);
+        }), 20, 1);
 
         // Nom visible del canal enter a customer_channel (mecanisme del core:
         // CustomerChannel::getChannelName()).
-        \Eventy::addFilter('channel.name', function ($name, $channel = null) {
+        \Eventy::addFilter('channel.name', DatabaseErrors::hook('channel.name', function ($name, $channel = null) {
             if ((int) $channel === WhatsAppAccount::CHANNEL) {
                 return WhatsAppAccount::CHANNEL_NAME;
             }
@@ -165,13 +172,13 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                 return WhatsAppAccount::CHANNEL_BSUID_NAME;
             }
             return $name;
-        }, 20, 2);
+        }), 20, 2);
 
         // Outbound (A2): camí natiu del core per a canals chat. S'executa
         // post-undo (backgroundAction amb delay UNDO_TIMOUT via TriggerAction).
-        \Eventy::addAction('chat_conversation.send_reply', function ($conversation, $replies, $customer) {
+        \Eventy::addAction('chat_conversation.send_reply', DatabaseErrors::hook('chat_conversation.send_reply', function ($conversation, $replies, $customer) {
             $this->handleOutboundReplies($conversation, $replies);
-        }, 20, 3);
+        }), 20, 3);
 
         // Issue #57. Core 1.8.251 (core issue #5799) puts an "Also send reply
         // to customer by email" checkbox, ticked by default, on the reply
@@ -190,9 +197,9 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         //
         // The shape is the one the Kapso WhatsApp module settled on, which
         // MarkoD pointed at when he reported this.
-        \Eventy::addAction('thread.before_save_from_request', function ($thread, $request = null) {
+        \Eventy::addAction('thread.before_save_from_request', DatabaseErrors::hook('thread.before_save_from_request', function ($thread, $request = null) {
             $this->dropCoreEmailCopy($thread);
-        }, 20, 2);
+        }), 20, 2);
 
         // T01. The core's Mailbox::deleteMailbox() (app/Mailbox.php:1141 in
         // 1.8.252) destroys every conversation, thread and folder of the
@@ -203,12 +210,12 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // MailboxObserver::deleting(), by which point the content is
         // already gone. Refusing the deletion up front would need a hook
         // the core does not have yet.
-        \Eventy::addAction('mailbox.before_delete', function ($mailbox) {
+        \Eventy::addAction('mailbox.before_delete', DatabaseErrors::hook('mailbox.before_delete', function ($mailbox) {
             $accounts = WhatsAppAccount::where('mailbox_id', (int) $mailbox->id)->get();
             foreach ($accounts as $account) {
                 \Modules\MetaWhatsApp\Support\ChannelTeardown::forAccount($account);
             }
-        }, 20, 1);
+        }), 20, 1);
 
         // UX clean-up on WhatsApp channel pages: the core's e-mail artefacts
         // (the Cc/Bcc toggle in the reply form, the technical address under
@@ -222,7 +229,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // Cc/Bcc toggle and the dashboard counters could be seen unhidden for
         // an instant, a flash, before the <style> at the end of the page
         // arrived (found through issue #17).
-        \Eventy::addAction('layout.head', function () {
+        \Eventy::addAction('layout.head', DatabaseErrors::hook('layout.head', function () {
             $account = $this->currentPageWhatsAppAccount();
             if ($account) {
                 // Three selectors and not one: the core reveals the fields
@@ -254,7 +261,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             if (\Route::currentRouteName() == 'dashboard') {
                 echo $this->dashboardCounterFixCss();
             }
-        });
+        }));
 
         // Window clock (v2.0.0) + expired banner: only if the conversation
         // is the module's (has a meta_whatsapp_messages row). Clock A (real
@@ -278,7 +285,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // Each closure re-decides open/closed independently by calling the
         // same tested static methods below; only the account lookup itself
         // is shared, via windowClockAccountFor().
-        \Eventy::addAction('conversation.after_subject', function ($conversation, $mailbox) {
+        \Eventy::addAction('conversation.after_subject', DatabaseErrors::hook('conversation.after_subject', function ($conversation, $mailbox) {
             $account = $this->windowClockAccountFor($conversation);
             if (!$account) {
                 return;
@@ -289,9 +296,9 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                 . '">'
                 . \Modules\MetaWhatsApp\Support\WindowState::renderClock($conversation, $account)
                 . '</div>';
-        }, 20, 2);
+        }), 20, 2);
 
-        \Eventy::addAction('conversation.after_subject_block', function ($conversation, $mailbox) {
+        \Eventy::addAction('conversation.after_subject_block', DatabaseErrors::hook('conversation.after_subject_block', function ($conversation, $mailbox) {
             $account = $this->windowClockAccountFor($conversation);
             if (!$account) {
                 return;
@@ -300,7 +307,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             echo '<div id="metawhatsapp-window-banner">'
                 . \Modules\MetaWhatsApp\Support\WindowState::renderBanner($conversation, $account)
                 . '</div>';
-        }, 20, 2);
+        }), 20, 2);
 
         // Live updates for the window clock (#41) and the expired-window
         // banner (#42): loads the client-side script that polls the
@@ -315,7 +322,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // rather than appended to it because that one early-returns on any
         // page without a conversation_id, and the mailbox list page is
         // precisely one of the pages this has to work on.
-        \Eventy::addFilter('javascripts', function ($scripts) {
+        \Eventy::addFilter('javascripts', DatabaseErrors::hook('javascripts', function ($scripts) {
             if ($this->currentPageIsWhatsAppMailbox()) {
                 // The core's own answer for where this module's public files
                 // live, rather than the path written out (#72).
@@ -330,7 +337,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                 $scripts[] = \Module::getPublicPath(METAWHATSAPP_MODULE) . '/js/send-once.js';
             }
             return $scripts;
-        }, 20, 1);
+        }), 20, 1);
 
         // Image preview under WhatsApp media. The core already lists every
         // attachment with its name and download link; this adds a preview for
@@ -344,7 +351,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // alone would drop the previews once a deleted channel takes its rows,
         // and the mailbox would catch an e-mail conversation in a mailbox
         // linked to a channel.
-        \Eventy::addAction('thread.attachment_append', function ($attachment, $thread, $conversation, $mailbox) {
+        \Eventy::addAction('thread.attachment_append', DatabaseErrors::hook('thread.attachment_append', function ($attachment, $thread, $conversation, $mailbox) {
             if ($attachment->type != \App\Attachment::TYPE_IMAGE) {
                 return;
             }
@@ -361,7 +368,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
                 . '<img src="' . e($attachment->url()) . '" alt="' . e($attachment->file_name) . '" '
                 . 'style="max-width:200px;max-height:200px;border-radius:4px;margin-top:6px;">'
                 . '</a></div>';
-        }, 20, 4);
+        }), 20, 4);
     }
 
     /**
@@ -610,13 +617,9 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
 
     /**
      * Issue #44. The core gates its "New Conversation" button differently in
-     * two places: the dashboard requires both the `mailbox.show_buttons`
-     * filter and `$mailbox->isActive()`
-     * (resources/views/secure/dashboard.blade.php), while the sidebar checks
-     * only the filter (resources/views/mailboxes/sidebar_menu_view.blade.php).
-     * A WhatsApp mailbox has no incoming e-mail server on purpose, so
-     * isActive() is false and the dashboard hides the button on its own,
-     * which is why the reporter saw it in one place and not the other.
+     * two places, and the gates changed between versions. A WhatsApp mailbox
+     * has no incoming e-mail server on purpose and stores the PHP mail out
+     * method, so isConnected() is false and isOutActive() is true.
      *
      * The filter is reachable here, but it wraps the whole `.sidebar-buttons`
      * block, so returning false from it would also take away the Mailbox
@@ -626,24 +629,41 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
      * Done without adding an element: the container is a Bootstrap
      * `btn-group-justified`, which lays its children out as table cells, so a
      * marker element would claim a column of its own and skew the row. The
-     * rule keys on markup the core already writes.
+     * rules key on markup the core already writes.
      *
-     * FreeScout 1.8.252 to 1.8.254 gate the link on `$mailbox->isConnected()`
-     * in resources/views/mailboxes/sidebar_menu_view.blade.php, so on a
-     * WhatsApp mailbox it is not rendered there and the rule matches nothing.
+     * Sidebar. FreeScout 1.8.252 to 1.8.254 gate the link on
+     * `$mailbox->isConnected()` in
+     * resources/views/mailboxes/sidebar_menu_view.blade.php, so on a WhatsApp
+     * mailbox it is not rendered there and the rule matches nothing.
      * FreeScout 1.8.255 brings it back in a new place: a large
      * `.sidebar-new-conv` button above the folder list, outside
-     * `.sidebar-buttons`, gated on `$mailbox->isOutActive()`. A WhatsApp
-     * mailbox stores the PHP mail out method, so isOutActive() is true and
-     * the button shows; the route still refuses it. The second selector
-     * hides that button, keyed on its own class and the same link, so it
-     * cannot reach anything else in the sidebar. The small link inside
-     * `.sidebar-buttons` is kept in 1.8.255 for narrow screens, so the
-     * first selector is still needed there too.
+     * `.sidebar-buttons`, gated on `$mailbox->isOutActive()`, which is true
+     * for a WhatsApp mailbox, so the button shows and the route still refuses
+     * it. The second selector hides that button, keyed on its own class and
+     * the same link, so it cannot reach anything else in the sidebar. The
+     * small link inside `.sidebar-buttons` is kept in 1.8.255 for narrow
+     * screens, so the first selector is still needed there too.
      *
-     * Neither selector sits behind a version check on purpose: a check could
-     * misread a patched template and bring the button back on an install
-     * where the route refuses it regardless.
+     * FreeScout 1.8.256 moves the large button into `.sidebar-new-group`,
+     * which carries `has-new` and, when the settings button is shown,
+     * `has-settings`. With the button hidden, the settings button would keep
+     * the shape the core gives it beside a button. The extra rules give it the
+     * shape the core gives a group without the new button. They key on
+     * `has-new`, which older cores never write, so they match nothing there.
+     * Each of those four selectors starts with `body `: this <style> is
+     * written into the head before the core stylesheet, and a rule of equal
+     * specificity that comes first loses. The extra element raises it, so it
+     * wins. The `display: none` rule needs no prefix.
+     *
+     * Dashboard. 1.8.254 gates the dashboard link on `isConnected()`, so a
+     * WhatsApp mailbox does not get it. 1.8.255 and 1.8.256 gate it on
+     * `isOutActive()`, so a WhatsApp mailbox shows it there, and
+     * dashboardCounterFixCss() hides it. The dashboard does not require
+     * `isActive()`.
+     *
+     * None of the selectors sits behind a version check on purpose: a check
+     * could misread a patched template and bring the button back on an
+     * install where the route refuses it regardless.
      *
      * Deliberately only this one link. Hiding the whole strip when it has
      * nothing left (an agent without permission to see the settings button)
@@ -656,15 +676,27 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
     protected function hideSidebarNewConversationCss(): string
     {
         return '<style>.sidebar-buttons a[href*="/new-ticket"], '
-            . 'a.sidebar-new-conv[href*="/new-ticket"] { display: none !important; }</style>';
+            . 'a.sidebar-new-conv[href*="/new-ticket"] { display: none !important; }'
+            . '@media (min-width: 992px) {'
+            . 'body .sidebar-new-group.has-new { justify-content: flex-end; }'
+            . 'body .sidebar-new-group.has-new > .sidebar-new-settings { margin-left: 0; }'
+            . 'body .sidebar-new-group.has-new > .sidebar-new-settings > .btn { '
+            . 'border-top-left-radius: var(--fs-radius, 4px) !important; '
+            . 'border-bottom-left-radius: var(--fs-radius, 4px) !important; border-left: 0; }'
+            . '}'
+            . '@media (max-width: 991px) {'
+            . 'body .sidebar-new-group.has-new.has-settings ~ .sidebar-buttons { right: 47px; }'
+            . '}</style>';
     }
 
     /**
      * FreeScout's dashboard hides ticket counters (Unassigned/Mine/Starred)
      * behind the `dash-card-inactive` class whenever a mailbox has no
-     * incoming e-mail server configured — Mailbox::isInActive() (core) is
-     * false. WhatsApp mailboxes are intentionally configured this way (to
-     * avoid mixing e-mail and WhatsApp conversations), but the counters
+     * incoming e-mail server configured. On 1.8.255 and 1.8.256 the core
+     * writes the class when `!isConnected() || isArchived()`
+     * (resources/views/secure/dashboard.blade.php:12), and a WhatsApp mailbox
+     * is not connected. WhatsApp mailboxes are intentionally configured this
+     * way (to avoid mixing e-mail and WhatsApp conversations), but the counters
      * themselves are always computed server-side regardless of that class
      * (see resources/views/secure/dashboard.blade.php); only the CSS toggle
      * hides them. This overrides that toggle for WhatsApp mailboxes only,
@@ -685,11 +717,15 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         $listSelectors    = [];
         $contentSelectors = [];
         $cardSelectors    = [];
+        $newLinkSelectors = [];
         foreach ($mailboxIds as $id) {
             $base = '.dash-card.dash-card-inactive[data-mailbox-id="'.(int) $id.'"]';
             $listSelectors[]    = $base.' .dash-card-list';
             $contentSelectors[] = $base.' .dash-card-inactive-content';
             $cardSelectors[]    = $base;
+            // 1.8.255 and 1.8.256 show the link on any mailbox with an out
+            // method, so a WhatsApp mailbox gets one the route refuses.
+            $newLinkSelectors[] = '.dash-card[data-mailbox-id="'.(int) $id.'"] a[href$="/new-ticket"]';
         }
 
         // El core també pinta la targeta inactiva amb fons gris
@@ -701,6 +737,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             .implode(', ', $listSelectors).' { display: block; }'
             .implode(', ', $contentSelectors).' { display: none; }'
             .implode(', ', $cardSelectors).' { background: transparent; }'
+            .implode(', ', $newLinkSelectors).' { display: none !important; }'
             .'</style>';
     }
 
@@ -906,7 +943,11 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             if (\Modules\MetaWhatsApp\Support\OutboundRecord::anyExists($fresh->id)) {
                 return; // Already sent, or failed for good.
             }
-            \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
+            // Each dispatch here throws on without the number if it cannot
+            // be queued (JobQueue::push()).
+            \Modules\MetaWhatsApp\Support\JobQueue::push('a reply', function () use ($account, $fresh, $phone) {
+                \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
+            });
             return;
         }
 
@@ -929,6 +970,12 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // no retry around it.
         $text         = trim(\Helper::htmlToText($fresh->body));
         $firstIsAudio = \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::mediaCategory($attachments->first()->mime_type) === 'audio';
+        // Issue #114. An existing text row means an earlier attempt, a failed
+        // one included, so a text that failed does not ride as a caption
+        // later ("Already sent, or failed for good"). A text still queued
+        // with no row yet is not seen here, so two runs of this hook in that
+        // gap can send the words twice. MarkoD measured that as very unlikely
+        // on #114, and it is left documented.
         $textExists   = \Modules\MetaWhatsApp\Support\OutboundRecord::textExists($fresh->id);
         // A text that already has its row went on its own, from an earlier
         // run of this hook that saw no file (undo, then send again). The
@@ -948,7 +995,9 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // refusing a text that Meta might still have taken. Meta decides,
         // and its refusal leaves a note like any other.
         if ($text !== '' && !$textRides && !$textExists) {
-            \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
+            \Modules\MetaWhatsApp\Support\JobQueue::push('the text of a reply', function () use ($account, $fresh, $phone) {
+                \Modules\MetaWhatsApp\Jobs\SendWhatsAppMessage::dispatch($account->id, $fresh->id, $phone);
+            });
         }
 
         foreach ($attachments as $index => $attachment) {
@@ -958,7 +1007,9 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
 
             $caption = ($index === 0 && $textRides) ? $text : null;
 
-            \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::dispatch($account->id, $fresh->id, $phone, $attachment->id, $caption);
+            \Modules\MetaWhatsApp\Support\JobQueue::push('a file of a reply', function () use ($account, $fresh, $phone, $attachment, $caption) {
+                \Modules\MetaWhatsApp\Jobs\SendWhatsAppMedia::dispatch($account->id, $fresh->id, $phone, $attachment->id, $caption);
+            });
         }
     }
 

@@ -330,4 +330,65 @@ class NewConversationRefusalTest extends TestCase
 
         $this->assertStringNotContainsString('sidebar-new-conv[href', $html);
     }
+
+    /**
+     * FreeScout 1.8.256 puts the large button into `.sidebar-new-group`.
+     * With it hidden, the settings button has to take the shape the core
+     * gives a group without it. The rules sit in the <head>.
+     */
+    public function test_the_sidebar_gives_the_settings_button_its_own_shape_in_a_whatsapp_mailbox()
+    {
+        $account = $this->createTestAccount();
+
+        $html = $this->actingAs($this->makeAdminUser())
+            ->get($this->url('/mailbox/' . $account->mailbox_id))
+            ->getContent();
+
+        $body = stripos($html, '<body');
+        foreach ([
+            'body .sidebar-new-group.has-new > .sidebar-new-settings > .btn',
+            'body .sidebar-new-group.has-new.has-settings ~ .sidebar-buttons',
+            'body .sidebar-new-group.has-new { justify-content: flex-end; }',
+            'body .sidebar-new-group.has-new > .sidebar-new-settings { margin-left: 0; }',
+        ] as $rule) {
+            $position = strpos($html, $rule);
+            $this->assertNotFalse($position, $rule . ' is missing');
+            $this->assertLessThan($body, $position, $rule . ' arrives after the body opens');
+        }
+    }
+
+    public function test_the_settings_button_rules_are_absent_from_a_mailbox_without_whatsapp()
+    {
+        $mailbox = $this->plainMailbox();
+
+        $html = $this->actingAs($this->makeAdminUser())
+            ->get($this->url('/mailbox/' . $mailbox->id))
+            ->getContent();
+
+        $this->assertStringNotContainsString('.sidebar-new-group.has-new > .sidebar-new-settings > .btn', $html);
+        $this->assertStringNotContainsString('.sidebar-new-group.has-new.has-settings ~ .sidebar-buttons', $html);
+    }
+
+    /**
+     * FreeScout 1.8.255 and 1.8.256 show the dashboard link on any mailbox
+     * with an out method, WhatsApp included, so the dashboard hides it.
+     */
+    public function test_the_dashboard_hides_the_new_conversation_link_of_a_whatsapp_mailbox()
+    {
+        $account = $this->createTestAccount();
+        $plain   = $this->plainMailbox();
+
+        $html = $this->actingAs($this->makeAdminUser())
+            ->get($this->url('/'))
+            ->getContent();
+
+        $this->assertStringContainsString(
+            '.dash-card[data-mailbox-id="' . (int) $account->mailbox_id . '"] a[href$="/new-ticket"]',
+            $html
+        );
+        $this->assertStringNotContainsString(
+            '.dash-card[data-mailbox-id="' . (int) $plain->id . '"] a[href$="/new-ticket"]',
+            $html
+        );
+    }
 }

@@ -2,7 +2,7 @@
 
 [![Darrera versió](https://img.shields.io/github/v/release/losimo/freescout-meta-whatsapp)](https://github.com/losimo/freescout-meta-whatsapp/releases/latest) [![Llicència](https://img.shields.io/github/license/losimo/freescout-meta-whatsapp)](LICENSE) [![Versió del FreeScout](https://img.shields.io/badge/FreeScout-1.8.234%2B-0078D7)](#compatibilitat-amb-freescout) [![Versió de PHP](https://img.shields.io/badge/PHP-7.1%2B-777BB4)](#compatibilitat-amb-freescout)
 
-[Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md)
+[Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md) · [Slovenčina](README.sk.md)
 
 > [!NOTE]
 > **Comproveu que el vostre compte de WhatsApp Business tingui un mètode de pagament donat d'alta.** Fonts del sector diuen que els comptes que no en tinguin deixen de tenir els missatges de servei entregats, en comptes de rebre'n la factura després. No surt a cap pàgina de Meta, aquest mòdul no ho pot comprovar per vosaltres, i la fallada és silenciosa: els clients continuen escrivint i les respostes deixen d'arribar. Vegeu [Què cobra Meta](#què-cobra-meta).
@@ -83,6 +83,26 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.8.0
+
+- **Les notes i els textos desats s'escriuen en l'idioma de la instal·lació** (#90), el que es tria a la configuració general del FreeScout. Abans seguien l'idioma del procés de la cua o de la petició de l'agent, i la feina de notificacions del FreeScout deixa el procés en l'idioma de l'últim destinatari, de manera que una mateixa instal·lació podia tenir notes en diversos idiomes. Afecta les notes del mòdul, inclosa la que s'escriu quan un agent canvia el client, els textos que desa el webhook (l'assumpte d'una conversa nova, els textos que substitueixen fitxers i contactes compartits, les reaccions i semblants) i el nom d'un contacte esborrat. El que es mostra a la pantalla continua seguint l'idioma de cada persona, i els textos ja desats es queden en el seu.
+- **El panell de salut del canal diu quan el testimoni d'accés no es pot comprovar** (#95): «No es pot comprovar: les credencials no es poden desxifrar. Vegeu-ho més amunt.» Abans mostrava la data desada a l'última comprovació, d'unes credencials que el mòdul ja no pot llegir. Si torneu a posar l'`APP_KEY` antic, torna a sortir l'estat real.
+- **El selector de plantilles no mostra cap botó d'enviar quan el secret del canal no es pot desxifrar** (#87). Amb un testimoni d'accés llegible abans llistava les plantilles, i després es refusava cada enviament; ara mostra el missatge de les credencials. I quan no es poden aturar els esdeveniments d'un canal esborrat, el motiu de Meta que surt a la pantalla ara s'escapa i es talla a 300 caràcters, igual que l'error de Meta i el nom verificat del número després de provar la connexió o de subscriure's als webhooks.
+- **Els nivells del registre diuen si algú ha d'actuar** (#102). Un webhook d'un canal que s'ha esborrat o desactivat entre l'arribada i el processament (el que es refusa en arribar continua sent un avís), un esdeveniment de missatge sense `phone_number_id` o d'un canal sense bústia, un registre d'error que el mòdul no ha pogut escriure i un número o identificador que no ha pogut afegir a un client ara són errors, i surten amb `APP_LOG_LEVEL=error`. La línia de cada webhook entrant ara és de depuració (`debug`), i un segon codi d'error de Meta per al mateix missatge ja no té una línia pròpia: va dins la línia de l'error. Si el mòdul no pot desar el codi d'error de Meta, l'agent rep igualment la nota de l'enviament fallit.
+- **Una plantilla que no es pot posar a la cua no deixa res enrere.** Abans l'agent veia una pàgina d'error, i les plantilles d'aquella conversa quedaven bloquejades fins a deu minuts. Ara s'esborra el fil d'auditoria, es restableixen el recompte i la previsualització de la conversa, i s'avisa l'agent que no s'ha pogut posar a la cua i se li demana que ho torni a provar; res no impedeix tornar-la a enviar.
+- **Un error de la base de dades dins del mòdul ja no escriu a `laravel.log` el número del client**, ni l'identificador del missatge de Meta ni el text. El registre rep els codis de l'error i el lloc on ha passat, sense els valors, tant a les feines de la cua com a les pàgines del mòdul, al webhook i en el codi que el mòdul afegeix a les pantalles i feines del FreeScout. Des del PHP 7.4, qualsevol altre error que es produeixi mentre funciona el mòdul es registra sense els arguments de les crides que hi han portat. Els errors del codi propi del FreeScout, fora del mòdul, no hi entren.
+- **Un esdeveniment del compte que Meta torna a enviar amb una hora nova es processa una sola vegada** (#58).
+- **Un missatge entrant només s'omet com a repetit quan ja és realment desat.** Quan desar un missatge fallava per un duplicat, el mòdul ho prenia per un reenviament de Meta, fins i tot quan el duplicat era al client o a la conversa, i el missatge es podia perdre sense avisar ningú. L'error de duplicat del PostgreSQL no es reconeixia, de manera que una repetició real hi feia fallar la feina. Ara només s'omet quan el missatge es troba ja registrat, tant amb MySQL com amb PostgreSQL. Qualsevol altra cosa es torna a provar, i res del missatge no va al registre. Ho va reportar [@MarkoD](https://github.com/MarkoD).
+- **Una plantilla refusada perquè el client ha escrit només amb el seu identificador de WhatsApp ara ho diu** (#113). El bàner deia que no hi havia cap número de telèfon desat, i un enviament des del bàner o des de la llista de plantilles es refusava dient que no hi havia cap número que es pogués resoldre, cosa que despistava els agents que veien un número a la fitxa del client. Quins enviaments es refusen no canvia.
+- **Al FreeScout 1.8.255 i 1.8.256 el tauler ja no ofereix «Nova conversa» per a una bústia de WhatsApp**, que acabava en un refús. A la 1.8.256 el botó de configuració de la bústia manté la seva forma habitual a la barra lateral.
+- **El mòdul ara també parla eslovac**: les pantalles, les notes i els missatges, aquest README, la guia de contribució, la política de seguretat i el codi de conducta, amb la revisió d'[@MarkoD](https://github.com/MarkoD). Les captures continuen en anglès de moment.
+
+Una cosa que potser notareu: un agent que té el FreeScout en un idioma diferent del de la instal·lació ara llegeix les notes del mòdul en l'idioma de la instal·lació.
+
+Ho va reportar [@MarkoD](https://github.com/MarkoD) a les #90, #95, #102, #87, #58, #111, #113 i #114, que a més va proposar la forma de les correccions de la #90 i la #95.
+
+No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.255 i 1.8.256, sobre MySQL 8.
+
 ## Novetats a la v3.7.2
 
 - **Una resposta o una plantilla es refusa quan l'últim missatge del client només portava el seu identificador de WhatsApp** (#76), tant si s'ha canviat el client com si no. Abans anava al número de la fitxa del client, tot i que res no lligava aquell número amb la persona que havia escrit. La nota de la resposta diu que l'últim missatge no portava cap número de telèfon i demana que la torneu a enviar quan arribi un missatge del client amb el seu número; l'avís de finestra caducada diu que el contacte només té el seu identificador de WhatsApp i no mostra cap botó d'enviar. Un últim missatge buidat després d'una petició de supressió rep la nota habitual d'un contacte sense número de telèfon.
@@ -120,16 +140,6 @@ La major part ho va reportar [@MarkoD](https://github.com/MarkoD) a les #76, #83
 
 No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat fins al FreeScout 1.8.254, i amb `master`.
 
-## Novetats a la v3.6.0
-
-- **Les plantilles amb variables amb nom fetes al WhatsApp Manager ja es poden enviar des del selector** (#83, #85). El Manager posa nom a les variables de la capçalera i del cos, però escriu la variable d'un botó d'enllaç com a `{{1}}`, i el selector mostrava totes aquestes plantilles, i qualsevol amb una variable amb nom a la capçalera, com a plantilles que encara no podia enviar. Ara ofereix un camp per a cadascuna i envia els valors de la capçalera i del cos amb el seu nom i el del botó sense, que és el que Meta va acceptar en un enviament real.
-- **Un enviament refusat conserva el que l'agent havia escrit** (#92). Quan el servidor refusa una plantilla enviada des del selector, per exemple perquè un valor és massa llarg, els valors tornen al formulari d'aquella plantilla en lloc d'un de buit. Només tornen a la mateixa conversa, i només si la plantilla no ha canviat.
-- Una capçalera amb una variable repetida, com `{{1}} - {{1}}`, ara surt amb el motiu i sense botó d'enviar.
-
-Ho va reportar [@MarkoD](https://github.com/MarkoD), que a més va provar el cas del Manager amb un compte real.
-
-No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.252, 1.8.253 i `master`.
-
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
 ## Compatibilitat amb FreeScout
@@ -139,7 +149,7 @@ Les versions anteriors són a la [pàgina de releases](https://github.com/losimo
 | 1.10.0 i posteriors | 1.8.234 o superior |
 | fins a la 1.9.1 | qualsevol 1.8.x |
 
-Provat fins al FreeScout 1.8.254, i amb `master`.
+Provat fins al FreeScout 1.8.256.
 
 Des de la 1.10.0 el mòdul fa servir l'API d'estats de conversa que FreeScout va afegir a la 1.8.234, perquè un estat aportat per un altre mòdul s'entengui en comptes de quedar classificat com a desconegut. En versions anteriors torna al comportament de sempre, que allà és exactament el correcte, perquè un nucli sense aquella API tampoc pot tenir estats personalitzats. No es trenca res, i la pantalla de configuració del canal us diu què ha trobat.
 
@@ -152,11 +162,16 @@ Anar per sobre de la 1.8.234 val la pena pel seu compte: les 1.8.235, 1.8.236 i 
 Segueix la [guia oficial d'instal·lació de mòduls personalitzats de FreeScout](https://github.com/freescout-help-desk/freescout/wiki/FreeScout-Modules#3-installing-custom-modules):
 
 1. Descarrega el zip del mòdul des de la [pàgina de Releases](https://github.com/losimo/freescout-meta-whatsapp/releases) (o copia/enllaça el codi font) dins de `Modules/MetaWhatsApp` a la instal·lació de FreeScout.
+
+> **Nota per a les instal·lacions manuals**
+>
+> Si copieu o enllaceu directament el codi font del mòdul en lloc de fer servir el zip de la pàgina de Releases, executeu `composer dump-autoload` des de l'arrel del FreeScout abans d'activar el mòdul. Cal fer-ho quan la instal·lació fa servir la càrrega automàtica optimitzada o en memòria cau (per exemple, `composer install --optimize-autoloader`). Si no, el FreeScout no troba les classes del mòdul.
+
 2. Ves a **Gestionar → Mòduls** a FreeScout i activa **MetaWhatsApp**. FreeScout executa les migracions del mòdul i neteja la memòria cau automàticament.
 3. El mòdul apareixerà a **Gestionar → WhatsApp** per a usuaris administradors.
 4. Comproveu que hi arriba de debò: obriu `https://el-vostre-freescout/meta-whatsapp/webhook` al navegador. Hi heu de veure una línia de text pla dient que el MetaWhatsApp està instal·lat i que el punt d'entrada respon. És el mateix URL que després enganxareu a Meta, i contesta sense estar identificat, així que funciona encara que hi hagi algun problema de sessions o de permisos.
 
-> Si al pas 4 us surt una pàgina no trobada, les rutes del mòdul no arriben al FreeScout. Mireu la secció de resolució de problemes abans de configurar res a Meta.
+> Si al pas 4 us surt una pàgina no trobada, les rutes del mòdul no arriben al FreeScout. Mireu [Resolució de problemes](#resolució-de-problemes) abans de configurar res a Meta.
 
 Si prefereixes la línia d'ordres (per exemple, en un servidor sense accés a la interfície del gestor de mòduls), els passos equivalents són:
 
@@ -325,7 +340,7 @@ Si Meta retorna l'error `190`:
 - el compte passa a estat **Inactiu**,
 - el canal deixa d'enviar i rebre correctament,
 - i cal actualitzar el token d'accés des de l'edició del compte.
-- Una resposta que un agent escrigui amb el canal inactiu **no es descarta**. La conversa rep una nota que ho diu, i la resposta surt quan algú torni a respondre en aquella conversa amb el canal restablert, així que tornar-la a escriure enviaria la mateixa resposta dues vegades.
+- Una resposta que un agent escrigui amb el canal inactiu es queda al FreeScout, però no s'envia a WhatsApp. La conversa rep una nota que demana tornar-la a enviar quan la connexió estigui restablerta. Una resposta refusada no s'envia mai més tard per si sola.
 
 ### Suport multimèdia (v1.4.0)
 

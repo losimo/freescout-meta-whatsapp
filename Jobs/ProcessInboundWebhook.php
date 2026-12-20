@@ -25,11 +25,13 @@ use Modules\MetaWhatsApp\Support\ConversationNote;
 use Modules\MetaWhatsApp\Support\ConversationReopen;
 use Modules\MetaWhatsApp\Support\CoreCompat;
 use Modules\MetaWhatsApp\Support\CustomerMatcher;
+use Modules\MetaWhatsApp\Support\DatabaseErrors;
 use Modules\MetaWhatsApp\Support\DeliveryFailure;
 use Modules\MetaWhatsApp\Support\InboundStatusRank;
 use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 use Modules\MetaWhatsApp\Support\Logger as MetaWhatsAppLogger;
 use Modules\MetaWhatsApp\Support\NoteAuthor;
+use Modules\MetaWhatsApp\Support\NoteLanguage;
 use Modules\MetaWhatsApp\Support\OutboundRecord;
 use Modules\MetaWhatsApp\Support\WebhookEventRouter;
 use Modules\MetaWhatsApp\Support\WhatsAppTextFormatter;
@@ -98,12 +100,15 @@ class ProcessInboundWebhook implements ShouldQueue
      */
     public function handle()
     {
-        return AgentNotifications::around(
-            function () {
-                return $this->run();
-            },
-            ['job' => static::class, 'account_id' => $this->accountId]
-        );
+        // A failed query leaves the job without its values (DatabaseErrors).
+        return DatabaseErrors::run(static::class, function () {
+            return AgentNotifications::around(
+                function () {
+                    return $this->run();
+                },
+                ['job' => static::class, 'account_id' => $this->accountId]
+            );
+        });
     }
 
     protected function run()
@@ -119,7 +124,7 @@ class ProcessInboundWebhook implements ShouldQueue
         }
 
         if (!$account || !$account->is_active) {
-            Log::warning('[MetaWhatsApp] ProcessInboundWebhook: account missing or inactive', [
+            Log::error('[MetaWhatsApp] ProcessInboundWebhook: account missing or inactive', [
                 'account_id' => $this->accountId,
             ]);
             // Nothing above this line can register a subscription event, so
@@ -129,7 +134,7 @@ class ProcessInboundWebhook implements ShouldQueue
             return;
         }
 
-        Log::info('[MetaWhatsApp] Processing inbound webhook', ['account_id' => $account->id]);
+        Log::debug('[MetaWhatsApp] Processing inbound webhook', ['account_id' => $account->id]);
 
         $this->processPayload($account);
     }
@@ -184,7 +189,7 @@ class ProcessInboundWebhook implements ShouldQueue
                 // on this channel, and the channel errors below need them
                 // and not a mailbox (#62).
                 if ($changePhoneId === null) {
-                    Log::warning('[MetaWhatsApp] Message event without phone_number_id, discarded', [
+                    Log::error('[MetaWhatsApp] Message event without phone_number_id, discarded', [
                         'account_id' => $account->id,
                     ]);
                     continue;
@@ -213,7 +218,7 @@ class ProcessInboundWebhook implements ShouldQueue
                 // channel whose mailbox has been deleted must still hear
                 // about its own broken templates.
                 if (!$account->mailbox) {
-                    Log::warning('[MetaWhatsApp] Message event discarded: account has no mailbox', [
+                    Log::error('[MetaWhatsApp] Message event discarded: account has no mailbox', [
                         'account_id' => $account->id,
                     ]);
                     $this->channelHealth($account, $value, $channelErrors);
@@ -499,7 +504,9 @@ class ProcessInboundWebhook implements ShouldQueue
 
         // Missatge de text o multimèdia amb caption.
         if ($openedChat) {
-            $text = __('metawhatsapp::metawhatsapp.inbound_chat_opened');
+            $text = NoteLanguage::build(function () {
+                return __('metawhatsapp::metawhatsapp.inbound_chat_opened');
+            });
         } elseif ($unrenderable) {
             $text = $this->unrenderableText($message, $type);
         } elseif ($type === 'button') {
@@ -520,12 +527,16 @@ class ProcessInboundWebhook implements ShouldQueue
             // is ours, so a download that failed costs the file and not the
             // words. Their words first: the thread is a conversation, not a
             // status page.
-            $notice = __('metawhatsapp::metawhatsapp.media_attachment_unavailable');
+            $notice = NoteLanguage::build(function () {
+                return __('metawhatsapp::metawhatsapp.media_attachment_unavailable');
+            });
             $text   = $media['caption'] !== ''
                 ? $media['caption'] . "\n" . $notice
                 : $notice;
         } elseif ($media && $media['ok']) {
-            $text = __('metawhatsapp::metawhatsapp.media_preview_no_caption', ['type' => $type]);
+            $text = NoteLanguage::build(function () use ($type) {
+                return __('metawhatsapp::metawhatsapp.media_preview_no_caption', ['type' => $type]);
+            });
         }
 
         if ($text === '' && !$media) {
@@ -596,11 +607,9 @@ class ProcessInboundWebhook implements ShouldQueue
                     'meta_sent_at'    => $this->metaSentAt($message),
                 ]);
             } catch (\Illuminate\Database\QueryException $e) {
-                // A duplicate race: the unique wamid index did its job, and
-                // the other run has recorded it.
-                if ((string) ($e->errorInfo[1] ?? '') !== '1062') {
-                    throw $e;
-                }
+                // A duplicate race, when the unique wamid index did its job
+                // and the other run has recorded this message.
+                $this->rethrowUnlessRedelivered($e, $wamid);
 
                 return;
             }
@@ -717,7 +726,9 @@ class ProcessInboundWebhook implements ShouldQueue
                     $displayPhone = $phone ?: $userId;
                     $conversation->subject                = $account->conversation_subject_template
                         ? str_replace(['%YEAR%', ':phone'], [date('Y'), $displayPhone], $account->conversation_subject_template)
-                        : __('metawhatsapp::metawhatsapp.conversation_subject', ['phone' => $displayPhone]);
+                        : NoteLanguage::build(function () use ($displayPhone) {
+                            return __('metawhatsapp::metawhatsapp.conversation_subject', ['phone' => $displayPhone]);
+                        });
                     $conversation->mailbox_id             = $account->mailbox_id;
                     $conversation->customer_id            = $customer->id;
                     $conversation->customer_email         = '';
@@ -816,12 +827,30 @@ class ProcessInboundWebhook implements ShouldQueue
                 $this->firePostEvents($account, $conversation, $thread, $customer, $isNew);
             });
         } catch (\Illuminate\Database\QueryException $e) {
-            // Carrera de duplicats: el UNIQUE de wamid ha fet la seva feina.
-            if ((string) ($e->errorInfo[1] ?? '') === '1062') {
-                return;
-            }
-            throw $e;
+            // A duplicate race counts only when the duplicate is this
+            // message's own row, recorded by the other run. The transaction
+            // also inserts the customer, its channel, the conversation and
+            // the thread, and a duplicate on one of those must not lose the
+            // message in silence.
+            $this->rethrowUnlessRedelivered($e, $wamid);
         }
+    }
+
+    /**
+     * A failed insert ends the run quietly only when it is a duplicate key
+     * (1062 on MySQL and MariaDB, SQLSTATE 23505 on PostgreSQL) and this
+     * message is recorded once the insert has failed: another run of the
+     * same delivery got there first. Anything else is thrown, and the job's
+     * door rebuilds it without the statement's values, so the worker
+     * retries it.
+     */
+    private function rethrowUnlessRedelivered(\Illuminate\Database\QueryException $e, string $wamid): void
+    {
+        if (OutboundRecord::isDuplicateKey($e) && WhatsAppMessage::existsForWamid($wamid)) {
+            return;
+        }
+
+        throw $e;
     }
 
     /**
@@ -1035,17 +1064,21 @@ class ProcessInboundWebhook implements ShouldQueue
         // Meta gives for it: look for it in the WhatsApp Business app. Naming
         // whatever is in `unsupported.type` here would tell the agent the
         // customer sent that kind of thing, which this payload does not say.
-        if ($this->firstErrorCode($message) === '131060') {
-            return __('metawhatsapp::metawhatsapp.inbound_unavailable');
-        }
+        $unavailable = $this->firstErrorCode($message) === '131060';
+        $kind        = $type === 'unsupported' ? $this->unsupportedKind($message) : $type;
 
-        $kind = $type === 'unsupported' ? $this->unsupportedKind($message) : $type;
+        // Stored on the customer's thread, so in the installation's language (#90).
+        return NoteLanguage::build(function () use ($unavailable, $kind) {
+            if ($unavailable) {
+                return __('metawhatsapp::metawhatsapp.inbound_unavailable');
+            }
 
-        if ($kind === null || $kind === '') {
-            return __('metawhatsapp::metawhatsapp.inbound_unrenderable');
-        }
+            if ($kind === null || $kind === '') {
+                return __('metawhatsapp::metawhatsapp.inbound_unrenderable');
+            }
 
-        return __('metawhatsapp::metawhatsapp.inbound_unrenderable_named', ['kind' => $kind]);
+            return __('metawhatsapp::metawhatsapp.inbound_unrenderable_named', ['kind' => $kind]);
+        });
     }
 
     /**
@@ -1089,11 +1122,13 @@ class ProcessInboundWebhook implements ShouldQueue
                 : $name;
         }
 
-        if (empty($lines)) {
-            return __('metawhatsapp::metawhatsapp.contacts_shared_empty');
-        }
+        return NoteLanguage::build(function () use ($lines) {
+            if (empty($lines)) {
+                return __('metawhatsapp::metawhatsapp.contacts_shared_empty');
+            }
 
-        return __('metawhatsapp::metawhatsapp.contacts_shared') . "\n" . implode("\n", $lines);
+            return __('metawhatsapp::metawhatsapp.contacts_shared') . "\n" . implode("\n", $lines);
+        });
     }
 
     /**
@@ -1106,15 +1141,17 @@ class ProcessInboundWebhook implements ShouldQueue
         $emoji  = trim($reaction['emoji'] ?? '');
         $excerpt = $this->excerptForReactionTarget($account, $reaction['message_id'] ?? null);
 
-        if ($excerpt !== null) {
-            return $emoji !== ''
-                ? __('metawhatsapp::metawhatsapp.reaction_text_quoted', ['emoji' => $emoji, 'excerpt' => $excerpt])
-                : __('metawhatsapp::metawhatsapp.reaction_removed_quoted', ['excerpt' => $excerpt]);
-        }
+        return NoteLanguage::build(function () use ($emoji, $excerpt) {
+            if ($excerpt !== null) {
+                return $emoji !== ''
+                    ? __('metawhatsapp::metawhatsapp.reaction_text_quoted', ['emoji' => $emoji, 'excerpt' => $excerpt])
+                    : __('metawhatsapp::metawhatsapp.reaction_removed_quoted', ['excerpt' => $excerpt]);
+            }
 
-        return $emoji !== ''
-            ? __('metawhatsapp::metawhatsapp.reaction_text', ['emoji' => $emoji])
-            : __('metawhatsapp::metawhatsapp.reaction_removed');
+            return $emoji !== ''
+                ? __('metawhatsapp::metawhatsapp.reaction_text', ['emoji' => $emoji])
+                : __('metawhatsapp::metawhatsapp.reaction_removed');
+        });
     }
 
     /**
@@ -1513,9 +1550,10 @@ class ProcessInboundWebhook implements ShouldQueue
     protected function moveIdentity(WhatsAppAccount $account, int $channel, string $column, ?string $old, ?string $new, bool $bothMayBeAbsent = false)
     {
         // Cases that used to share one info line (#71). Old and new being the
-        // same is a harmless no-op, and so is a message that carries neither
-        // when it need not: the BSUID half of a number change, before Meta
-        // has given the account BSUIDs. A missing old identifier is
+        // same is a harmless no-op (debug since #102, like the next one),
+        // and so is a message that carries neither when it need not: the
+        // BSUID half of a number change, before Meta has given the account
+        // BSUIDs. A missing old identifier is
         // documented too: `previous_user_id` is "omitted when the user's
         // previous BSUID is unavailable" (system messages reference, copy of
         // 2026-11-22), so it stays at info. A missing new identifier is not:
@@ -1525,7 +1563,7 @@ class ProcessInboundWebhook implements ShouldQueue
         // refused arrives here as missing, and that one has its own warning
         // already.)
         if (!$old && !$new && $bothMayBeAbsent) {
-            Log::info('[MetaWhatsApp] Identity change with nothing to move: neither identifier of this kind is on the message', [
+            Log::debug('[MetaWhatsApp] Identity change with nothing to move: neither identifier of this kind is on the message', [
                 'account_id' => $account->id,
                 'channel'    => $channel,
             ]);
@@ -1552,7 +1590,7 @@ class ProcessInboundWebhook implements ShouldQueue
         }
 
         if ($old === $new) {
-            Log::info('[MetaWhatsApp] Identity change with nothing to move: the old and new identifiers are the same', [
+            Log::debug('[MetaWhatsApp] Identity change with nothing to move: the old and new identifiers are the same', [
                 'account_id' => $account->id,
                 'channel'    => $channel,
             ]);
@@ -1910,7 +1948,9 @@ class ProcessInboundWebhook implements ShouldQueue
             // conversation, closed ones included.
             ConversationNote::write(
                 $conversation,
-                '[WhatsApp] ' . __('metawhatsapp::metawhatsapp.contact_number_changed'),
+                NoteLanguage::build(function () {
+                    return '[WhatsApp] ' . __('metawhatsapp::metawhatsapp.contact_number_changed');
+                }),
                 null,
                 [],
                 false
@@ -2065,7 +2105,9 @@ class ProcessInboundWebhook implements ShouldQueue
         // note is there.
         ConversationNote::write(
             $conversation,
-            '[WhatsApp] ' . __('metawhatsapp::metawhatsapp.customer_matched_several', ['ids' => $ids]),
+            NoteLanguage::build(function () use ($ids) {
+                return '[WhatsApp] ' . __('metawhatsapp::metawhatsapp.customer_matched_several', ['ids' => $ids]);
+            }),
             null,
             [],
             false
@@ -2402,13 +2444,7 @@ class ProcessInboundWebhook implements ShouldQueue
         // number inside it, so the note left a readable copy of that
         // number in `threads.body`, which no erasure reaches and which
         // every agent can see (T02). It told the agent nothing anyway.
-        if ($excerpt !== null) {
-            $identifier = '"' . $excerpt . '"';
-        } elseif ($record->attachment_id) {
-            $identifier = __('metawhatsapp::metawhatsapp.failed_note_attachment');
-        } else {
-            $identifier = __('metawhatsapp::metawhatsapp.failed_note_message');
-        }
+        $hasAttachment = (bool) $record->attachment_id;
 
         // Issue #43. L'avatar i la disposició de la nota els decideix el core
         // amb Thread::getPerson(), que per a notes llegeix
@@ -2438,18 +2474,31 @@ class ProcessInboundWebhook implements ShouldQueue
         // Meta reported the message as undelivered, so somebody has to come
         // back to it: it notifies (#64), like the refusals and unlike the
         // number-change note.
-        ConversationNote::write(
-            $conversation,
-            '[WhatsApp delivery failed] ' . $identifier . ' '
+        //
+        // The whole body, the prefix and the advice included, is built in
+        // the installation's language (#90).
+        $details = $status['errors'][0]['error_data']['details'] ?? null;
+        $body    = NoteLanguage::build(function () use ($excerpt, $hasAttachment, $label, $errorCode, $details) {
+            if ($excerpt !== null) {
+                $identifier = '"' . $excerpt . '"';
+            } elseif ($hasAttachment) {
+                $identifier = __('metawhatsapp::metawhatsapp.failed_note_attachment');
+            } else {
+                $identifier = __('metawhatsapp::metawhatsapp.failed_note_message');
+            }
+
+            return '[WhatsApp delivery failed] ' . $identifier . ' '
                 . __('metawhatsapp::metawhatsapp.async_delivery_failed', [
                     'error'  => $label ?: '-',
                     // What kind of problem, Meta's own explanation and what
                     // to do about it, as on a refusal at send time (#67).
-                    'advice' => MetaErrorCodes::noteAdvice(
-                        $errorCode,
-                        $status['errors'][0]['error_data']['details'] ?? null
-                    ),
-                ]),
+                    'advice' => MetaErrorCodes::noteAdvice($errorCode, $details),
+                ]);
+        });
+
+        ConversationNote::write(
+            $conversation,
+            $body,
             $agentId ?: null,
             [],
             true
@@ -2477,10 +2526,12 @@ class ProcessInboundWebhook implements ShouldQueue
 
     public function failed(\Throwable $e)
     {
-        Log::error('[MetaWhatsApp] ProcessInboundWebhook failed permanently', [
-            'account_id' => $this->accountId,
-            'error'      => \Modules\MetaWhatsApp\Support\Logger::describe($e),
-        ]);
+        DatabaseErrors::run(static::class . '::failed()', function () use ($e) {
+            Log::error('[MetaWhatsApp] ProcessInboundWebhook failed permanently', [
+                'account_id' => $this->accountId,
+                'error'      => \Modules\MetaWhatsApp\Support\Logger::describe($e),
+            ]);
+        });
     }
 
     /**

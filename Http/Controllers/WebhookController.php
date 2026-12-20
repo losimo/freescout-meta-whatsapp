@@ -215,26 +215,49 @@ class WebhookController extends Controller
         // fans one copy out to every channel on the WABA. So a second copy
         // within ten minutes is answered and not processed again (code
         // review of #58). Messages and statuses name their own row and are
-        // deduplicated by it.
+        // deduplicated by it. Cache::add() is best-effort on the file cache
+        // (not atomic): the worst case is an account event processed twice.
         if (!(is_string($phoneNumberId) && $phoneNumberId !== '')
-            && !\Cache::add('metawhatsapp:account-event:' . sha1(json_encode($payload['entry'] ?? [])), 1, 10)
+            && !\Cache::add($this->accountEventKey($payload), 1, 10)
         ) {
             return response('OK', 200);
         }
 
         try {
-            \Modules\MetaWhatsApp\Jobs\ProcessInboundWebhook::dispatch($account->id, $payload);
+            // Thrown on without the payload, which a database queue's
+            // exception spells out (JobQueue::push()).
+            \Modules\MetaWhatsApp\Support\JobQueue::push('an incoming webhook', function () use ($account, $payload) {
+                \Modules\MetaWhatsApp\Jobs\ProcessInboundWebhook::dispatch($account->id, $payload);
+            });
         } catch (\Throwable $e) {
             // Not queued, so Meta's retry must not be taken for a duplicate
             // of it (whole-release review of 3.3.0).
             if (!(is_string($phoneNumberId) && $phoneNumberId !== '')) {
-                \Cache::forget('metawhatsapp:account-event:' . sha1(json_encode($payload['entry'] ?? [])));
+                \Cache::forget($this->accountEventKey($payload));
             }
 
             throw $e;
         }
 
         return response('OK', 200);
+    }
+
+    /**
+     * One key for the add and the forget of an account level event. Built from
+     * each entry's `id` and `changes` only: Meta resends the same event with a
+     * different `entry[].time` (#58), which must not make it a new one.
+     */
+    private function accountEventKey(array $payload): string
+    {
+        $entries = [];
+        foreach ((array) ($payload['entry'] ?? []) as $entry) {
+            $entries[] = [
+                'id'      => is_array($entry) ? ($entry['id'] ?? null) : null,
+                'changes' => is_array($entry) ? ($entry['changes'] ?? []) : [],
+            ];
+        }
+
+        return 'metawhatsapp:account-event:' . sha1(json_encode($entries));
     }
 
     /**

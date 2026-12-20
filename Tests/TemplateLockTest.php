@@ -11,6 +11,7 @@ use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Testing\Fakes\QueueFake;
 use Modules\MetaWhatsApp\Jobs\ProcessInboundWebhook;
@@ -617,5 +618,282 @@ class TemplateLockTest extends TestCase
         $again->assertSessionHas('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
         $this->assertSame(1, $this->auditThreads($conversation));
         Queue::assertPushed(SendWhatsAppTemplate::class, 1);
+    }
+
+    // ------------------------------------------------------------------
+    // A dispatch that fails after the commit
+    // ------------------------------------------------------------------
+
+    /**
+     * A queue whose push of the template job fails the way the database
+     * queue does when its insert fails: a QueryException whose bindings are
+     * the job's payload, the customer's number in it.
+     */
+    private function failingQueue(string $phone, ?callable $meanwhile = null)
+    {
+        $fake = new class(app()) extends QueueFake {
+            public $phone;
+            public $meanwhile;
+            public $attempts = 0;
+
+            public function push($job, $data = '', $queue = null)
+            {
+                if ($job instanceof SendWhatsAppTemplate) {
+                    $this->attempts++;
+                    if ($this->meanwhile) {
+                        ($this->meanwhile)();
+                    }
+                    $pdo = new \PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+                    $pdo->errorInfo = ['HY000', 2006, 'MySQL server has gone away'];
+
+                    throw new QueryException('insert into `jobs` (`queue`, `payload`) values (?, ?)', ['default', '{"phone":"' . $this->phone . '"}'], $pdo);
+                }
+
+                return parent::push($job, $data, $queue);
+            }
+        };
+        $fake->phone     = $phone;
+        $fake->meanwhile = $meanwhile;
+        Queue::swap($fake);
+
+        return $fake;
+    }
+
+    /** Every log call, with its arguments, flattened to one string each. */
+    private function recordLogs(): \ArrayObject
+    {
+        $lines = new \ArrayObject();
+        Log::swap(new class($lines) {
+            private $lines;
+
+            public function __construct(\ArrayObject $lines)
+            {
+                $this->lines = $lines;
+            }
+
+            public function __call($method, $arguments)
+            {
+                $this->lines[] = $method . ' ' . json_encode($arguments);
+            }
+        });
+
+        return $lines;
+    }
+
+    private function linesAt(\ArrayObject $lines, string $level): array
+    {
+        return array_values(array_filter($lines->getArrayCopy(), function ($line) use ($level) {
+            return strpos($line, $level . ' ') === 0;
+        }));
+    }
+
+    /** Every column ThreadObserver::created() writes on the conversation row for the audit thread. */
+    private function conversationSummary(Conversation $conversation): array
+    {
+        $row = DB::table('conversations')->where('id', $conversation->id)->first();
+
+        return [
+            'threads_count'   => (int) $row->threads_count,
+            'preview'         => $row->preview,
+            'last_reply_at'   => (string) $row->last_reply_at,
+            'last_reply_from' => (int) $row->last_reply_from,
+            'user_updated_at' => (string) $row->user_updated_at,
+            'read_by_user'    => (int) $row->read_by_user,
+        ];
+    }
+
+    /**
+     * Moves the conversation's history an hour or more back, so that a value
+     * the observer writes for the template ("now") and the one it had before
+     * fall in different seconds, and an unread conversation whose agent last
+     * acted two hours ago.
+     */
+    private function backdate(Conversation $conversation, string $lastReplyAt): void
+    {
+        DB::table('threads')->where('conversation_id', $conversation->id)->update(['created_at' => now()->subHour()]);
+        DB::table('conversations')->where('id', $conversation->id)->update([
+            'last_reply_at'   => $lastReplyAt,
+            'user_updated_at' => now()->subHours(2)->toDateTimeString(),
+            'read_by_user'    => 1,
+        ]);
+    }
+
+    /** After the failure the agent's retry goes through: nothing blocks it. */
+    private function assertASecondSendIsAccepted(string $action, WhatsAppAccount $account, Conversation $conversation, User $user): void
+    {
+        Queue::fake();
+        $this->flushSession();
+
+        $again = $this->send($action, $account, $conversation, $user);
+
+        $again->assertStatus(302);
+        $this->assertFalse(session()->has('errors'), 'the retry after the failed queue was refused');
+        $again->assertSessionHas('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
+        $this->assertSame(1, $this->auditThreads($conversation));
+        Queue::assertPushed(SendWhatsAppTemplate::class, 1);
+    }
+
+    private function assertCarriesNoNumber(string $where, string $text): void
+    {
+        $this->assertStringNotContainsString((string) $this->lastFrom, $text, $where . ' carries the phone number');
+        $this->assertStringNotContainsString(substr((string) $this->lastFrom, 2), $text, $where . ' carries the phone number');
+    }
+
+    /**
+     * The refusal for a template that could not be queued names the queue,
+     * not another person, and exists in the languages the module writes
+     * itself (without it the assertions below would compare the key with
+     * itself).
+     */
+    public function test_the_queue_refusal_text_exists_and_is_not_the_lock_one()
+    {
+        foreach (['en', 'ca', 'es', 'sk'] as $locale) {
+            $text = __('metawhatsapp::metawhatsapp.template_queue_failed', [], $locale);
+            $this->assertNotSame('metawhatsapp::metawhatsapp.template_queue_failed', $text, 'missing in ' . $locale);
+            $this->assertNotSame(__('metawhatsapp::metawhatsapp.template_try_again', [], $locale), $text);
+        }
+    }
+
+    /**
+     * The job cannot be queued once the audit thread is committed. Before,
+     * the thread stayed without a job: PendingTemplate counted it as pending
+     * for ten minutes and the banner then called it unconfirmed, for a
+     * template that was never going to be sent. Now nothing stays: no
+     * thread, no job, the conversation row as it was, no push to open pages,
+     * and the agent is asked to try again. One error line, ids only.
+     *
+     * @dataProvider actions
+     */
+    public function test_a_dispatch_that_throws_leaves_no_thread_and_no_job(string $action)
+    {
+        [$account, $conversation, $user] = $this->expiredConversation();
+        $this->backdate($conversation, now()->subHour()->toDateTimeString());
+        $queue  = $this->failingQueue((string) $this->lastFrom);
+        $before = $this->conversationSummary($conversation);
+        $pushes = 0;
+        Event::listen(\App\Events\RealtimeConvNewThread::class, function () use (&$pushes) {
+            $pushes++;
+        });
+        $lines = $this->recordLogs();
+
+        $response = $this->send($action, $account, $conversation, $user);
+
+        // The fake throws before it records anything, so "nothing pushed"
+        // is proved by this attempt and by the retry below queuing one job.
+        $this->assertSame(1, $queue->attempts, 'the template job was never queued');
+        $this->assertRefusedWith($action, $response, 'template_queue_failed');
+        if ($action === 'picker') {
+            $response->assertRedirect($this->url('/meta-whatsapp/conversation/' . $conversation->id . '/templates'));
+        }
+        $this->assertFalse(session()->has('flash_success_floating'), 'the agent was told the template was sent');
+        $this->assertSame(0, $this->auditThreads($conversation), 'the audit thread stayed without its job');
+        $this->assertSame(0, $pushes, 'open pages were told about a template that was not queued');
+        $this->assertSame($before, $this->conversationSummary($conversation), 'the conversation row is not what it was before the template');
+
+        $errors = $this->linesAt($lines, 'error');
+        $this->assertCount(1, $errors, 'expected one error line: ' . implode("\n", $lines->getArrayCopy()));
+        $this->assertStringContainsString('"conversation_id":' . $conversation->id, $errors[0]);
+        $this->assertStringContainsString('QueryException', $errors[0]);
+        $this->assertCarriesNoNumber('the log', implode("\n", $lines->getArrayCopy()));
+
+        $this->assertASecondSendIsAccepted($action, $account, $conversation, $user);
+    }
+
+    /**
+     * With the core's "waiting since = first unanswered customer message"
+     * setting, the observer left last_reply_at alone for the template (the
+     * last reply was the customer's), so it is not the newest customer
+     * message's time. It must come back exactly as it was, not recomputed.
+     *
+     * @dataProvider actions
+     */
+    public function test_a_failed_dispatch_keeps_the_first_unanswered_time(string $action)
+    {
+        config(['app.waiting_since_as_first_unanswered_customer_message' => true]);
+        [$account, $conversation, $user] = $this->expiredConversation();
+        // The customer first wrote two hours ago, the message on record is an hour old.
+        $this->backdate($conversation, now()->subHours(2)->toDateTimeString());
+        $this->failingQueue((string) $this->lastFrom);
+        $before = $this->conversationSummary($conversation);
+
+        $response = $this->send($action, $account, $conversation, $user);
+
+        $this->assertRefusedWith($action, $response, 'template_queue_failed');
+        $this->assertSame(0, $this->auditThreads($conversation));
+        $this->assertSame($before, $this->conversationSummary($conversation), 'waiting since moved');
+    }
+
+    /**
+     * The customer writes between the commit and the failed push. Their
+     * thread's observer already wrote the conversation row, so the values
+     * read before the template are stale and are not written back: only the
+     * template's count is taken back, and the customer's message stays the
+     * last reply and the preview.
+     *
+     * @dataProvider actions
+     */
+    public function test_a_customer_message_that_lands_before_the_failure_is_kept(string $action)
+    {
+        [$account, $conversation, $user] = $this->expiredConversation();
+        $this->backdate($conversation, now()->subHour()->toDateTimeString());
+        $before = $this->conversationSummary($conversation);
+        $this->failingQueue((string) $this->lastFrom, function () use ($conversation) {
+            $thread = new Thread();
+            $thread->conversation_id = $conversation->id;
+            $thread->type            = Thread::TYPE_CUSTOMER;
+            $thread->status          = $conversation->status;
+            $thread->state           = Thread::STATE_PUBLISHED;
+            $thread->body            = 'are you there?';
+            $thread->source_via      = Thread::PERSON_CUSTOMER;
+            $thread->source_type     = Thread::SOURCE_TYPE_API;
+            $thread->customer_id     = $conversation->customer_id;
+            $thread->save();
+        });
+
+        $response = $this->send($action, $account, $conversation, $user);
+
+        $this->assertRefusedWith($action, $response, 'template_queue_failed');
+        $this->assertSame(0, $this->auditThreads($conversation));
+        $after = $this->conversationSummary($conversation);
+        $this->assertSame($before['threads_count'] + 1, $after['threads_count'], 'the count is not the customer\'s message more than before');
+        $this->assertSame('are you there?', $after['preview']);
+        $this->assertSame(Conversation::PERSON_CUSTOMER, $after['last_reply_from']);
+        $this->assertNotSame($before['last_reply_at'], $after['last_reply_at'], 'the customer\'s message was undone with the template');
+    }
+
+    /**
+     * If the audit thread cannot be deleted either, that is logged too, ids
+     * only, and the agent still gets "try again" rather than an error page.
+     *
+     * @dataProvider actions
+     */
+    public function test_a_thread_that_cannot_be_deleted_after_a_failed_dispatch_is_logged_without_the_number(string $action)
+    {
+        [$account, $conversation, $user] = $this->expiredConversation();
+        $this->failingQueue((string) $this->lastFrom);
+        $phone = (string) $this->lastFrom;
+        Thread::deleting(function (Thread $thread) use ($phone) {
+            $pdo = new \PDOException('SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded');
+            $pdo->errorInfo = ['HY000', 1205, 'Lock wait timeout exceeded'];
+
+            throw new QueryException('delete from `threads` where `id` = ? and `body` like ?', [$thread->id, '%' . $phone . '%'], $pdo);
+        });
+        $lines = $this->recordLogs();
+
+        try {
+            $response = $this->send($action, $account, $conversation, $user);
+        } finally {
+            Thread::flushEventListeners();
+        }
+
+        $this->assertRefusedWith($action, $response, 'template_queue_failed');
+        Queue::assertNotPushed(SendWhatsAppTemplate::class);
+
+        $errors = $this->linesAt($lines, 'error');
+        $this->assertCount(2, $errors, 'expected the dispatch and the delete: ' . implode("\n", $lines->getArrayCopy()));
+        $thread = Thread::where('conversation_id', $conversation->id)->where('body', 'like', '[WhatsApp template]%')->first();
+        $this->assertNotNull($thread);
+        $this->assertStringContainsString('"thread_id":' . $thread->id, $errors[1]);
+        $this->assertCarriesNoNumber('the log', implode("\n", $lines->getArrayCopy()));
     }
 }

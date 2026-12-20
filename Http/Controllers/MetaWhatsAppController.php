@@ -42,6 +42,18 @@ class MetaWhatsAppController extends Controller
      */
     const TOKEN_CHECK_MESSAGE_LIMIT = 300;
 
+    /**
+     * The conversation columns ThreadObserver::created() writes for a
+     * published user message on a customer conversation: the count, the last
+     * reply (setLastReplyAt() and last_reply_from), user_updated_at,
+     * read_by_user, the preview, and updated_at through its save(). Checked
+     * against the 1.8.253 and 1.8.254 cores and master. A failed template
+     * dispatch writes them back (removeTemplateAuditThread()).
+     */
+    const TEMPLATE_OBSERVER_COLUMNS = [
+        'threads_count', 'last_reply_at', 'last_reply_from', 'user_updated_at', 'read_by_user', 'preview', 'updated_at',
+    ];
+
     public function settings()
     {
         $this->requireAdmin();
@@ -358,7 +370,7 @@ class MetaWhatsAppController extends Controller
         } else {
             \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.account_created'));
             \Session::flash('flash_warning_floating', __('metawhatsapp::metawhatsapp.webhook_subscribe_failed', [
-                'error' => $subscribeResult['error_message'] ?: __('metawhatsapp::metawhatsapp.test_connection_unknown_error'),
+                'error' => $this->metaTextForFlash($subscribeResult['error_message'] ?? null) ?: __('metawhatsapp::metawhatsapp.test_connection_unknown_error'),
             ]));
         }
 
@@ -573,6 +585,20 @@ class MetaWhatsAppController extends Controller
     }
 
     /**
+     * Text Meta wrote (an error message, a verified name), ready for a
+     * floating flash: trimmed, cut like tokenCheckRefused() and
+     * flashTeardown(), and escaped, because the core prints floating flashes
+     * as HTML. An empty string when there is nothing, so the caller's own
+     * fallback (our text, not escaped) takes over with ?:.
+     */
+    private function metaTextForFlash($text): string
+    {
+        $text = mb_substr(trim((string) $text), 0, self::TOKEN_CHECK_MESSAGE_LIMIT);
+
+        return $text === '' ? '' : e($text);
+    }
+
+    /**
      * One flash for both exits of destroy().
      *
      * When Meta refused the unsubscribe the channel is still gone, so this
@@ -582,14 +608,17 @@ class MetaWhatsAppController extends Controller
      * refuses and retries each one for up to seven days, to every app
      * subscribed to that account (`webhooks_overview`, corpus of
      * 2026-11-22). Meta's own reason is appended untranslated, because it
-     * is Meta's sentence and not ours.
+     * is Meta's sentence and not ours, and it is cut and escaped first (#87).
      */
     protected function flashTeardown(array $teardown, string $done)
     {
         if ($teardown['unsubscribed'] === false) {
             $message = $done . ' ' . __('metawhatsapp::metawhatsapp.account_deleted_unsubscribe_failed');
-            if (!empty($teardown['error'])) {
-                $message .= ' (' . $teardown['error'] . ')';
+            // Cut and escaped like tokenCheckRefused(): the core prints
+            // floating flashes as HTML.
+            $error = mb_substr(trim((string) ($teardown['error'] ?? '')), 0, self::TOKEN_CHECK_MESSAGE_LIMIT);
+            if ($error !== '') {
+                $message .= ' (' . e($error) . ')';
             }
             \Session::flash('flash_warning_floating', $message);
 
@@ -639,16 +668,16 @@ class MetaWhatsAppController extends Controller
                 $account->save();
 
                 \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.account_reactivated', [
-                    'name' => $result['verified_name'] ?: $account->phone_number,
+                    'name' => $this->metaTextForFlash($result['verified_name'] ?? null) ?: e($account->phone_number),
                 ]));
             } else {
                 \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.test_connection_success', [
-                    'name' => $result['verified_name'] ?: $account->phone_number,
+                    'name' => $this->metaTextForFlash($result['verified_name'] ?? null) ?: e($account->phone_number),
                 ]));
             }
         } else {
             \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.test_connection_failed', [
-                'error' => $result['error_message'] ?: __('metawhatsapp::metawhatsapp.test_connection_unknown_error'),
+                'error' => $this->metaTextForFlash($result['error_message'] ?? null) ?: __('metawhatsapp::metawhatsapp.test_connection_unknown_error'),
             ]));
         }
 
@@ -676,7 +705,7 @@ class MetaWhatsAppController extends Controller
             \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.webhook_subscribed_success'));
         } else {
             \Session::flash('flash_error_floating', __('metawhatsapp::metawhatsapp.webhook_subscribe_failed', [
-                'error' => $result['error_message'] ?: __('metawhatsapp::metawhatsapp.test_connection_unknown_error'),
+                'error' => $this->metaTextForFlash($result['error_message'] ?? null) ?: __('metawhatsapp::metawhatsapp.test_connection_unknown_error'),
             ]));
         }
 
@@ -702,14 +731,19 @@ class MetaWhatsAppController extends Controller
         // configurat per l'admin, si n'hi ha; si no, el nom de la plantilla.
         // A row edited by hand may lack the key, which on PHP 8 is an
         // ErrorException under FreeScout's error_reporting(-1), so a 500.
-        $thread = $this->claimTemplateSend($conversation, $account, e(($template['recovery_text'] ?? null) ?: $template['id']));
+        $thread = $this->claimTemplateSend($conversation, $account, e(($template['recovery_text'] ?? null) ?: $template['id']), $before);
         if (is_string($thread)) {
             // Refused under the lock: the window reopened, or another template is pending.
             return $this->refuseBannerTemplate($thread);
         }
 
+        $queued = $this->queueTemplate($conversation, $thread, $before, function () use ($account, $thread, $phone, $template) {
+            SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $template['id'], $template['language']);
+        });
+        if (!$queued) {
+            return $this->refuseBannerTemplate(__('metawhatsapp::metawhatsapp.template_queue_failed'));
+        }
         $this->announceTemplateThread($conversation, $thread);
-        SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $template['id'], $template['language']);
 
         \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
         return redirect()->back();
@@ -804,10 +838,19 @@ class MetaWhatsAppController extends Controller
         // ?refresh=1 skips the read and rewrites the entry. What is stored
         // is the list as listTemplates() returns it: the shape token is
         // added below, on every render, and never reaches the cache.
-        // A channel whose token cannot be decrypted (APP_KEY changed, or the
-        // database came from another install) is explained on the page (#87):
-        // no client is built, Meta is not called and nothing is cached.
-        try {
+        // A channel whose token or secret cannot be decrypted (APP_KEY
+        // changed, or the database came from another install) is explained
+        // on the page (#87): no client is built, Meta is not called and
+        // nothing is cached. Both are checked, and before the cache read,
+        // the same as the sends: listing needs only the token, so a readable
+        // token next to an unreadable secret used to list templates with
+        // send buttons that every send then refused.
+        if (!$account->credentialsAreReadable()) {
+            $result = [
+                'ok' => false, 'templates' => [], 'incomplete' => null, 'pages_read' => 0,
+                'error_message' => '', 'credentials_unreadable' => true,
+            ];
+        } else {
             $key    = 'metawhatsapp:templates:' . $account->id . ':'
                 . sha1($account->waba_id . '|' . $account->readAccessToken());
             $result = request()->query('refresh') === '1' ? null : \Cache::get($key);
@@ -818,11 +861,6 @@ class MetaWhatsAppController extends Controller
                     \Cache::put($key, $result, now()->addSeconds(120));
                 }
             }
-        } catch (\Modules\MetaWhatsApp\Support\CredentialsUnreadable $e) {
-            $result = [
-                'ok' => false, 'templates' => [], 'incomplete' => null, 'pages_read' => 0,
-                'error_message' => '', 'credentials_unreadable' => true,
-            ];
         }
 
         // A token per sendable template, bound to this conversation.
@@ -888,24 +926,28 @@ class MetaWhatsAppController extends Controller
         // "[WhatsApp template]" prefix the idempotency guard matches is ours
         // and stays as it is.
         $label  = e($send['name']) . (empty($send['values']) ? '' : ' (' . implode(', ', array_map('e', $send['values'])) . ')');
-        $thread = $this->claimTemplateSend($conversation, $account, $label);
+        $thread = $this->claimTemplateSend($conversation, $account, $label, $before);
         if (is_string($thread)) {
             return $this->refusePickerTemplate($thread);
         }
 
-        $this->announceTemplateThread($conversation, $thread);
-
-        if ($send['components'] === null) {
-            // The shape 3.3.1 sent: no fields, or positional body fields
-            // only. Same job, same bytes to Meta.
-            SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $send['name'], $send['language'], $send['values']);
-        } else {
-            SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, null, null, null, [
-                'name'       => $send['name'],
-                'language'   => $send['language'],
-                'components' => $send['components'],
-            ]);
+        $queued = $this->queueTemplate($conversation, $thread, $before, function () use ($account, $thread, $phone, $send) {
+            if ($send['components'] === null) {
+                // The shape 3.3.1 sent: no fields, or positional body fields
+                // only. Same job, same bytes to Meta.
+                SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, $send['name'], $send['language'], $send['values']);
+            } else {
+                SendWhatsAppTemplate::dispatch($account->id, $thread->id, $phone, null, null, null, [
+                    'name'       => $send['name'],
+                    'language'   => $send['language'],
+                    'components' => $send['components'],
+                ]);
+            }
+        });
+        if (!$queued) {
+            return $this->refusePickerTemplate(__('metawhatsapp::metawhatsapp.template_queue_failed'));
         }
+        $this->announceTemplateThread($conversation, $thread);
 
         \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.template_sent'));
 
@@ -1253,16 +1295,26 @@ class MetaWhatsAppController extends Controller
      * by a customer change) is refused with "please try again"; any other
      * error goes out as before.
      *
+     * $before gets, read under the lock and before the insert, the columns
+     * of the conversation row that ThreadObserver::created() is about to
+     * write for the audit thread (TEMPLATE_OBSERVER_COLUMNS), raw. If the
+     * job cannot be queued, removeTemplateAuditThread() puts them back. It
+     * stays in this request's memory: nothing is stored for it.
+     *
      * @return Thread|string
      */
-    private function claimTemplateSend(Conversation $conversation, WhatsAppAccount $account, string $label)
+    private function claimTemplateSend(Conversation $conversation, WhatsAppAccount $account, string $label, ?array &$before = null)
     {
         $refusal = null;
         $thread  = null;
+        $before  = null;
 
         try {
-            \DB::transaction(function () use ($conversation, $account, $label, &$refusal, &$thread) {
-                Conversation::whereKey($conversation->id)->lockForUpdate()->value('id');
+            \DB::transaction(function () use ($conversation, $account, $label, &$refusal, &$thread, &$before) {
+                $locked = Conversation::whereKey($conversation->id)->lockForUpdate()->first();
+                if ($locked) {
+                    $before = array_intersect_key($locked->getAttributes(), array_flip(self::TEMPLATE_OBSERVER_COLUMNS));
+                }
 
                 $refusal = $this->templateWindowOrPendingRefusal($conversation, $account);
                 if ($refusal !== null) {
@@ -1321,14 +1373,130 @@ class MetaWhatsAppController extends Controller
     }
 
     /**
+     * Queues the template job for an audit thread claimTemplateSend() has
+     * just committed. The job is queued before the thread is announced, so
+     * open pages are never told about a template that is not going out.
+     *
+     * The queue can fail after the commit (the database queue's insert, a
+     * Redis that is down). The thread would then stay without a job, and
+     * PendingTemplate counts a thread without its outbound row as pending
+     * for up to ten minutes: templates blocked for a send that was never
+     * going to happen, and then called unconfirmed. So the thread goes: no
+     * customer has seen it and nothing will send it. The rule is that a
+     * failed dispatch leaves neither a thread nor a job.
+     *
+     * Nothing logged carries what failed to queue: the job's payload holds
+     * the customer's number, and a database queue's exception spells it out.
+     *
+     * One case this does not close: a push the queue stored but reported as
+     * failed (the connection dropped after the insert committed). A worker
+     * that runs that job after the thread is deleted sends nothing
+     * (SendWhatsAppTemplate returns when its thread is gone). A worker that
+     * reserves it in the moment before the delete commits sends the
+     * template, while the agent is told to try again and the retry is not
+     * refused as pending: the customer can get it twice. It needs an
+     * ambiguous push and a worker inside that window, and has no cheap fix.
+     *
+     * @param array|null $before what claimTemplateSend() read under its lock
+     * @return bool false when the job could not be queued (the caller refuses)
+     */
+    private function queueTemplate(Conversation $conversation, Thread $thread, ?array $before, callable $dispatch): bool
+    {
+        try {
+            // dispatch() queues when its PendingDispatch is destroyed, at the
+            // end of the statement inside the closure, so a failure is
+            // thrown here.
+            $dispatch();
+
+            return true;
+        } catch (\Throwable $e) {
+            \Log::error('[MetaWhatsApp] A template could not be queued: its audit thread is removed and the agent is asked to try again', [
+                'conversation_id' => $conversation->id,
+                'thread_id'       => $thread->id,
+                'error'           => \Modules\MetaWhatsApp\Support\Logger::describe($e),
+            ]);
+        }
+
+        try {
+            $this->removeTemplateAuditThread($thread, $before);
+        } catch (\Throwable $e) {
+            \Log::error('[MetaWhatsApp] The audit thread of a template that could not be queued could not be removed: templates stay blocked until it ages out', [
+                'conversation_id' => $conversation->id,
+                'thread_id'       => $thread->id,
+                'error'           => \Modules\MetaWhatsApp\Support\Logger::describe($e),
+            ]);
+        }
+
+        return false;
+    }
+
+    /**
+     * Removes an audit thread the way the core removes a thread
+     * (Thread::deleteThread(): its attachments, then the row, with the
+     * thread.deleting action), and undoes what ThreadObserver::created()
+     * wrote on the conversation row for it. The core's deleteThread() only
+     * refreshes the preview for a note, and nothing in the core undoes the
+     * rest on delete.
+     *
+     * The conversation lock is the first statement, as in
+     * claimTemplateSend(): under REPEATABLE READ a plain read first (the
+     * attachments deleteThread() looks up) would fix the snapshot, and what
+     * follows would not see a customer message committed while we waited.
+     *
+     * Undone, not recomputed. If no thread came after the template, the
+     * columns read before the insert are written back exactly: a recompute
+     * moves "waiting since" under the core's
+     * waiting_since_as_first_unanswered_customer_message setting, and would
+     * leave user_updated_at and read_by_user as the template left them.
+     * If a thread came after it, that thread's observer has already written
+     * those columns, and only the count the template added is taken back,
+     * plus the preview if it still shows the template.
+     */
+    private function removeTemplateAuditThread(Thread $thread, ?array $before): void
+    {
+        \DB::transaction(function () use ($thread, $before) {
+            $conversationId = $thread->conversation_id;
+            $conversation   = Conversation::whereKey($conversationId)->lockForUpdate()->first();
+
+            $thread->deleteThread();
+
+            if (!$conversation) {
+                return;
+            }
+
+            $later = Thread::where('conversation_id', $conversationId)->where('id', '>', $thread->id)->exists();
+            if (!$later && $before !== null) {
+                // Raw, as read: no mutator, and updated_at as it was.
+                $conversation->setRawAttributes(array_merge($conversation->getAttributes(), $before));
+                $conversation->timestamps = false;
+                $conversation->save();
+
+                return;
+            }
+
+            // The observer counted it (a published message): uncount it.
+            if ($conversation->threads_count > 0) {
+                $conversation->threads_count--;
+                $conversation->save();
+            }
+
+            $shown = new Conversation();
+            $shown->setPreview($thread->body);
+            if ($conversation->preview === $shown->preview) {
+                Conversation::updatePreview($conversationId);
+            }
+        });
+    }
+
+    /**
      * Pushes the audit thread to the pages other agents have open (#86), the
      * way AgentNotifications does for the module's notes. The core only does
      * this by itself for customer threads and drafts, so without it another
      * agent saw no template and active buttons, and window-state.js, which
      * refreshes the banner on RealtimeConvNewThread, was never asked to.
      *
-     * The template is already written and about to be queued: a broadcast
-     * that fails must not turn that into an error page, and the server guard
+     * The template is already written and its job queued: a broadcast that
+     * fails must not turn that into an error page, and the server guard
      * still refuses a second template whatever the other page shows.
      */
     private function announceTemplateThread(Conversation $conversation, Thread $thread): void

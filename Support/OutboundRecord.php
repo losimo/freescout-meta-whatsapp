@@ -116,7 +116,7 @@ class OutboundRecord
             if (!self::isDuplicateKey($e)) {
                 // No previous exception: the worker's log line would print
                 // its message, bindings and all.
-                throw new \RuntimeException('[MetaWhatsApp] Could not write the outbound row: ' . Logger::describe($e));
+                throw new DatabaseErrorWithoutValues('[MetaWhatsApp] Could not write the outbound row: ' . Logger::describe($e));
             }
 
             Log::debug('[MetaWhatsApp] Another run already owns this send: not sent again', [
@@ -223,7 +223,7 @@ class OutboundRecord
         try {
             $job->release(self::IN_FLIGHT_SECONDS + 5);
         } catch (\Throwable $e) {
-            throw new \RuntimeException('[MetaWhatsApp] Could not put the job back on the queue: ' . Logger::describe($e));
+            throw new DatabaseErrorWithoutValues('[MetaWhatsApp] Could not put the job back on the queue: ' . Logger::describe($e));
         }
     }
 

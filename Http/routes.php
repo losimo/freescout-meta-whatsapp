@@ -9,8 +9,13 @@
 // canvia res, que és per què això va passar desapercebut. Issue #33.
 
 // Administració (sessió + autenticació; el controlador comprova isAdmin()).
+//
+// ReportDatabaseErrorsWithoutValues first in both groups (3.8.0): a failed
+// query in a controller is reported without the values of its statement,
+// which carry phone numbers and Meta's message IDs. A guard in
+// Tests/RegressionGuardsTest.php fails on a group without it.
 Route::group([
-    'middleware' => ['web', 'auth'],
+    'middleware' => [\Modules\MetaWhatsApp\Http\Middleware\ReportDatabaseErrorsWithoutValues::class, 'web', 'auth'],
     'prefix'     => \Helper::getSubdirectory() . '/meta-whatsapp',
     'namespace'  => 'Modules\MetaWhatsApp\Http\Controllers',
 ], function () {
@@ -45,8 +50,9 @@ Route::group([
 
 // Webhook de Meta: stateless, SENSE el grup 'web' (sense sessió ni CSRF — spike H5/A7).
 Route::group([
-    'prefix'    => \Helper::getSubdirectory() . '/meta-whatsapp',
-    'namespace' => 'Modules\MetaWhatsApp\Http\Controllers',
+    'middleware' => [\Modules\MetaWhatsApp\Http\Middleware\ReportDatabaseErrorsWithoutValues::class],
+    'prefix'     => \Helper::getSubdirectory() . '/meta-whatsapp',
+    'namespace'  => 'Modules\MetaWhatsApp\Http\Controllers',
 ], function () {
     Route::get('/webhook', 'WebhookController@verify')->name('metawhatsapp.webhook.verify');
     Route::post('/webhook', 'WebhookController@receive')->name('metawhatsapp.webhook.receive');
