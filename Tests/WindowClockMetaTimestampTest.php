@@ -51,7 +51,7 @@ class WindowClockMetaTimestampTest extends TestCase
         $this->runJob($account, $this->payloadAt($account, 'wamid.t10a', now()->subHours(23)));
 
         $msg       = WhatsAppMessage::where('wamid', 'wamid.t10a')->first();
-        $remaining = WhatsAppMessage::realWindowRemainingMinutes($msg->conversation_id);
+        $remaining = WhatsAppMessage::realWindowRemainingMinutes($msg->conversation_id, $account);
 
         $this->assertNotNull($remaining);
         $this->assertGreaterThan(50, $remaining, 'the clock is counting from the row and not from Meta');
@@ -120,7 +120,7 @@ class WindowClockMetaTimestampTest extends TestCase
             'created_at'   => now()->subHours(23),
         ]);
 
-        $remaining = WhatsAppMessage::realWindowRemainingMinutes($msg->conversation_id);
+        $remaining = WhatsAppMessage::realWindowRemainingMinutes($msg->conversation_id, $account);
         $this->assertGreaterThan(50, $remaining, 'the fallback to created_at is what avoids a data migration');
         $this->assertLessThan(70, $remaining);
     }
@@ -139,7 +139,7 @@ class WindowClockMetaTimestampTest extends TestCase
         $msg = WhatsAppMessage::where('wamid', 'wamid.t10e')->first();
         $this->assertNull($msg->meta_sent_at, 'a timestamp from the future is not stored');
 
-        $remaining = WhatsAppMessage::realWindowRemainingMinutes($msg->conversation_id);
+        $remaining = WhatsAppMessage::realWindowRemainingMinutes($msg->conversation_id, $account);
         $this->assertLessThanOrEqual(1440, $remaining, 'the window cannot be longer than 24 hours');
     }
 

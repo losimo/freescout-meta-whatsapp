@@ -334,14 +334,15 @@ class TemplateRecoveryTest extends TestCase
         ]];
         $account->save();
 
-        // Fila BSUID-only: resol el compte (és "del mòdul") però sense
-        // contact_phone (només contact_user_id), com un contacte de Messenger/IG.
+        // Changed for 3.9.0 (#75): an erased contact's row, with neither
+        // contact_phone nor a BSUID; it still makes the conversation the
+        // module's. Approved by Albert 2026-12-20.
         $thread = $this->makeConversationWithThread($account, Thread::TYPE_MESSAGE, Thread::STATE_PUBLISHED);
         WhatsAppMessage::create([
             'wamid'           => 'wamid.bsuid1',
             'account_id'      => $account->id,
             'conversation_id' => $thread->conversation_id,
-            'contact_user_id' => 'bsuid-999',
+            'contact_user_id' => null,
             'direction'       => WhatsAppMessage::DIRECTION_INBOUND,
             'status'          => WhatsAppMessage::STATUS_RECEIVED,
         ]);

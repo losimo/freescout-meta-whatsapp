@@ -26,7 +26,7 @@ class WindowState
             return '';
         }
 
-        $remainingMinutes = WhatsAppMessage::realWindowRemainingMinutes($conversation->id);
+        $remainingMinutes = WhatsAppMessage::realWindowRemainingMinutes($conversation->id, $account);
         if ($remainingMinutes === null) {
             return '';
         }
@@ -44,11 +44,12 @@ class WindowState
             return '';
         }
 
-        // The number a template from this banner would go to, by the
-        // reply's rule (3.7.0 review of #76), so the banner offers no send
-        // the controller would refuse.
+        // Where a template from this banner would go, by the reply's rule
+        // (3.7.0 review of #76), so the banner offers no send the controller
+        // would refuse. A number or a marked business-scoped ID (#75); the
+        // view only asks whether there is one.
         $recipient = ReplyRecipient::forTemplate($conversation);
-        $phone     = $recipient['phone'];
+        $phone     = $recipient['to'];
 
         $pending = $inactive ? null : PendingTemplate::find($conversation->id);
 
@@ -57,7 +58,6 @@ class WindowState
             'account'       => $account,
             'phone'         => $phone,
             'severalNumbers' => $recipient['refusal'] === ReplyRecipient::TEMPLATE_SEVERAL_NUMBERS,
-            'idOnly'        => $recipient['refusal'] === ReplyRecipient::TEMPLATE_ID_ONLY,
             'accountActive' => !$inactive,
             // #87: buttons a click could only get refused are not offered.
             // Asked only here, once the banner is going to show at all, and

@@ -137,6 +137,13 @@ class SendWhatsAppMessage implements ShouldQueue
             return;
         }
 
+        // The account of the mailbox the conversation is in now, not the one
+        // the job was prepared with (#103): refused with one note when they
+        // differ. See OutboundGuard::refuseIfAccountChanged().
+        if (OutboundGuard::refuseIfAccountChanged($account, $thread, OutboundGuard::SUBJECT_MESSAGE, $this->toPhone)) {
+            return;
+        }
+
         $text = trim(\Helper::htmlToText($thread->body));
         if ($text === '') {
             return;

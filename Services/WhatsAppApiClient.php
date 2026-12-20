@@ -3,6 +3,7 @@
 namespace Modules\MetaWhatsApp\Services;
 
 use Modules\MetaWhatsApp\Support\MetaErrorCodes;
+use Modules\MetaWhatsApp\Support\ReplyRecipient;
 use Modules\MetaWhatsApp\Support\TemplateParameters;
 use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
@@ -52,13 +53,46 @@ class WhatsAppApiClient
         return $this->postMessagePayload([
             'messaging_product' => 'whatsapp',
             'recipient_type'    => 'individual',
-            'to'                => $to,
+        ] + self::recipientFields($to) + [
             'type'              => 'text',
             'text'              => [
                 'preview_url' => false,
                 'body'        => $text,
             ],
         ], $callbackData);
+    }
+
+    /**
+     * Who a message goes to, for sendText(), sendTemplate() and sendMedia()
+     * alike (#75): `to` for a phone number, `recipient` for a business-scoped
+     * ID, never both. Meta takes `to` when both are present and allows either
+     * one alone (docs/referencia/meta-whatsapp-docs-2026-11-22/
+     * business-scoped-user-ids.md:601-610, copy of 2026-11-22), so sending
+     * both would quietly reach the phone. `recipient_type` stays `individual`
+     * for both.
+     *
+     * $to is what the jobs carry in `$toPhone`: a phone, or a BSUID with
+     * ReplyRecipient's mark, which only ReplyRecipient::recipientOf() reads.
+     * The BSUID goes out unmarked and whole, whatever its length or an `ENT.`
+     * parent prefix. A mark with nothing after it is no recipient: nothing
+     * is built from it, never `recipient: ""`, and the call throws before
+     * any request. The jobs refuse it earlier, in
+     * OutboundGuard::stillHoldsPhone(), so this is the last line and not the
+     * rule. The message names no recipient.
+     */
+    private static function recipientFields(string $to): array
+    {
+        $recipient = ReplyRecipient::recipientOf($to);
+
+        if ($recipient['type'] === ReplyRecipient::TYPE_NONE) {
+            throw new \InvalidArgumentException('[MetaWhatsApp] No recipient to send to: nothing was sent');
+        }
+
+        if ($recipient['type'] === ReplyRecipient::TYPE_BSUID) {
+            return ['recipient' => $recipient['value']];
+        }
+
+        return ['to' => $recipient['value']];
     }
 
     /**
@@ -139,7 +173,7 @@ class WhatsAppApiClient
         return $this->postMessagePayload([
             'messaging_product' => 'whatsapp',
             'recipient_type'    => 'individual',
-            'to'                => $to,
+        ] + self::recipientFields($to) + [
             'type'              => 'template',
             'template'          => $template,
         ], $callbackData);
@@ -521,7 +555,7 @@ class WhatsAppApiClient
         return $this->postMessagePayload([
             'messaging_product' => 'whatsapp',
             'recipient_type'    => 'individual',
-            'to'                => $to,
+        ] + self::recipientFields($to) + [
             'type'              => $type,
             $type               => $mediaObject,
         ], $callbackData);

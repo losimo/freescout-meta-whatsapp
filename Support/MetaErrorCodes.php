@@ -49,6 +49,15 @@ class MetaErrorCodes
     const ADVICE_TEMPLATE_CHANGED = 'template_changed';
 
     /**
+     * The message can't go to a customer known only by their WhatsApp ID (#75).
+     * Meta documents 131062 as "Business-scoped User ID (BSUID) recipients are
+     * not supported for this message" in
+     * docs/referencia/meta-whatsapp-docs-2026-11-22/business-scoped-user-ids.md:710-711
+     * (development repository), not in its error code reference.
+     */
+    const ADVICE_BSUID_UNSUPPORTED = 'bsuid_unsupported';
+
+    /**
      * Codes with their own advice that are still account-wide: the agent
      * reads the advice and the administrator gets the record too, because the
      * same code can come from the banner or from our own reading of the
@@ -60,6 +69,8 @@ class MetaErrorCodes
         '132012' => self::ADVICE_TEMPLATE_CHANGED,
         '132015' => self::ADVICE_TEMPLATE_CHANGED,
         '132016' => self::ADVICE_TEMPLATE_CHANGED,
+        // Account-wide on purpose: only a banner template an administrator set up can cause it.
+        '131062' => self::ADVICE_BSUID_UNSUPPORTED,
     ];
 
     /** List 1: one recipient only, with what the agent reads. */

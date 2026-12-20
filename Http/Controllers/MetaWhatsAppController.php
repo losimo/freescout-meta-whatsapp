@@ -15,6 +15,7 @@ use Modules\MetaWhatsApp\Support\ErrorRecord;
 use Modules\MetaWhatsApp\Support\ServiceUsage;
 use Modules\MetaWhatsApp\Services\WhatsAppApiClient;
 use Modules\MetaWhatsApp\Support\AccountEventLog;
+use Modules\MetaWhatsApp\Support\ConversationAccount;
 use Modules\MetaWhatsApp\Support\CoreCompat;
 use Modules\MetaWhatsApp\Support\TemplateFieldLabel;
 use Modules\MetaWhatsApp\Support\DebugLog;
@@ -719,7 +720,7 @@ class MetaWhatsAppController extends Controller
      */
     public function sendTemplate($id, \Illuminate\Http\Request $request)
     {
-        [$conversation, $account, $phone, $noPhone] = $this->resolveModuleConversation($id);
+        [$conversation, $account, $phone, $noPhone] = $this->resolveModuleConversation($id, $request);
 
         $template = null;
         $refusal  = $this->bannerTemplateRefusal($request, $conversation, $account, $phone, $noPhone, $template);
@@ -1217,15 +1218,29 @@ class MetaWhatsAppController extends Controller
      * Resolves a module conversation (one with at least one
      * meta_whatsapp_messages row) behind the same authorization guard as the
      * core's ConversationsController::view() (policy viewCached). Returns
-     * [conversation, account, phone|null, refusal|null].
+     * [conversation, account, to|null, refusal|null].
      *
-     * The number is ReplyRecipient's, the one a reply would use (3.7.0
-     * review of #76). When there is no number, refusal is the key of the
-     * template refusal that says why (ReplyRecipient::forTemplate()). The
-     * account is the one the clock and the banner read (any row of the
-     * conversation, windowClockAccountFor()), so the three agree.
+     * The recipient is ReplyRecipient's, the one a reply would use (3.7.0
+     * review of #76): a number, or a marked business-scoped ID when that is
+     * all the customer sent (#75), passed to the job as it is and read only
+     * through ReplyRecipient::recipientOf(). When there is none, refusal is
+     * the key of the template refusal that says why
+     * (ReplyRecipient::forTemplate()). The
+     * account is the one that sends for the conversation, its current
+     * mailbox's (ConversationAccount::sending(), #103), the same one the
+     * clock, the banner and the reply use. A conversation without module
+     * rows, or in a mailbox with no account, is a 404, as before.
+     *
+     * $bannerForm is the banner's POST. The banner says which account it
+     * offered its templates from (account_id), and the send is refused with
+     * a floating note, never sent from another account, when that is no
+     * longer the conversation's account: it was moved to another channel's
+     * mailbox, or to one with none, after the page was rendered. A banner
+     * rendered before 3.9.0 carries no account_id and is not checked. The
+     * picker needs no such field: its signed token is bound to the account
+     * (TemplateShapeToken), so a move makes it ask for the list again.
      */
-    private function resolveModuleConversation($id): array
+    private function resolveModuleConversation($id, ?\Illuminate\Http\Request $bannerForm = null): array
     {
         $conversation = Conversation::find($id);
         if (!$conversation) {
@@ -1236,15 +1251,34 @@ class MetaWhatsAppController extends Controller
             abort(403);
         }
 
-        $accountId = WhatsAppMessage::where('conversation_id', $conversation->id)->value('account_id');
-        $account   = $accountId ? WhatsAppAccount::find($accountId) : null;
+        if (!ConversationAccount::hasModuleRows($conversation)) {
+            abort(404);
+        }
+
+        $account = ConversationAccount::sending($conversation);
+        // A banner rendered before 3.9.0 has no account_id and is not
+        // checked (accepted, 20-12): it sends from the mailbox's account,
+        // the one the reply uses.
+        if ($bannerForm !== null && $bannerForm->has('account_id')) {
+            $offered = $bannerForm->input('account_id');
+            if (!$account || !is_string($offered) || !ctype_digit($offered) || (int) $offered !== (int) $account->id) {
+                throw new \Illuminate\Http\Exceptions\HttpResponseException(
+                    $this->refuseBannerTemplate(__('metawhatsapp::metawhatsapp.template_account_changed'))
+                );
+            }
+        }
+        // No account now: a 404, as before 3.9.0, for the endpoint, the
+        // picker and its POST. The picker POST after a move to a mailbox
+        // without an account therefore gets a 404 and not a note (accepted,
+        // 20-12): nothing is sent, and only the banner form says which
+        // account it offered.
         if (!$account) {
             abort(404);
         }
 
         $recipient = \Modules\MetaWhatsApp\Support\ReplyRecipient::forTemplate($conversation);
 
-        return [$conversation, $account, $recipient['phone'], $recipient['refusal']];
+        return [$conversation, $account, $recipient['to'], $recipient['refusal']];
     }
 
     /**

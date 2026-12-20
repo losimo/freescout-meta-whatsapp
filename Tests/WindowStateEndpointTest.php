@@ -52,7 +52,7 @@ class WindowStateEndpointTest extends TestCase
     {
         $account = $this->createTestAccount();
         $this->makeInbound($account, 555040, now()->subMinutes(30));
-        $conversation = $this->fakeConversation(555040);
+        $conversation = $this->fakeConversation(555040, $account);
 
         $response = $this->actingAs($this->makeAdminUser())
             ->get($this->url('/meta-whatsapp/conversation/555040/window-state'));
@@ -70,7 +70,7 @@ class WindowStateEndpointTest extends TestCase
     {
         $account = $this->createTestAccount();
         $this->makeInbound($account, 555041, now()->subHours(25));
-        $conversation = $this->fakeConversation(555041);
+        $conversation = $this->fakeConversation(555041, $account);
 
         $response = $this->actingAs($this->makeAdminUser())
             ->get($this->url('/meta-whatsapp/conversation/555041/window-state'));
@@ -88,7 +88,7 @@ class WindowStateEndpointTest extends TestCase
     {
         $account = $this->createTestAccount(['is_active' => false]);
         $this->makeInbound($account, 555042, now()->subMinutes(5));
-        $conversation = $this->fakeConversation(555042);
+        $conversation = $this->fakeConversation(555042, $account);
 
         $response = $this->actingAs($this->makeAdminUser())
             ->get($this->url('/meta-whatsapp/conversation/555042/window-state'));
@@ -114,7 +114,7 @@ class WindowStateEndpointTest extends TestCase
     {
         $account = $this->createTestAccount();
         $this->makeInbound($account, 555043, now()->subHours(23));
-        $conversation = $this->fakeConversation(555043);
+        $conversation = $this->fakeConversation(555043, $account);
 
         $admin = $this->makeAdminUser();
         $firstResponse = $this->actingAs($admin)

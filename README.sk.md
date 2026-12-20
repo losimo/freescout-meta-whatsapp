@@ -84,6 +84,22 @@ Mimo rozsahu:
 - Chatboty, pokročilé automatizácie alebo zdieľané viackanálové integrácie.
 - Prepojenie čísla cez neoficiálny protokol sprievodného zariadenia WhatsApp Web, ako to robia niektorí desktopoví klienti. Nevyžaduje žiadne schválenie Cloud API, a práve to ho robí lákavým, no tu je zámerne mimo rozsahu: protokol je získaný reverzným inžinierstvom, Meta ho môže kedykoľvek pokaziť a jeho používanie môže viesť k pozastaveniu čísla. Pri osobnom účte je to riziko samotného majiteľa. Na linke podpory firmy pozastavenie zastaví všetky konverzácie naraz, preto modul toto riziko za vás nepodstúpi.
 
+## Novinky vo verzii 3.9.0
+
+- **Zákazníkom, ktorí píšu iba so svojím ID WhatsApp, sa teraz dá odpovedať** (#75). Zákazník, ktorý si zapne používateľské meno WhatsApp, môže prestať posielať svoje telefónne číslo a modul potom dostane iba jeho ID používateľa v rámci firmy. Doteraz modul takéto konverzácie zaradil, ale odpoveď aj všetky šablóny odmietol. Teraz idú odpoveď, jej súbory aj šablóny na toto ID a agent nemusí robiť nič inak. Telefónne číslo má stále prednosť: ID sa použije, keď posledná správa zákazníka prišla bez čísla, a berie sa z tejto správy, nikdy nie z profilu zákazníka.
+- **Správa z iného identifikátora WhatsApp otvorí vlastnú konverzáciu** (#75). Ak dvaja ľudia na tej istej karte zákazníka píšu s rôznymi identifikátormi, správa jedného sa už nepridá do konverzácie druhého, aby odpoveď nedostal niekto iný. Funguje to tak, ako už fungovala správa z iného telefónneho čísla, a tá istá osoba alebo história spred identifikátorov sa pridáva ako doteraz.
+- **Keď Meta pre správu neprijme ID WhatsApp** (chyba `131062`), poznámka to agentovi povie a navrhne mu odoslať šablónu iného typu alebo to oznámiť administrátorovi, ktorý dostane aj záznam o chybe.
+- **Šablóny, pruh o zatvorenom okne a hodiny okna používajú kanál mailboxu** (#103). Odpovede už odchádzali z kanála WhatsApp mailboxu, v ktorom je konverzácia, ale šablóny, pruh a hodiny brali kanál ktorejkoľvek správy v konverzácii, takže po presune medzi mailboxmi dvoch kanálov sa s odpoveďou nemuseli zhodovať. Teraz všetko odchádza z kanála mailboxu a 24-hodinové okno sa počíta od poslednej správy zákazníka do tohto kanála, tak ako to robí Meta.
+- **Odoslanie, ktoré je ešte vo fronte, keď sa konverzácia presunie, neodíde zo starého kanála** (#103). Ak je odpoveď, súbor alebo šablóna ešte vo fronte, keď sa konverzácia presunie do mailboxu iného kanála alebo do mailboxu bez kanála, nič sa neodošle a poznámka agenta požiada, aby to odoslal znova. To isté platí pre odoslanie, ktoré do fronty zaradila verzia 3.8.0 z kanála, ktorý nie je kanálom mailboxu. Šablóna odoslaná z pruhu otvoreného pred presunom, ale po aktualizácii, sa odmietne so správou, ktorá žiada znova načítať konverzáciu.
+- **Texty pre konverzáciu, v ktorej niet komu odoslať, teraz okrem telefónneho čísla uvádzajú aj ID WhatsApp**, keďže aj ID sa teraz počíta ako príjemca.
+- **Odoslanie na ID WhatsApp sa uloží ako odoslanie na číslo**: ID ide tam, kde ho hľadá obrazovka práva na vymazanie, a kontakt vymazaný, kým odoslanie čaká vo fronte, nedostane nič, rovnako ako pri telefónnych číslach.
+
+Jedna vec, ktorú si možno všimnete: po presune konverzácie medzi mailboxmi dvoch kanálov môžu hodiny okna ukazovať menej času alebo zatvorené okno, pretože teraz počítajú iba správy zákazníka do nového kanála. Ak zákazník do tohto kanála nikdy nepísal, okno je tam zatvorené: pošlite mu šablónu.
+
+Obe zmeny vychádzajú z návrhov od [@MarkoD](https://github.com/MarkoD) v #75 a #103.
+
+Nič netreba nastavovať, databáza sa nemení a minimálna verzia FreeScout zostáva 1.8.234. Otestované s FreeScout 1.8.255 a 1.8.256, na MySQL 8.
+
 ## Novinky vo verzii 3.8.0
 
 - **Poznámky a uložené texty sa píšu v jazyku inštalácie** (#90), teda v tom, ktorý je zvolený vo všeobecných nastaveniach aplikácie FreeScout. Predtým sa riadili jazykom procesu fronty alebo požiadavky agenta, a úloha aplikácie FreeScout na odosielanie notifikácií nechá proces fronty v jazyku posledného príjemcu, takže jedna inštalácia mohla mať poznámky vo viacerých jazykoch. Týka sa to poznámok modulu vrátane tej, ktorá sa zapíše, keď agent zmení zákazníka, textov, ktoré ukladá webhook (predmet novej konverzácie, zástupné texty pre médiá a zdieľané kontakty, reakcie a podobne), a mena vymazaného kontaktu. Čo je na obrazovke, sa naďalej riadi jazykom každého používateľa a už uložené texty si ponechajú svoj jazyk.
@@ -122,24 +138,6 @@ Jedna vec, ktorú si možno všimnete: agenti uvidia viac odmietnutí ako predt�
 Nahlásil [@MarkoD](https://github.com/MarkoD) v #76, #92, #103, #98, #91 a #77.
 
 Nič netreba nastavovať. Jediná zmena databázy iba pridáva stĺpec a jeho jedinečný index (FreeScout ju vykoná pri aktualizácii) a minimálna verzia FreeScout zostáva 1.8.234. Otestované až po FreeScout 1.8.254 a na vetve `master`, na MySQL 8.
-
-## Novinky vo verzii 3.7.0
-
-- **Na konverzáciu, do ktorej neprišla žiadna správa, sa odpovedá na číslo, s ktorým je uložená** (#76). Odstránenie kanála vymaže záznamy modulu o jeho správach, takže jeho staršie konverzácie nemajú žiadnu prichádzajúcu správu, podľa ktorej by sa dalo riadiť. Ak potom agent zmenil zákazníka, odpoveď sa odmietla, pretože nový zákazník mal viac čísel, alebo išla na jediné číslo nového zákazníka. Od verzie FreeScout 1.8.253 teraz ide na číslo, s ktorým je konverzácia uložená.
-- **Zákazník zmenený počas lehoty na vrátenie späť už odpoveď nepresmeruje** (#76). Keď posledná prichádzajúca správa nemala číslo, odpoveď išla na číslo predchádzajúceho zákazníka. Teraz ide na číslo, z ktorého prišla posledná správa, alebo v konverzácii, do ktorej nič neprišlo, na číslo, s ktorým je uložená. Ak nie je k dispozícii ani jedno, odpoveď sa neodošle a poznámka pre agenta uvádza, že zákazník bol zmenený, a žiada odoslať odpoveď znova.
-- **„Zmeniť zákazníka“ vyberá číslo rovnako ako odpoveď** (#76). Keď posledná prichádzajúca správa nesie iba ID WhatsApp, zmena presunie iba toto ID, už nie číslo z niektorej predchádzajúcej správy, a od verzie FreeScout 1.8.253 vyprázdni číslo, s ktorým je konverzácia uložená, namiesto toho, aby tam nechala to predchádzajúce. Keď zákazníka zmeníte späť, ID sa vráti, ale toto číslo zostane prázdne. Posledná správa bez čísla aj bez ID, napríklad po žiadosti o vymazanie osobných údajov, nepresunie nič.
-- **Šablóna ide na číslo, na ktoré by išla odpoveď** (#76), z pruhu o zatvorenom okne aj zo zoznamu šablón. Predtým išla na najnovšie číslo zaznamenané v konverzácii, aj keď posledná prichádzajúca správa niesla iba ID WhatsApp a zákazník bol medzitým zmenený. Keď má profil zákazníka viac čísel a z konverzácie nie je zrejmé, ktoré, šablóna sa neodošle a pruh vysvetlí prečo.
-- **Odmietnutá hodnota vo výbere šablóny uvádza, ktoré pole a prečo** (#92): je príliš dlhá (s uvedením maxima) alebo obsahuje znaky, ktoré sa nedajú odoslať. Keď sa formulár vráti, pole je zvýraznené a pod ním je dôvod s menovkou, ktorú výber šablóny zobrazuje, napríklad „Tlačidlo: Track order“, takže sa dajú rozlíšiť dve tlačidlá s odkazom.
-- **Šablóna, ktorú výber šablóny nedokáže odoslať, pomenuje prekážajúcu časť zrozumiteľnými slovami** (#92), napríklad tlačidlo „Kopírovať kód“ alebo karusel, namiesto interného názvu od spoločnosti Meta. Administrátori uvidia názov od spoločnosti Meta, keď na riadok ukážu myšou.
-- Premenná s nulou na začiatku, napríklad `{{01}}`, a hlavička alebo odkaz, ktorých pevný text už vyčerpá limit spoločnosti Meta, sa vypíšu s dôvodom a bez tlačidla na odoslanie (#101). Výber šablóny pre ne predtým ponúkal pole.
-- Keď Meta odmietne šablónu s jednou z piatich chýb šablón (132000, 132001, 132012, 132015, 132016), agent sa dozvie, že šablóna sa od svojho ponúknutia mohla v nástroji WhatsApp Manager zmeniť, že ju má odoslať zo zoznamu šablón v jej aktuálnej podobe a že ak tam už nie je, je potrebná iná šablóna (#83). Administrátor naďalej dostane záznam o chybe.
-- Po prvom odoslaní šablóny čakajú všetky formuláre šablón na stránke, nielen ten, na ktorý sa kliklo (#91).
-
-Jedna vec, ktorú si možno všimnete: keď posledná prichádzajúca správa konverzácie nesie iba ID WhatsApp a zákazník bol zmenený počas lehoty na vrátenie späť, odpoveď sa teraz odmietne s touto poznámkou namiesto toho, aby išla na číslo predchádzajúceho zákazníka.
-
-Väčšinu z toho nahlásil [@MarkoD](https://github.com/MarkoD) v #76, #83, #91, #92 a #101 a navrhol aj poznámku o Marketing Messages API v časti [Na strane Meta](#na-strane-meta) (#100).
-
-Nič netreba nastavovať, databáza sa nemení a minimálna verzia FreeScout zostáva 1.8.234. Otestované až po FreeScout 1.8.254 a na vetve `master`.
 
 Staršie vydania nájdete na [stránke vydaní](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -301,6 +299,8 @@ Meno profilu od spoločnosti Meta sa zámerne nepoužíva. Často sú to iniciá
 
 Meta Cloud API povoľuje voľné správy iba do 24 hodín od poslednej správy zákazníka.
 
+Každé odoslanie, či už odpoveď, súbor alebo šablóna, odchádza z kanála WhatsApp mailboxu, v ktorom je konverzácia práve teraz, a od verzie 3.9.0 sa okno počíta od poslednej správy zákazníka do tohto kanála, tak ako ho počíta Meta.
+
 Ak sa pokúsite odpovedať mimo okna:
 
 - Meta vráti chybu `131047`.
@@ -376,7 +376,7 @@ Jadro pridáva vlastné ovládanie toho istého políčka. `APP_CHAT_CONVERSATIO
 Tieto obmedzenia sú známe a v rámci súčasného rozsahu funkcií akceptované:
 
 - Typy správ iné ako text, médiá (vrátane nálepiek), tlačidlo, poloha, reakcia a kontakty (napr. `order`, odpovede zo zoznamu `interactive` alebo čokoľvek, čo Meta doručí ako `unsupported`) sa nedajú zobraziť. Od verzie 3.0.0 sa už nezahadzujú: správa dorazí do konverzácie ako položka **Nepodporovaná správa**, s uvedením druhu, ak ho Meta pomenuje, a do 24-hodinového okna sa počíta ako každá iná. Zobrazí sa tam, kde by bola vlastná správa zákazníka, pretože presne tým je, takže tiež znova otvorí uzatvorenú konverzáciu a upozorní priradeného agenta. Čo zákazník v skutočnosti poslal, je vidieť iba v aplikácii WhatsApp. Oznámenia *o* správe (vymazanie, úprava, pripnutie) sa nezobrazujú a nič znova neotvárajú.
-- Zákazník, ktorý píše s **používateľským menom** WhatsApp a bez dostupného telefónneho čísla, sa zaradí správne, ale **nedá sa mu odpovedať**: tento modul odosiela iba na telefónne číslo. Odpoveď sa odmietne s viditeľnou poznámkou v konverzácii. Meta dokumentuje odosielanie na ID používateľa v rámci firmy; tento modul ho zatiaľ neimplementuje.
+- Zákazník, ktorý píše s **používateľským menom** WhatsApp a bez dostupného telefónneho čísla, sa zaradí správne a od verzie 3.9.0 idú odpovede, súbory a šablóny na jeho ID používateľa v rámci firmy. Meta toto ID neprijme pre každý typ správy: keď niektorú odmietne s chybou `131062`, poznámka agentovi navrhne odoslať šablónu iného typu alebo to oznámiť administrátorovi.
 - Prichádzajúce médiá nemajú na strane tohto modulu žiadnu kontrolu veľkosti nad rámec toho, čo vynucuje samotná Meta pred doručením webhooku.
 - Žiadne zobrazenie obrázkov či videí v galérii alebo karuseli: každá príloha sa zobrazí ako vlastný riadok alebo miniatúra, rovnako ako ktorákoľvek iná príloha v aplikácii FreeScout.
 - Až 5 staticky nastavených šablón na účet alebo ľubovoľná šablóna v stave APPROVED načítaná naživo cez dynamický výber šablóny (pomenované aj pozičné premenné v tele, textová premenná v hlavičke a premenné v tlačidlách s URL; šablóna, ktorú výber šablóny nedokáže vyplniť, sa vypíše s dôvodom a nedá sa z neho odoslať); statický zoznam sa s katalógom spoločnosti Meta automaticky nesynchronizuje ani neukladá do vyrovnávacej pamäte.

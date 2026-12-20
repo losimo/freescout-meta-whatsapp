@@ -103,11 +103,11 @@ return [
     'send_template_button'         => 'Odoslať šablónu „:name“',
     'template_sent'                => 'Správa so šablónou bola zaradená do fronty na odoslanie.',
     'template_not_configured'      => 'Pre tento účet WhatsApp nie je nakonfigurovaná žiadna šablóna na obnovenie.',
-    'template_no_phone'            => 'Pre túto konverzáciu sa nepodarilo zistiť žiadne telefónne číslo.',
+    'template_no_phone'            => 'Pre túto konverzáciu sa nepodarilo zistiť žiadne telefónne číslo ani WhatsApp ID.',
     'template_id_only'             => 'Šablóna sa neodoslala: posledná správa zákazníka prišla iba s jeho WhatsApp ID, bez telefónneho čísla. Šablónu môžete odoslať, keď od zákazníka príde správa s jeho telefónnym číslom.',
     'template_several_numbers'     => 'Šablóna sa neodoslala: tento zákazník má vo svojom profile viac ako jedno číslo WhatsApp a z konverzácie nie je jasné, na ktoré z nich písať. Keď vám zákazník znova napíše z čísla, ktoré sa má použiť, môžete mu odpovedať tam: bežnou odpoveďou, kým je jeho 24-hodinové okno otvorené, alebo šablónou, keď sa zatvorí.',
     'template_several_numbers_notice' => 'Tento zákazník má vo svojom profile viac ako jedno číslo WhatsApp a z tejto konverzácie nie je jasné, na ktoré z nich písať, preto odtiaľto nemožno odoslať šablónu. Keď vám zákazník znova napíše z čísla, ktoré sa má použiť, môžete mu odpovedať tam: bežnou odpoveďou, kým je jeho 24-hodinové okno otvorené, alebo šablónou, keď sa zatvorí.',
-    'template_no_phone_notice'     => 'Pre túto konverzáciu sa nenašlo žiadne telefónne číslo WhatsApp, takže odtiaľto nemožno odoslať šablónu.',
+    'template_no_phone_notice'     => 'Pre túto konverzáciu sa nenašlo žiadne telefónne číslo WhatsApp ani WhatsApp ID, takže odtiaľto nemožno odoslať šablónu.',
     'template_id_only_notice'      => 'Posledná správa zákazníka prišla iba s jeho WhatsApp ID, bez telefónneho čísla, a tento modul na odoslanie šablóny potrebuje telefónne číslo odosielateľa. Šablónu môžete odoslať, keď od zákazníka príde správa s jeho telefónnym číslom.',
     'template_window_open'         => 'Okno zákazníka je znova otvorené. Namiesto platenej šablóny pošlite bežnú odpoveď.',
     'template_already_sent'        => 'Pre túto konverzáciu už bola odoslaná šablóna a stále čaká: Meta ju možno ešte neprijala, alebo bola odoslaná pred menej ako minútou. Skôr ako pošlete ďalšiu, skontrolujte konverzáciu.',
@@ -123,6 +123,7 @@ return [
     'template_value_control'       => 'Hodnota v poli „:field“ obsahuje znaky, ktoré sa nedajú odoslať, napríklad tabulátory, zalomenia riadkov alebo viac ako štyri medzery za sebou.',
     'template_field_link'          => 'Odkaz',
     'template_picker_reload'       => 'Tento zoznam šablón je zastaraný. Otvorte ho znova a odošlite šablónu odtiaľ.',
+    'template_account_changed'     => 'Šablóna sa neodoslala: táto konverzácia sa po načítaní stránky presunula do iného mailboxu, takže sa zmenil kanál WhatsApp, z ktorého by odišla. Znova načítajte konverzáciu a ak je to stále potrebné, odošlite šablónu znova.',
 
     // Dynamic template picker (issue #2, point 2 in full).
     'account_inactive_notice'          => 'Tento kanál WhatsApp je momentálne neaktívny, takže sa nedá nič odoslať. Otvorte nastavenia kanála, skontrolujte pripojenie a znova ho aktivujte.',
@@ -163,7 +164,7 @@ return [
     'health_token_never_expires'  => 'Platnosť nevyprší',
     'health_token_expired'        => 'Platnosť vypršala :date',
     'health_token_expires'        => '{1} Platnosť vyprší :date (zostáva :days deň)|[2,4] Platnosť vyprší :date (zostávajú :days dni)|[0,*] Platnosť vyprší :date (zostáva :days dní)',
-    'not_sent_no_phone'           => 'Cez WhatsApp sa nič neodoslalo: tento kontakt nemá uložené telefónne číslo. Odpoveď je tu v aplikácii FreeScout, ale zákazník ju nedostal.',
+    'not_sent_no_phone'           => 'Cez WhatsApp sa nič neodoslalo: nie je k dispozícii žiadne telefónne číslo ani WhatsApp ID, na ktoré by sa dala odpoveď odoslať. Je tu v aplikácii FreeScout, ale zákazník ju nedostal.',
     'not_sent_attachment_missing' => 'Súbor sa cez WhatsApp neodoslal: prílohu sa nepodarilo nájsť. Text z tej istej odpovede mohol odísť samostatne.',
     'not_sent_contact_erased'     => 'Cez WhatsApp sa nič neodoslalo: identita WhatsApp tohto kontaktu bola vymazaná, kým odpoveď čakala na odoslanie. Odpoveď je tu v aplikácii FreeScout, ale zákazník ju nedostal.',
     'failed_note_attachment'      => 'príloha',
@@ -179,6 +180,7 @@ return [
     'contact_moved_to_customer'   => 'Kontakt WhatsApp z tejto konverzácie teraz patrí zákazníkovi, ku ktorému bola konverzácia presunutá, takže jeho ďalšie správy prídu k tomuto zákazníkovi a odpovede odtiaľto stále idú na číslo, z ktorého písal. Predchádzajúci zákazník si ponecháva svoj zoznam telefónov a svoje ostatné konverzácie. V tejto poznámke nie je uvedené žiadne číslo, pretože poznámka je jedno z mála miest, kam žiadosť o uplatnenie práva na vymazanie nedosiahne.',
     'customer_matched_several'    => 'Toto číslo WhatsApp je aj v profiloch iných zákazníkov (:ids). Konverzácia bola zaradená k najstaršiemu z nich. Ak ide o tú istú osobu, zlúčte profily; ak nie, číslo je v nesprávnom profile.',
     'not_sent_channel_gone'       => 'Cez WhatsApp sa nič neodoslalo: kanál WhatsApp tohto mailboxu bol vymazaný, kým odpoveď čakala na odoslanie. Odpoveď je tu v aplikácii FreeScout, ale zákazník ju nedostal.',
+    'not_sent_account_mismatch'   => 'Cez WhatsApp sa nič neodoslalo: kanál WhatsApp tohto mailboxu nie je ten, s ktorým bola táto správa pripravená. Je tu v aplikácii FreeScout, ale zákazník ju nedostal. Odošlite ju znova.',
     // T04. Refusals that come back from Meta, or from the module's own
     // limits, used to leave a row and a log line and nothing the agent
     // could see. Deliberately not the async_delivery_failed wording, which
@@ -380,6 +382,7 @@ return [
     'meta_error_advice_no_help' => 'Opätovné odoslanie nepomôže.',
     'meta_error_advice_admin' => 'Kým administrátor neodstráni príčinu, znova to neodosielajte.',
     'meta_error_advice_template_changed' => 'Šablóna sa mohla v nástroji WhatsApp Manager zmeniť, odkedy bola ponúknutá tu. Odošlite ju zo zoznamu šablón, ktorý ju zobrazuje v aktuálnej podobe; ak tam už nie je, nemožno ju odoslať a je potrebná iná.',
+    'meta_error_advice_bsuid_unsupported' => 'WhatsApp neumožňuje odoslať túto správu zákazníkovi, ktorého poznáme iba podľa jeho WhatsApp ID. Odošlite šablónu iného typu alebo to oznámte administrátorovi.',
     'meta_errors_title' => 'Chyby Meta',
     'meta_errors_enable' => 'Zaznamenávať chyby, ktoré musí odstrániť administrátor',
     'meta_errors_enable_help' => 'Každá chyba Meta, ktorá sa netýka iba jedného zákazníka: odmietnuté alebo neúspešné odoslanie, ktorého kód ukazuje na účet, číslo, šablónu alebo limit, chyba, ktorú Meta nahlási pre číslo bez priloženej správy, zlyhanie správy, o ktorej tento modul nemá záznam, a každá udalosť účtu označená ako chyba. Patrí sem aj správa zákazníka, ktorú sa nepodarilo uložiť, pretože táto inštalácia FreeScout ukladá WhatsApp ID do menšieho počtu znakov, než používa Meta: taká správa sa stratí a aktualizácia aplikácie FreeScout opraví iba tie, ktoré prídu po nej. Záznam neuvádza, kto písal, aby sa žiadny identifikátor neuchovával tam, kam obrazovka vymazania nedosiahne, a cenou za to je, že tej osobe nikto nemôže povedať, že jej správa nebola prečítaná. Zapisuje sa do logu aktivít aplikácie FreeScout ako metawhatsapp_errors, s kódom a názvom chyby od Meta, kanálom a číslom konverzácie, a nikdy s telefónnym číslom, WhatsApp ID ani textom správy. Ak o nich chcete dostávať e-maily, začiarknite tento log v časti Nastavenia » Upozornenia a vyberte, ako často. Agent sa to v konverzácii dozvie v každom prípade. Kým je to vypnuté, chyba, ktorú Meta nahlási pre číslo bez priloženej správy, sa zobrazí iba na paneli stavu kanála a ostatné chyby bez konverzácie iba v logu servera. Predvolene zapnuté, kým to nevypnete.',

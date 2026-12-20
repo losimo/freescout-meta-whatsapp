@@ -103,11 +103,11 @@ return [
     'send_template_button'         => 'Send template ":name"',
     'template_sent'                => 'Template message queued for sending.',
     'template_not_configured'      => 'No recovery template is configured for this WhatsApp account.',
-    'template_no_phone'            => 'No phone number could be resolved for this conversation.',
+    'template_no_phone'            => 'No phone number or WhatsApp ID could be resolved for this conversation.',
     'template_id_only'             => 'No template was sent: the customer\'s last message came with their WhatsApp ID only, not a phone number. You can send one once a message from the customer arrives with their phone number.',
     'template_several_numbers'     => 'No template was sent: this customer has more than one WhatsApp number on their record and the conversation does not say which one to write to. Once the customer writes again from the number to use, you can answer them there: with a normal reply while their 24-hour window is open, or with a template after it closes.',
     'template_several_numbers_notice' => 'This customer has more than one WhatsApp number on their record and this conversation does not say which one to write to, so a template can\'t be sent from here. Once the customer writes again from the number to use, you can answer them there: with a normal reply while their 24-hour window is open, or with a template after it closes.',
-    'template_no_phone_notice'     => 'No WhatsApp phone number could be found for this conversation, so a template can\'t be sent from here.',
+    'template_no_phone_notice'     => 'No WhatsApp phone number or WhatsApp ID could be found for this conversation, so a template can\'t be sent from here.',
     'template_id_only_notice'      => 'The customer\'s last message came with their WhatsApp ID only, not a phone number, and this module needs the sender\'s phone number to send a template. You can send one once a message from the customer arrives with their phone number.',
     'template_window_open'         => 'The customer window is open again - send a normal reply instead of a paid template.',
     'template_already_sent'        => 'A template was sent for this conversation and is still pending: Meta may not have accepted it yet, or it was sent less than a minute ago. Before sending another, check the conversation.',
@@ -123,6 +123,7 @@ return [
     'template_value_control'       => 'The value for :field has characters that can\'t be sent, such as tabs, line breaks or more than four spaces in a row.',
     'template_field_link'          => 'the link',
     'template_picker_reload'       => 'This template list is out of date. Open it again and send from there.',
+    'template_account_changed'     => 'The template was not sent: this conversation moved to another mailbox after the page was loaded, so the WhatsApp channel it would leave from has changed. Reload the conversation and send again if you still need to.',
 
     // Dynamic template picker (issue #2, point 2 in full).
     'account_inactive_notice'          => 'This WhatsApp channel is currently inactive, so nothing can be sent. Open the channel settings to check the connection and reactivate it.',
@@ -163,7 +164,7 @@ return [
     'health_token_never_expires'  => 'Does not expire',
     'health_token_expired'        => 'Expired on :date',
     'health_token_expires'        => '{1} Expires on :date, in :days day|[0,*] Expires on :date, in :days days',
-    'not_sent_no_phone'           => 'Nothing was sent to WhatsApp: this contact has no phone number on file. The reply is here in FreeScout, but the customer has not received it.',
+    'not_sent_no_phone'           => 'Nothing was sent to WhatsApp: there is no phone number or WhatsApp ID to send the reply to. It is here in FreeScout, but the customer has not received it.',
     'not_sent_attachment_missing' => 'A file was not sent to WhatsApp: the attachment could not be found. Any text in the same reply may have gone out on its own.',
     'not_sent_contact_erased'     => 'Nothing was sent to WhatsApp: this contact\'s WhatsApp identity was erased while the reply was waiting to go out. The reply is here in FreeScout, but the customer has not received it.',
     'failed_note_attachment'      => 'an attachment',
@@ -179,6 +180,10 @@ return [
     'contact_moved_to_customer'   => 'The WhatsApp contact of this conversation now belongs to the customer it was moved to, so their next messages arrive on this customer and replies here still go to the number that wrote. The previous customer keeps their phone list and their other conversations. No number is written in this note, because a note is one of the few places a right-of-erasure request cannot reach.',
     'customer_matched_several'    => 'This WhatsApp number is also on other customer records (:ids). The conversation was filed under the oldest one. If they are the same person, merge the records; if they are not, the number is on the wrong one.',
     'not_sent_channel_gone'       => 'Nothing was sent to WhatsApp: the WhatsApp channel of this mailbox was deleted while the reply was waiting to go out. The reply is here in FreeScout, but the customer has not received it.',
+    // #103, 3.9.0: a queued send whose account is not the one of the mailbox
+    // the conversation is in now (moved while it waited, or a job queued by
+    // 3.8.0 with another account). One sentence for both.
+    'not_sent_account_mismatch'   => 'Nothing was sent to WhatsApp: the WhatsApp channel of this mailbox is not the one this message was prepared with. It is here in FreeScout, but the customer has not received it. Send it again.',
     // T04. Refusals that come back from Meta, or from the module's own
     // limits, used to leave a row and a log line and nothing the agent
     // could see. Deliberately not the async_delivery_failed wording, which
@@ -380,6 +385,7 @@ return [
     'meta_error_advice_no_help' => 'Sending it again will not help.',
     'meta_error_advice_admin' => 'Do not send it again until an administrator has fixed the cause.',
     'meta_error_advice_template_changed' => 'The template may have changed in WhatsApp Manager since it was offered here. Send it from the template list, which shows it as it is now; if it is no longer there, it can\'t be sent and another one is needed.',
+    'meta_error_advice_bsuid_unsupported' => 'WhatsApp doesn\'t allow this message to be sent to a customer known only by their WhatsApp ID. Send a template of another type, or tell your administrator.',
     'meta_errors_title' => 'Meta errors',
     'meta_errors_enable' => 'Record the errors an administrator has to fix',
     'meta_errors_enable_help' => 'Every Meta error that is not about one customer alone: a refused or failed send whose code points at the account, the number, a template or a limit, an error Meta reports for a number with no message attached, a failure for a message this module has no record of, and every account event rated as an error. Also a customer\'s message that could not be filed because this FreeScout stores WhatsApp IDs in fewer characters than Meta uses: that message is lost, and updating FreeScout fixes only the ones after it. The record does not say who wrote, so that no identifier is kept where the erasure screen cannot reach, and the cost is that nobody can tell that person their message was not read. Written to FreeScout\'s activity log as metawhatsapp_errors, with Meta\'s code and title, the channel and the conversation number, and never a phone number, a WhatsApp ID or the text of a message. To be e-mailed about them, tick that log under Settings » Alerts and choose how often. The agent is told in the conversation either way. While this is off, an error Meta reports for the number with no message attached shows only on the channel\'s health panel, and the other errors with no conversation only in the server log. On unless you turn it off.',

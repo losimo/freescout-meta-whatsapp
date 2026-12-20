@@ -20,7 +20,7 @@ class WindowClockTest extends TestCase
     {
         $account = $this->createTestAccount();
 
-        $this->assertNull(WhatsAppMessage::realWindowRemainingMinutes(555001));
+        $this->assertNull(WhatsAppMessage::realWindowRemainingMinutes(555001, $account));
     }
 
     public function test_inbound_one_minute_ago_leaves_almost_24h()
@@ -28,7 +28,7 @@ class WindowClockTest extends TestCase
         $account = $this->createTestAccount();
         $this->makeInbound($account, 555002, now()->subMinute());
 
-        $remaining = WhatsAppMessage::realWindowRemainingMinutes(555002);
+        $remaining = WhatsAppMessage::realWindowRemainingMinutes(555002, $account);
 
         $this->assertGreaterThanOrEqual(1438, $remaining);
         $this->assertLessThanOrEqual(1439, $remaining);
@@ -39,7 +39,7 @@ class WindowClockTest extends TestCase
         $account = $this->createTestAccount();
         $this->makeInbound($account, 555003, now()->subHours(23)->subMinutes(55));
 
-        $remaining = WhatsAppMessage::realWindowRemainingMinutes(555003);
+        $remaining = WhatsAppMessage::realWindowRemainingMinutes(555003, $account);
 
         $this->assertGreaterThanOrEqual(4, $remaining);
         $this->assertLessThanOrEqual(5, $remaining);
@@ -50,7 +50,7 @@ class WindowClockTest extends TestCase
         $account = $this->createTestAccount();
         $this->makeInbound($account, 555004, now()->subHours(25));
 
-        $this->assertLessThan(0, WhatsAppMessage::realWindowRemainingMinutes(555004));
+        $this->assertLessThan(0, WhatsAppMessage::realWindowRemainingMinutes(555004, $account));
     }
 
     public function test_describe_far_from_closing_shows_hours_and_minutes()
@@ -116,11 +116,11 @@ class WindowClockTest extends TestCase
 
         $account->template_threshold_minutes = 5;
         $account->save();
-        $withLowThreshold = WhatsAppMessage::realWindowRemainingMinutes(555010);
+        $withLowThreshold = WhatsAppMessage::realWindowRemainingMinutes(555010, $account);
 
         $account->template_threshold_minutes = 1440;
         $account->save();
-        $withHighThreshold = WhatsAppMessage::realWindowRemainingMinutes(555010);
+        $withHighThreshold = WhatsAppMessage::realWindowRemainingMinutes(555010, $account);
 
         $this->assertEquals($withLowThreshold, $withHighThreshold);
     }

@@ -143,7 +143,7 @@ class LastInboundRuleTest extends TestCase
 
         $this->assertEquals(
             $last->meta_sent_at->toDateTimeString(),
-            WhatsAppMessage::lastInboundAt($thread->conversation_id),
+            WhatsAppMessage::lastInboundAt($thread->conversation_id, $account->id),
             'lastInboundAt() answers with a different row than lastInbound()'
         );
     }

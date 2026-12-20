@@ -84,6 +84,22 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.9.0
+
+- **Customers who write with only their WhatsApp ID can now be answered** (#75). A customer who turns on a WhatsApp username can stop sending their phone number, and then the module gets only their business-scoped ID. Until now the module filed those conversations but refused the reply and every template. The reply, its files and templates now go to that ID, and the agent does nothing different. A phone number still comes first: the ID is used when the customer's last message came without a number, and it is taken from that message, never from the customer's record.
+- **A message from another WhatsApp ID opens its own conversation** (#75). If two people on the same customer record write with different IDs, a message from one no longer joins the other's conversation, so a reply can't reach the wrong person. It works as a message from another phone number already did, and the same person, or history from before IDs, still joins as before.
+- **When Meta won't take a WhatsApp ID for a message** (error `131062`), the agent's note says so and suggests sending a template of another type or telling the administrator, who also gets the error record.
+- **Templates, the expired-window banner and the countdown use the mailbox's channel** (#103). Replies already left from the WhatsApp channel of the mailbox the conversation is in, but templates, the banner and the clock took the channel of any message in the conversation, so after a move between two channels' mailboxes they could disagree with the reply. Every send now leaves from the mailbox's channel, and the 24-hour window counts the customer's last message to that channel, as Meta does.
+- **A send still in the queue when its conversation moves does not go out from the old channel** (#103). If a reply, file or template is still queued when the conversation moves to another channel's mailbox, or to a mailbox with no channel, nothing is sent and the note asks the agent to send it again. The same goes for a send queued by 3.8.0 from a channel that is not the mailbox's. A template sent from a banner opened before the move, and after the update, is refused, with a message asking to reload the conversation.
+- **The texts for a conversation with nobody to send to now name the WhatsApp ID as well as the phone number**, since an ID now counts as someone to send to.
+- **A send to a WhatsApp ID is stored like a send to a number**: the ID goes where the right-of-erasure screen looks for it, and a contact erased while the send waits in the queue gets nothing, as with phone numbers.
+
+One thing you may notice: after a conversation moves between two channels' mailboxes, the countdown can show less time, or a closed window, because it now counts only the customer's messages to the new channel. If the customer has never written to that channel, the window there is closed: send a template.
+
+Both changes follow proposals by [@MarkoD](https://github.com/MarkoD) on #75 and #103.
+
+Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
+
 ## What's new in v3.8.0
 
 - **Notes and stored texts are written in the installation's language** (#90), the one chosen in FreeScout's general settings. They used to follow the language of the worker or of the agent's request, and FreeScout's notification job leaves the worker in the last recipient's language, so one installation could get notes in several languages. This covers the module's notes, the one written when an agent changes the customer included, the texts the webhook stores (a new conversation's subject, the placeholders for media and shared contacts, reactions and the like), and an erased contact's name. What is on screen still follows each person's language, and texts already stored keep theirs.
@@ -122,24 +138,6 @@ One thing you may notice: agents will see more refusals than before, also in con
 Reported by [@MarkoD](https://github.com/MarkoD) in #76, #92, #103, #98, #91 and #77.
 
 Nothing to configure, one database change that only adds a column and its unique index (FreeScout applies it on update), and the FreeScout floor stays at 1.8.234. Tested up to FreeScout 1.8.254, and on `master`, on MySQL 8.
-
-## What's new in v3.7.0
-
-- **A conversation that no message has come into is answered on the number it is held with** (#76). Deleting a channel removes the module's record of its messages, so its older conversations have no incoming message to go by. If an agent had then changed the customer, a reply was refused because the new customer had several numbers, or went to the new customer's only number. On FreeScout 1.8.253 and later it now goes to the number the conversation is held with.
-- **A customer changed during the undo delay no longer redirects the reply** (#76). When the last incoming message had no number, the reply followed the previous customer's number. It now goes to the number that wrote last or, in a conversation nothing came into, the number it is held with. When neither is there, it is not sent, and the agent's note says the customer was changed and asks for it to be sent again.
-- **"Change Customer" picks the number the same way as the reply** (#76). When the last incoming message carries only a WhatsApp ID, the change moves that ID alone, no longer the number of an earlier message, and on FreeScout 1.8.253 and later it empties the number the conversation is held with instead of leaving the earlier one there. Changing the customer back moves the ID back but leaves that number empty. A last message with neither a number nor an ID, as after a right-of-erasure request, moves nothing.
-- **A template goes to the number a reply would go to** (#76), from the expired-window banner and from the template list alike. It used to go to the newest number recorded in the conversation, even when the last incoming message carried only a WhatsApp ID and the customer had been changed since. When the customer's record has several numbers and the conversation does not say which one, the template is not sent and the banner says why.
-- **A refused picker value says which field and why** (#92): too long, with the maximum, or with characters that can't be sent. When the form comes back, the field is highlighted and the reason is written under it with the label the picker shows, such as "Button: Track order", so two link buttons can be told apart.
-- **A template the picker cannot send names the part in plain words** (#92), such as a "Copy code" button or a carousel, instead of Meta's internal name. Administrators see Meta's name when they point at the line.
-- A variable with a leading zero, such as `{{01}}`, and a header or link whose fixed text already fills Meta's limit are listed with the reason and no send button (#101). The picker offered a field for them.
-- When Meta refuses a template with one of five template errors (132000, 132001, 132012, 132015, 132016), the agent is told the template may have changed in WhatsApp Manager since it was offered, to send it from the template list as it is now, and that another template is needed if it is no longer there (#83). The administrator still gets the error record.
-- After the first template send, every template form on the page waits, not only the one that was clicked (#91).
-
-One thing you may notice: when the last incoming message of a conversation carries only a WhatsApp ID and the customer was changed during the undo delay, the reply is now refused with that note instead of going to the previous customer's number.
-
-Most of this was reported by [@MarkoD](https://github.com/MarkoD) on #76, #83, #91, #92 and #101, who also suggested the Marketing Messages note under [In Meta](#in-meta) (#100).
-
-Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested up to FreeScout 1.8.254, and on `master`.
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -301,6 +299,8 @@ Meta's profile name is deliberately not used. It is often initials or a nickname
 
 The Meta Cloud API only allows free-form messages within 24 hours of the customer's last message.
 
+Every send, whether a reply, a file or a template, leaves from the WhatsApp channel of the mailbox the conversation is in now, and since v3.9.0 the window counts from the customer's last message to that channel, as Meta counts it.
+
 If a reply is attempted outside the window:
 
 - Meta returns error `131047`.
@@ -376,7 +376,7 @@ The core is adding its own controls for the same checkbox. `APP_CHAT_CONVERSATIO
 These limitations are known and accepted within the current feature scope:
 
 - Message types other than text, media (incl. stickers), button, location, reaction and contacts (e.g. `order`, `interactive` list replies, or anything Meta delivers as `unsupported`) cannot be rendered. Since v3.0.0 they are no longer dropped: the message arrives in the conversation as an **Unsupported message** entry, naming the kind when Meta names it, and counts for the 24-hour window like any other. It appears where the customer's own message would, because that is what it is, so it also reopens a closed conversation and notifies the assigned agent. What they actually sent is only visible in WhatsApp. Announcements *about* a message (a deletion, an edit, a pin) are not shown and do not reopen anything.
-- A customer who writes with a WhatsApp **username** and no phone number available is filed correctly, but **cannot be replied to**: this module sends by phone number only. The reply is refused with a visible note in the conversation. Meta documents sending to a business-scoped ID; this module does not implement it yet.
+- A customer who writes with a WhatsApp **username** and no phone number available is filed correctly, and since v3.9.0 replies, files and templates go to their business-scoped ID. Meta does not accept that ID for every kind of message: when it refuses one with error `131062`, the agent's note suggests sending a template of another type or telling an administrator.
 - Inbound media has no size validation on this module's side beyond what Meta itself enforces before delivering the webhook.
 - No image/video gallery or carousel view — each attachment appears as its own row/thumbnail, same as any other FreeScout attachment.
 - Up to 5 statically-configured templates per account, or any APPROVED template fetched live via the dynamic picker (named and positional body variables, a text header variable and URL button variables; a template the picker cannot fill is listed with the reason and cannot be sent from it); no automatic sync/caching of the static list from Meta's catalog.

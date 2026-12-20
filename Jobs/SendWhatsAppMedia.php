@@ -166,6 +166,13 @@ class SendWhatsAppMedia implements ShouldQueue
             return;
         }
 
+        // The account of the mailbox the conversation is in now, not the one
+        // the job was prepared with (#103): refused with one note when they
+        // differ. See OutboundGuard::refuseIfAccountChanged().
+        if (OutboundGuard::refuseIfAccountChanged($account, $thread, OutboundGuard::SUBJECT_MEDIA, $this->toPhone)) {
+            return;
+        }
+
         // The window comes before the attachment is even resolved, which the
         // fourth review round asked for: a vanished attachment also loses the
         // text riding it, so that branch sends the text on its own, and with

@@ -145,11 +145,12 @@ class TemplateRecipientTest extends TestCase
     }
 
     /**
-     * #76, 3.7.1: a last inbound message with a business-scoped ID only
-     * names no number, and the new card's number is not taken in its place
-     * (MarkoD on #76). Until 3.7.0 the template went to that number.
+     * #75, 3.9.0: a last inbound message with a business-scoped ID only
+     * names that ID, and the new card's number is not taken in its place
+     * (MarkoD on #76). Until 3.7.0 the template went to that number, and
+     * from 3.7.1 to 3.8.0 it was refused.
      */
-    public function test_the_banner_template_is_refused_when_the_last_inbound_has_an_id_only()
+    public function test_the_banner_template_goes_to_the_bsuid_when_the_last_inbound_has_an_id_only()
     {
         $account      = $this->withTemplate($this->createTestAccount());
         $conversation = $this->bsuidOnlyThenCustomerChanged($this->expiredConversation($account, 'wamid.tr1'), $account, ['+34699000111']);
@@ -157,15 +158,12 @@ class TemplateRecipientTest extends TestCase
 
         $this->postBanner($conversation)->assertStatus(302);
 
-        Queue::assertNotPushed(SendWhatsAppTemplate::class);
-        $this->assertSame(
-            [__('metawhatsapp::metawhatsapp.template_id_only')],
-            app('session.store')->get('errors')->getBag('default')->get('send_template')
-        );
-        $this->assertSame(0, $this->auditThreads($conversation));
+        $this->assertSame(['bsuid:ES.bsuid-' . $conversation->id], $this->queuedTemplateRecipients($account));
+        $this->assertNull(app('session.store')->get('errors'), 'the send was refused');
+        $this->assertSame(1, $this->auditThreads($conversation));
     }
 
-    public function test_the_picker_template_is_refused_when_the_last_inbound_has_an_id_only()
+    public function test_the_picker_template_goes_to_the_bsuid_when_the_last_inbound_has_an_id_only()
     {
         $account      = $this->createTestAccount();
         $conversation = $this->bsuidOnlyThenCustomerChanged($this->expiredConversation($account, 'wamid.tr2'), $account, ['+34699000222']);
@@ -173,16 +171,13 @@ class TemplateRecipientTest extends TestCase
 
         $this->postPicker($conversation, $account)->assertStatus(302);
 
-        Queue::assertNotPushed(SendWhatsAppTemplate::class);
-        $this->assertSame(
-            [__('metawhatsapp::metawhatsapp.template_id_only')],
-            app('session.store')->get('errors')->getBag('default')->get('send_template')
-        );
-        $this->assertSame(0, $this->auditThreads($conversation));
+        $this->assertSame(['bsuid:ES.bsuid-' . $conversation->id], $this->queuedTemplateRecipients($account));
+        $this->assertNull(app('session.store')->get('errors'), 'the send was refused');
+        $this->assertSame(1, $this->auditThreads($conversation));
     }
 
-    /** The banner offers no send in that case and says why, with the ID-only notice. */
-    public function test_the_banner_says_why_when_the_last_inbound_has_an_id_only()
+    /** The banner offers the send in that case, with no refusal notice. */
+    public function test_the_banner_offers_the_send_when_the_last_inbound_has_an_id_only()
     {
         $account      = $this->withTemplate($this->createTestAccount());
         $conversation = $this->bsuidOnlyThenCustomerChanged($this->expiredConversation($account, 'wamid.tr5'), $account, ['+34699000551']);
@@ -190,8 +185,8 @@ class TemplateRecipientTest extends TestCase
 
         $html = WindowState::renderBanner($conversation, $account);
 
-        $this->assertStringNotContainsString(route('metawhatsapp.send_template', ['id' => $conversation->id]), $html, 'the banner offers a send that would be refused');
-        $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_id_only_notice')), $html);
+        $this->assertStringContainsString(route('metawhatsapp.send_template', ['id' => $conversation->id]), $html, 'the banner offers no send to the BSUID');
+        $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_id_only_notice')), $html);
         $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_no_phone_notice')), $html);
         $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_several_numbers_notice')), $html);
     }
@@ -253,8 +248,8 @@ class TemplateRecipientTest extends TestCase
         $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_several_numbers')), $html, 'the banner says a template was not sent before anything was tried');
     }
 
-    /** Picker-only setup (no static template): the real reason wins over "none configured". */
-    public function test_the_banner_without_static_templates_says_the_last_inbound_has_an_id_only()
+    /** Picker-only setup (no static template): the picker is offered for the BSUID, with no refusal notice. */
+    public function test_the_banner_without_static_templates_offers_the_picker_when_the_last_inbound_has_an_id_only()
     {
         $account      = $this->createTestAccount();
         $conversation = $this->bsuidOnlyThenCustomerChanged($this->expiredConversation($account, 'wamid.tr8'), $account, ['+34699000661']);
@@ -262,10 +257,10 @@ class TemplateRecipientTest extends TestCase
 
         $html = WindowState::renderBanner($conversation, $account);
 
-        $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_id_only_notice')), $html);
+        $this->assertStringContainsString(route('metawhatsapp.browse_templates', ['id' => $conversation->id]), $html, 'the banner offers no picker for the BSUID');
+        $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_id_only_notice')), $html);
         $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_no_phone_notice')), $html);
-        $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_not_configured')), $html);
-        $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_not_configured_agent')), $html);
+        $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_not_configured')), $html, 'the administrator is not told that no static template is configured');
     }
 
     public function test_the_banner_without_static_templates_says_the_card_has_several_numbers()
@@ -281,6 +276,16 @@ class TemplateRecipientTest extends TestCase
         $this->assertStringNotContainsString(e(__('metawhatsapp::metawhatsapp.template_not_configured_agent')), $html);
     }
 
+    /** `to` of every SendWhatsAppTemplate queued, all of them from $account. */
+    protected function queuedTemplateRecipients(WhatsAppAccount $account): array
+    {
+        return Queue::pushed(SendWhatsAppTemplate::class)->map(function ($job) use ($account) {
+            $this->assertSame($account->id, $this->jobProperty($job, 'accountId'), 'a template was queued from another account');
+
+            return $this->jobProperty($job, 'toPhone');
+        })->values()->all();
+    }
+
     public function test_a_normal_conversation_keeps_its_recipient()
     {
         $account      = $this->withTemplate($this->createTestAccount());
@@ -293,5 +298,52 @@ class TemplateRecipientTest extends TestCase
             return $this->jobProperty($job, 'accountId') === $account->id
                 && $this->jobProperty($job, 'toPhone') === self::OLD_NUMBER;
         });
+    }
+
+    // -----------------------------------------------------------------
+    // #75, 3.9.0: a blank BSUID through the doors
+    // -----------------------------------------------------------------
+
+    /** The last inbound message carries an ID of spaces and no number. */
+    protected function blankBsuidLast(Conversation $conversation, WhatsAppAccount $account): Conversation
+    {
+        WhatsAppMessage::create([
+            'wamid'           => 'wamid.blank.' . $conversation->id,
+            'account_id'      => $account->id,
+            'conversation_id' => $conversation->id,
+            'contact_user_id' => '   ',
+            'direction'       => WhatsAppMessage::DIRECTION_INBOUND,
+            'status'          => WhatsAppMessage::STATUS_RECEIVED,
+            'meta_sent_at'    => now()->subDay(),
+        ]);
+        WhatsAppMessage::where('wamid', 'wamid.blank.' . $conversation->id)->update(['created_at' => now()->subDay()]);
+
+        return Conversation::find($conversation->id);
+    }
+
+    /** No `recipient: ""`: the banner offers nothing and every POST is refused as having no number. */
+    public function test_a_blank_bsuid_is_no_recipient_at_the_banner_and_both_posts()
+    {
+        $account      = $this->withTemplate($this->createTestAccount());
+        $conversation = $this->blankBsuidLast($this->expiredConversation($account, 'wamid.tr11'), $account);
+        $this->actingAs(factory(User::class)->create(['role' => User::ROLE_ADMIN]));
+
+        $html = WindowState::renderBanner($conversation, $account);
+        $this->assertStringNotContainsString(route('metawhatsapp.send_template', ['id' => $conversation->id]), $html, 'the banner offers a send that would be refused');
+        $this->assertStringContainsString(e(__('metawhatsapp::metawhatsapp.template_no_phone_notice')), $html);
+
+        Queue::fake();
+        $this->postBanner($conversation)->assertStatus(302);
+        $this->assertSame(
+            [__('metawhatsapp::metawhatsapp.template_no_phone')],
+            app('session.store')->get('errors')->getBag('default')->get('send_template')
+        );
+        $this->postPicker($conversation, $account)->assertStatus(302);
+        $this->assertSame(
+            [__('metawhatsapp::metawhatsapp.template_no_phone')],
+            app('session.store')->get('errors')->getBag('default')->get('send_template')
+        );
+        Queue::assertNotPushed(SendWhatsAppTemplate::class);
+        $this->assertSame(0, $this->auditThreads($conversation));
     }
 }

@@ -84,6 +84,22 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.9.0
+
+- **Ahora se puede responder a los clientes que escriben solo con su identificador de WhatsApp** (#75). Un cliente que activa un nombre de usuario de WhatsApp puede dejar de enviar su número de teléfono, y entonces el módulo solo recibe su identificador de ámbito de negocio. Hasta ahora el módulo archivaba esas conversaciones pero rechazaba la respuesta y todas las plantillas. Ahora la respuesta, sus archivos y las plantillas van a ese identificador, y el agente no tiene que hacer nada distinto. El número de teléfono sigue teniendo preferencia: el identificador se usa cuando el último mensaje del cliente llegó sin número, y se toma de ese mensaje, nunca de la ficha del cliente.
+- **Un mensaje de otro identificador de WhatsApp abre su propia conversación** (#75). Si dos personas de la misma ficha de cliente escriben con identificadores distintos, el mensaje de una ya no entra en la conversación de la otra, para que la respuesta no llegue a quien no toca. Funciona como ya lo hacía un mensaje de otro número de teléfono, y la misma persona, o el historial de antes de los identificadores, sigue entrando como siempre.
+- **Cuando Meta no acepta un identificador de WhatsApp para un mensaje** (error `131062`), la nota del agente lo dice y le propone enviar una plantilla de otro tipo o avisar al administrador, que también recibe el registro del error.
+- **Las plantillas, el banner de ventana caducada y la cuenta atrás usan el canal del buzón** (#103). Las respuestas ya salían del canal de WhatsApp del buzón en el que está la conversación, pero las plantillas, el banner y el reloj tomaban el canal de cualquier mensaje de la conversación, y después de moverla entre buzones de dos canales podían no coincidir con la respuesta. Ahora todos los envíos salen del canal del buzón, y la ventana de 24 horas se cuenta con el último mensaje del cliente a ese canal, como hace Meta.
+- **Un envío que sigue en la cola cuando la conversación se mueve no sale del canal antiguo** (#103). Si una respuesta, un archivo o una plantilla sigue en la cola cuando la conversación pasa al buzón de otro canal, o a un buzón sin canal, no se envía nada y la nota pide al agente que lo vuelva a enviar. Pasa lo mismo con un envío puesto en la cola por la 3.8.0 desde un canal que no es el del buzón. Una plantilla enviada desde un banner abierto antes del movimiento, y después de la actualización, se rechaza con un mensaje que pide volver a cargar la conversación.
+- **Los textos de una conversación sin nadie a quien enviar ahora nombran el identificador de WhatsApp además del número de teléfono**, porque un identificador también cuenta como destinatario.
+- **Un envío a un identificador de WhatsApp se guarda como un envío a un número**: el identificador va donde lo busca la pantalla del derecho de supresión, y un contacto borrado mientras el envío espera en la cola no recibe nada, igual que con los números de teléfono.
+
+Una cosa que quizá notéis: después de mover una conversación entre buzones de dos canales, la cuenta atrás puede mostrar menos tiempo, o la ventana cerrada, porque ahora solo cuenta los mensajes del cliente al canal nuevo. Si el cliente no ha escrito nunca a ese canal, allí la ventana está cerrada: enviadle una plantilla.
+
+Ambos cambios siguen propuestas de [@MarkoD](https://github.com/MarkoD) en la #75 y la #103.
+
+No hay que configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.255 y 1.8.256, sobre MySQL 8.
+
 ## Novedades en la v3.8.0
 
 - **Las notas y los textos guardados se escriben en el idioma de la instalación** (#90), el que se elige en la configuración general de FreeScout. Antes seguían el idioma del worker de la cola o de la petición del agente, y el trabajo de notificaciones de FreeScout deja el worker en el idioma del último destinatario, así que una misma instalación podía tener notas en varios idiomas. Afecta a las notas del módulo, incluida la que se escribe cuando un agente cambia el cliente, a los textos que guarda el webhook (el asunto de una conversación nueva, los textos que sustituyen archivos y contactos compartidos, las reacciones y similares) y al nombre de un contacto borrado. Lo que se muestra en pantalla sigue el idioma de cada persona, y los textos ya guardados se quedan en el suyo.
@@ -122,24 +138,6 @@ Una cosa que quizá notéis: los agentes verán más rechazos que antes, tambié
 Lo reportó [@MarkoD](https://github.com/MarkoD) en las #76, #92, #103, #98, #91 y #77.
 
 No hay que configurar nada, hay un cambio en la base de datos que solo añade una columna y su índice único (FreeScout lo aplica al actualizar), y el FreeScout mínimo sigue siendo la 1.8.234. Probado hasta FreeScout 1.8.254, y con `master`, sobre MySQL 8.
-
-## Novedades en la v3.7.0
-
-- **Una conversación en la que no ha entrado ningún mensaje se responde al número con el que está guardada** (#76). Borrar un canal quita el registro que el módulo tenía de sus mensajes, así que las conversaciones antiguas de ese canal no tienen ningún mensaje entrante en el que fijarse. Si después un agente había cambiado el cliente, la respuesta se rechazaba porque el cliente nuevo tenía varios números, o iba al único número del cliente nuevo. Con FreeScout 1.8.253 o posterior, ahora va al número con el que está guardada la conversación.
-- **Cambiar el cliente durante el tiempo de deshacer ya no desvía la respuesta** (#76). Cuando el último mensaje entrante no tenía número, la respuesta seguía el número del cliente anterior. Ahora va al número que escribió la última vez o, en una conversación en la que no ha entrado nada, al número con el que está guardada. Si no hay ni uno ni otro, no se envía, y la nota del agente dice que se ha cambiado el cliente y pide que la vuelva a enviar.
-- **«Cambiar Cliente» elige el número de la misma manera que la respuesta** (#76). Cuando el último mensaje entrante solo lleva un identificador de WhatsApp, el cambio mueve solo ese identificador, ya no el número de un mensaje anterior, y con FreeScout 1.8.253 o posterior vacía el número con el que está guardada la conversación en lugar de dejar ahí el anterior. Si volvéis a cambiar el cliente, el identificador vuelve, pero ese número queda vacío. Un último mensaje sin número ni identificador, como después de una petición de supresión, no mueve nada.
-- **Una plantilla va al número al que iría una respuesta** (#76), tanto desde el aviso de ventana caducada como desde la lista de plantillas. Antes iba al número más reciente registrado en la conversación, aunque el último mensaje entrante solo llevara un identificador de WhatsApp y el cliente se hubiera cambiado después. Cuando la ficha del cliente tiene varios números y la conversación no dice cuál, la plantilla no se envía y el aviso explica por qué.
-- **Cuando el selector rechaza un valor, dice qué campo y por qué** (#92): demasiado largo, con el máximo, o con caracteres que no se pueden enviar. Al volver el formulario, el campo queda marcado y el motivo se escribe debajo con la etiqueta que muestra el selector, como «Botón: Track order», así que dos botones de enlace se pueden distinguir.
-- **Una plantilla que el selector no puede enviar dice qué parte lo impide con palabras claras** (#92), como un botón «Copiar código» o un carrusel, en lugar del nombre interno de Meta. Los administradores ven el nombre de Meta al pasar el puntero por encima.
-- Una variable con un cero delante, como `{{01}}`, y una cabecera o un enlace con un texto fijo que ya llena el límite de Meta aparecen con el motivo y sin botón de enviar (#101). Antes el selector ofrecía un campo.
-- Cuando Meta rechaza una plantilla con uno de estos cinco errores de plantilla (132000, 132001, 132012, 132015, 132016), el agente lee que la plantilla puede haber cambiado en WhatsApp Manager desde que se ofreció, que tiene que enviarla desde la lista de plantillas tal como es ahora, y que si ya no está hace falta otra plantilla (#83). El administrador sigue recibiendo el registro del error.
-- Después del primer envío de una plantilla, todos los formularios de plantilla de la página esperan, no solo el que se ha pulsado (#91).
-
-Una cosa que quizá notéis: cuando el último mensaje entrante de una conversación solo lleva un identificador de WhatsApp y el cliente se ha cambiado durante el tiempo de deshacer, la respuesta ahora se rechaza con esa nota en lugar de ir al número del cliente anterior.
-
-Casi todo lo reportó [@MarkoD](https://github.com/MarkoD) en las #76, #83, #91, #92 y #101, y también propuso la nota sobre la Marketing Messages API del apartado [En Meta](#en-meta) (#100).
-
-No hace falta configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado hasta FreeScout 1.8.254, y con `master`.
 
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -299,6 +297,8 @@ El nombre de perfil de Meta no se usa a propósito. A menudo son iniciales o un 
 
 La Meta Cloud API solo permite enviar mensajes libres dentro de las 24 horas posteriores al último mensaje del cliente.
 
+Todos los envíos, sean respuestas, archivos o plantillas, salen del canal de WhatsApp del buzón en el que está ahora la conversación, y desde la v3.9.0 la ventana se cuenta desde el último mensaje del cliente a ese canal, como la cuenta Meta.
+
 Si se intenta responder fuera de ventana:
 
 - Meta devuelve el error `131047`.
@@ -374,7 +374,7 @@ El core está añadiendo sus propios controles para la misma casilla. `APP_CHAT_
 Estas limitaciones son conocidas y aceptadas dentro del alcance actual de funcionalidades:
 
 - Los tipos de mensaje distintos de texto, multimedia (incl. stickers), botón, ubicación, reacción y contactos (p. ej. `order`, respuestas de lista `interactive`, o cualquier cosa que Meta entregue como `unsupported`) no se pueden representar. Desde la v3.0.0 ya no se descartan: el mensaje llega a la conversación como una entrada **Mensaje no compatible**, con el tipo cuando Meta lo nombra, y cuenta para la ventana de 24 horas como cualquier otro. Aparece donde iría el mensaje del cliente, porque es lo que es, así que también reabre una conversación cerrada y avisa al agente asignado. Lo que envió realmente solo se ve en WhatsApp. Los avisos *sobre* un mensaje (borrarlo, editarlo, fijarlo) no se muestran ni reabren nada.
-- Un cliente que escribe con un **nombre de usuario** de WhatsApp y sin teléfono disponible queda archivado correctamente, pero **no se le puede responder**: este módulo envía solo por número de teléfono. La respuesta se rechaza con una nota visible en la conversación. Meta documenta el envío a un identificador de ámbito de negocio; este módulo todavía no lo implementa.
+- Un cliente que escribe con un **nombre de usuario** de WhatsApp y sin teléfono disponible queda archivado correctamente, y desde la v3.9.0 las respuestas, los archivos y las plantillas van a su identificador de ámbito de negocio. Meta no acepta ese identificador para todos los tipos de mensaje: cuando rechaza uno con el error `131062`, la nota del agente propone enviar una plantilla de otro tipo o avisar a un administrador.
 - La descarga de multimedia entrante no tiene validación de tamaño propia del módulo más allá de la que Meta ya aplica antes de entregar el webhook.
 - No hay vista de galería o carrusel para imágenes/vídeos — cada adjunto aparece como una fila/miniatura independiente, igual que cualquier otro adjunto de FreeScout.
 - Hasta 5 plantillas configuradas estáticamente por cuenta, o cualquier plantilla APPROVED obtenida en vivo mediante el selector dinámico (variables del cuerpo con nombre y posicionales, una variable de texto en la cabecera y variables de botones de URL; una plantilla que el selector no puede rellenar sale en la lista con el motivo y no se puede enviar desde él); sin sincronización/caché automática de la lista estática desde el catálogo de Meta.

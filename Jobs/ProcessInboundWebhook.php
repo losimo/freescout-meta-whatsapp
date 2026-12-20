@@ -662,8 +662,12 @@ class ProcessInboundWebhook implements ShouldQueue
                 // a person: since issue #59 the same customer record can hold
                 // two WhatsApp numbers, and filing a message from the second
                 // into the first one's conversation would make a reply go to
-                // whoever wrote last. The limit is there because this is a
-                // list of one or two rows in every real case.
+                // whoever wrote last. Since 3.9.0 the same holds for
+                // business-scoped IDs (#75): a reply goes to the last
+                // inbound's ID when it has no number, so a conversation that
+                // holds another person's ID is skipped as well. The limit is
+                // there because this is a list of one or two rows in every
+                // real case.
                 $conversation = null;
                 $candidates   = Conversation::where('mailbox_id', $account->mailbox_id)
                     ->where('customer_id', $customer->id)
@@ -689,6 +693,12 @@ class ProcessInboundWebhook implements ShouldQueue
                     // core path filled, carrying the number and nothing else. Found by the
                     // review of the change that started writing the column.
                     if (ConversationIdentity::heldWithAnotherNumber($candidate, $phone)) {
+                        continue;
+                    }
+                    // Without this, a message that came with an ID only
+                    // compared nothing at all, and one from another person
+                    // on the same customer record joined this conversation.
+                    if ($userId && $this->conversationHoldsAnotherBsuid($candidate, $userId, $phone)) {
                         continue;
                     }
                     $conversation = $candidate;
@@ -2080,6 +2090,46 @@ class ProcessInboundWebhook implements ShouldQueue
             ->whereNotNull('contact_phone')
             ->where('contact_phone', '!=', $phone)
             ->exists();
+    }
+
+    /**
+     * Whether this conversation belongs to another business-scoped ID: a
+     * module row in either direction carries a different one, and none
+     * carries this sender's ID or number.
+     *
+     * The rows compared hold the same value every time: an inbound row the
+     * BSUID from `contacts[].user_id` or `from_user_id`, never the parent
+     * one, which this module does not read, and an outbound row the unmarked
+     * value copied from the last inbound (ReplyRecipient::columnsOf()). An
+     * ID change rewrites them all (moveIdentity()).
+     *
+     * The second half keeps one person in one conversation when their ID
+     * changed and the rows did not follow: a number change regenerates the
+     * BSUID and Meta omits the previous one "when the previous BSUID is
+     * unavailable" (business-scoped user IDs reference, copy of 2026-11-22),
+     * so the next message carries the number this conversation holds and an
+     * ID it has never seen. Rows with no ID, history from before BSUIDs,
+     * are not compared, and that history is not split.
+     */
+    protected function conversationHoldsAnotherBsuid(Conversation $conversation, string $bsuid, ?string $phone): bool
+    {
+        $rows = WhatsAppMessage::where('conversation_id', $conversation->id);
+
+        $another = (clone $rows)
+            ->whereNotNull('contact_user_id')
+            ->where('contact_user_id', '!=', $bsuid)
+            ->exists();
+
+        if (!$another) {
+            return false;
+        }
+
+        return !$rows->where(function ($query) use ($bsuid, $phone) {
+            $query->where('contact_user_id', $bsuid);
+            if ($phone !== null) {
+                $query->orWhere('contact_phone', $phone);
+            }
+        })->exists();
     }
 
     /**

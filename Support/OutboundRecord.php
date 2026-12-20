@@ -99,14 +99,15 @@ class OutboundRecord
 
         try {
             return DB::transaction(function () use ($key, $accountId, $thread, $toPhone, $category, $attachmentId) {
-                return WhatsAppMessage::create([
+                // A phone in contact_phone, a BSUID unmarked in
+                // contact_user_id (#75): ReplyRecipient::columnsOf().
+                return WhatsAppMessage::create(ReplyRecipient::columnsOf($toPhone) + [
                     'wamid'           => $key,
                     'send_key'        => $key,
                     'account_id'      => $accountId,
                     'conversation_id' => $thread->conversation_id,
                     'thread_id'       => $thread->id,
                     'attachment_id'   => $attachmentId,
-                    'contact_phone'   => $toPhone,
                     'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
                     'category'        => $category,
                     'status'          => WhatsAppMessage::STATUS_SENDING,

@@ -211,6 +211,13 @@ class SendWhatsAppTemplate implements ShouldQueue
             return;
         }
 
+        // The account of the mailbox the conversation is in now, not the one
+        // the job was prepared with (#103): refused with one note when they
+        // differ. See OutboundGuard::refuseIfAccountChanged().
+        if (OutboundGuard::refuseIfAccountChanged($account, $thread, OutboundGuard::SUBJECT_TEMPLATE, $this->toPhone)) {
+            return;
+        }
+
         // #86: after PendingTemplate::CEILING an unanswered template stops
         // blocking another one, so a second agent may already have sent. A
         // queue that was stopped and resumes would then deliver both. A job

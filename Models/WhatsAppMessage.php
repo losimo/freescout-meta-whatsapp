@@ -148,7 +148,7 @@ class WhatsAppMessage extends Model
      */
     public static function windowExpired(int $conversationId, WhatsAppAccount $account): bool
     {
-        $last = static::lastInboundAt($conversationId);
+        $last = static::lastInboundAt($conversationId, $account->id);
 
         if (!$last) {
             return true;
@@ -166,12 +166,12 @@ class WhatsAppMessage extends Model
      * shares code or state with it, so the two can diverge, or either can
      * be removed, without touching the other.
      *
-     * Negative once the real window has closed. Null when the conversation
-     * has no inbound message on record.
+     * Negative once the real window has closed. Null when the account has
+     * no inbound message on record in the conversation.
      */
-    public static function realWindowRemainingMinutes(int $conversationId): ?int
+    public static function realWindowRemainingMinutes(int $conversationId, WhatsAppAccount $account): ?int
     {
-        $last = static::lastInboundAt($conversationId);
+        $last = static::lastInboundAt($conversationId, $account->id);
 
         if (!$last) {
             return null;
@@ -197,10 +197,16 @@ class WhatsAppMessage extends Model
      * consider the last inbound message: that disagreement would be
      * invisible and would show the agent one window while the guard applied
      * another.
+     *
+     * Per account since 3.9.0 (#103): Meta counts the window per business
+     * number and customer, so a message the customer sent to another of our
+     * numbers in the same conversation opens nothing for this one. The
+     * account is required on purpose; a default would let the next caller
+     * count the window of every account again.
      */
-    public static function lastInboundAt(int $conversationId): ?string
+    public static function lastInboundAt(int $conversationId, int $accountId): ?string
     {
-        $last = static::lastInbound($conversationId);
+        $last = static::lastInboundForWindow($conversationId, $accountId);
         if (!$last) {
             return null;
         }
@@ -235,10 +241,37 @@ class WhatsAppMessage extends Model
      */
     public static function lastInbound(int $conversationId)
     {
+        return static::orderedInbound($conversationId)->first();
+    }
+
+    /**
+     * The last message the customer sent to one account in this
+     * conversation, which is what the window counts (#103): Meta keeps one
+     * window per business number and customer. lastInbound() stays for the
+     * recipient and the identity, which ask about the whole conversation
+     * ("what the customer wrote is the fact", #76).
+     *
+     * No null default for the account, on purpose: the window of "any
+     * account" is the defect this method exists to remove.
+     */
+    public static function lastInboundForWindow(int $conversationId, int $accountId)
+    {
+        return static::orderedInbound($conversationId)
+            ->where('account_id', $accountId)
+            ->first();
+    }
+
+    /**
+     * The one ordering both last-inbound methods share, so the time and the
+     * row, and the recipient and the window, cannot disagree about which
+     * message came last. RegressionGuardsTest allows this ordered query here
+     * and nowhere else.
+     */
+    private static function orderedInbound(int $conversationId)
+    {
         return static::where('conversation_id', $conversationId)
             ->where('direction', static::DIRECTION_INBOUND)
             ->orderByDesc(\DB::raw('COALESCE(meta_sent_at, created_at)'))
-            ->orderByDesc('id')
-            ->first();
+            ->orderByDesc('id');
     }
 }

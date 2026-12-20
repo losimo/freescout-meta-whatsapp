@@ -157,6 +157,15 @@ class MetaErrorsTest extends TestCase
     // ------------------------------------------------------------ the lists
 
     /**
+     * Codes Meta documents outside its error code reference page, with where.
+     * Explicit and short on purpose: any other code missing from the
+     * reference must still fail the two tests below.
+     */
+    const NOT_IN_REFERENCE = [
+        '131062' => 'docs/referencia/meta-whatsapp-docs-2026-11-22/business-scoped-user-ids.md:710-711',
+    ];
+
+    /**
      * Every listed code is in Meta's error code reference. The reference is
      * Meta's text and is not published with the module, so the test is given
      * its path: METAWHATSAPP_META_ERROR_CODES, pointing at
@@ -174,6 +183,9 @@ class MetaErrorsTest extends TestCase
         $codes     = array_unique(array_merge(array_keys(MetaErrorCodes::ONE_RECIPIENT), MetaErrorCodes::TEMPORARY));
 
         foreach ($codes as $code) {
+            if (isset(self::NOT_IN_REFERENCE[(string) $code])) {
+                continue;
+            }
             $this->assertMatchesRegularExpression(
                 '/^\| `' . preg_quote((string) $code, '/') . '` \|/m',
                 $reference,
@@ -193,6 +205,9 @@ class MetaErrorsTest extends TestCase
         $reference = file_get_contents($path);
 
         foreach (array_keys(MetaErrorCodes::OWN_ADVICE) as $code) {
+            if (isset(self::NOT_IN_REFERENCE[(string) $code])) {
+                continue;
+            }
             $this->assertMatchesRegularExpression(
                 '/^\| `' . preg_quote((string) $code, '/') . '` \|/m',
                 $reference,
@@ -224,6 +239,21 @@ class MetaErrorsTest extends TestCase
             $this->assertTrue(MetaErrorCodes::isKnown($code), $code);
             $this->assertArrayHasKey($code, MetaErrorCodes::OWN_ADVICE);
         }
+    }
+
+    public function test_131062_gets_its_own_advice_and_the_administrator_is_still_told()
+    {
+        // Meta documents it in business-scoped-user-ids.md:710-711, not in the error code reference.
+        $this->assertSame(MetaErrorCodes::ADVICE_BSUID_UNSUPPORTED, MetaErrorCodes::advice('131062'));
+        $this->assertFalse(MetaErrorCodes::isOneRecipient('131062'), 'the cause is a template an administrator configured');
+        $this->assertTrue(MetaErrorCodes::isKnown('131062'));
+
+        $text = __('metawhatsapp::metawhatsapp.meta_error_advice_bsuid_unsupported');
+        $this->assertStringContainsString('WhatsApp ID', $text);
+        $this->assertStringContainsString('template of another type', $text);
+        $this->assertStringContainsString('administrator', $text);
+        $this->assertStringNotContainsString('bsuid:', $text);
+        $this->assertStringContainsString($text, MetaErrorCodes::noteAdvice('131062', null));
     }
 
     public function test_the_template_changed_advice_fits_the_banner_as_well_as_the_list()

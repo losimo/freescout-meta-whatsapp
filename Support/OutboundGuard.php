@@ -95,6 +95,63 @@ class OutboundGuard
     }
 
     /**
+     * Refuses, with one note, a send whose account is not the account of the
+     * mailbox the conversation is in now. Returns true when the caller must
+     * stop (#103, point 1; option A of the 3.9.0 review).
+     *
+     * A job carries the account it was prepared with, and handle() runs
+     * later: after the core's undo delay, after a stopped worker resumes, or
+     * months later from failed_jobs. The conversation can be moved to another
+     * mailbox in between, and a job queued by 3.8.0 can hold another account
+     * from the start, because the 3.8.0 template send took the account of any
+     * message row of the conversation. Every other sender asks
+     * ConversationAccount::sending(), so a job that sent from its own account
+     * regardless would reach the customer from a channel the conversation no
+     * longer belongs to. A mailbox with no account now (an e-mail one, or one
+     * whose channel was deleted) does not coincide either and is refused the
+     * same way.
+     *
+     * It is asked after accountForSending() has returned an active account,
+     * so a missing or inactive job account keeps that method's note and this
+     * never runs: one note per refusal. Old and new jobs alike, with no
+     * property added to any of them.
+     *
+     * What is left behind follows refusalLeavesARow(): a reply or a file
+     * leaves the note alone, a template also leaves its failed row, which is
+     * what lets PendingTemplate see the template as finished so the agent can
+     * send it again at once. The callers ask after the erasure check, so the
+     * phone written into that row is one we still hold. Nothing is thrown,
+     * so the worker does not retry it and failed() never adds a note.
+     */
+    public static function refuseIfAccountChanged(WhatsAppAccount $account, Thread $thread, string $subject, string $toPhone): bool
+    {
+        $conversation = Conversation::find($thread->conversation_id);
+        if (!$conversation) {
+            return false;
+        }
+
+        $current = ConversationAccount::sending($conversation);
+        if ($current && (int) $current->id === (int) $account->id) {
+            return false;
+        }
+
+        Log::error('[MetaWhatsApp] Nothing sent: the conversation\'s mailbox is not on the account this send was prepared with', [
+            'account_id'         => $account->id,
+            'mailbox_account_id' => $current ? $current->id : null,
+            'thread_id'          => $thread->id,
+            'subject'            => $subject,
+        ]);
+
+        if (self::refusalLeavesARow($account->id, $subject)) {
+            OutboundFailure::record($account->id, $thread, OutboundFailure::CODE_ACCOUNT_MISMATCH, $toPhone);
+        } else {
+            self::noteRefusal($thread, 'metawhatsapp::metawhatsapp.not_sent_account_mismatch');
+        }
+
+        return true;
+    }
+
+    /**
      * Which sentence this refusal gets.
      *
      * Missing and inactive are not the same thing. A channel that is gone
@@ -183,14 +240,28 @@ class OutboundGuard
      * resolveModuleConversation() read the phone from in the first place,
      * so at the moment a job is queued this is true by construction, and
      * the only thing that makes it false is an erasure.
+     *
+     * **It covers business-scoped IDs too (#75), and keeps its name** because
+     * three jobs and the guards in RegressionGuardsTest call it by it. A job
+     * that carries a BSUID (ReplyRecipient's mark, read only by
+     * ReplyRecipient::recipientOf()) is asked about the BSUID, unmarked: a
+     * row of ours holding it in `contact_user_id`, or a customer channel 104
+     * (WhatsAppAccount::CHANNEL_BSUID) with it, the two places the erasure
+     * screen clears (PersonalDataErasure). Before this a BSUID was looked for
+     * as a phone, never found, and every send to one was refused with the
+     * erasure note. A mark with nothing after it holds nobody.
      */
     public static function stillHoldsPhone(string $toPhone): bool
     {
-        if ($toPhone === '') {
+        $recipient = ReplyRecipient::recipientOf($toPhone);
+        if ($recipient['value'] === '') {
             return false;
         }
 
-        if (WhatsAppMessage::where('contact_phone', $toPhone)->exists()) {
+        $bsuid  = $recipient['type'] === ReplyRecipient::TYPE_BSUID;
+        $column = $bsuid ? 'contact_user_id' : 'contact_phone';
+
+        if (WhatsAppMessage::where($column, $recipient['value'])->exists()) {
             return true;
         }
 
@@ -198,8 +269,8 @@ class OutboundGuard
         // Erasure is global: it clears a person everywhere at once, so the
         // question has to be global too. Scoping it is what would start
         // refusing legitimate sends.
-        return CustomerChannel::where('channel', WhatsAppAccount::CHANNEL)
-            ->where('channel_id', $toPhone)
+        return CustomerChannel::where('channel', $bsuid ? WhatsAppAccount::CHANNEL_BSUID : WhatsAppAccount::CHANNEL)
+            ->where('channel_id', $recipient['value'])
             ->exists();
     }
 

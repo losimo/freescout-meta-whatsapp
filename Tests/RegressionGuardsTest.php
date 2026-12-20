@@ -434,6 +434,32 @@ class RegressionGuardsTest extends TestCase
     }
 
     /**
+     * #103, point 1: a queued send goes out only from the account of the
+     * mailbox the conversation is in now. The comparison lives in
+     * OutboundGuard::refuseIfAccountChanged() and each job asks it once; a
+     * job that grows its own copy, or reads the mailbox's account itself, is
+     * the #18/#25/#28/#29 shape again, where fixing one job left the others.
+     */
+    public function test_every_outbound_job_delegates_the_mailbox_account_check()
+    {
+        foreach (self::JOB_FILES as $file) {
+            $code = $this->sourceWithoutComments(file_get_contents($file));
+
+            $this->assertSame(
+                1,
+                substr_count($code, 'OutboundGuard::refuseIfAccountChanged('),
+                basename($file) . ': does not ask OutboundGuard::refuseIfAccountChanged() exactly once (#103)'
+            );
+
+            $this->assertDoesNotMatchRegularExpression(
+                '/ConversationAccount::|mailbox_id/',
+                $code,
+                basename($file) . ': compares the mailbox\'s account itself instead of delegating it (#103)'
+            );
+        }
+    }
+
+    /**
      * Issue #30: the account form created the mailbox and then called
      * createPublicFolders() itself, unaware that the core MailboxObserver
      * already runs it on the `created` model event, so every mailbox the
@@ -631,6 +657,47 @@ class RegressionGuardsTest extends TestCase
             $offenders,
             "a thread's user_id is the conversation's assignee, nothing else: " . implode(' | ', $offenders)
         );
+    }
+
+    /**
+     * #103, point 1: Meta counts the window per business number, so every
+     * window question carries the sending account and none can be asked
+     * without it. A null default would let the next caller forget it and
+     * get the last inbound of any account, which is the defect itself.
+     */
+    public function test_no_window_question_can_be_asked_without_an_account()
+    {
+        $expected = [
+            'windowExpired'              => WhatsAppAccount::class,
+            'realWindowRemainingMinutes' => WhatsAppAccount::class,
+            'lastInboundAt'              => 'int',
+            'lastInboundForWindow'       => 'int',
+        ];
+
+        foreach ($expected as $method => $type) {
+            $params = (new \ReflectionMethod(WhatsAppMessage::class, $method))->getParameters();
+
+            $this->assertCount(2, $params, $method . '() must take the conversation and the account');
+            $this->assertFalse(
+                $params[1]->isOptional(),
+                $method . '() lets the account be left out, so a caller can count the window of every account'
+            );
+            $this->assertFalse($params[1]->allowsNull(), $method . '() accepts a null account');
+            $this->assertSame(
+                $type,
+                $params[1]->hasType() ? $params[1]->getType()->getName() : null,
+                $method . '() takes the account as the wrong type'
+            );
+        }
+
+        $model = file_get_contents(__DIR__ . '/../Models/WhatsAppMessage.php');
+        foreach (['windowExpired', 'realWindowRemainingMinutes'] as $clock) {
+            $this->assertStringContainsString(
+                'lastInboundAt($conversationId, $account->id)',
+                $this->methodBody($model, $clock),
+                $clock . '() must count the last inbound of the account it was given'
+            );
+        }
     }
 
     /**
@@ -940,16 +1007,30 @@ class RegressionGuardsTest extends TestCase
      */
     public function test_one_rule_decides_which_inbound_message_is_the_last()
     {
+        // Models/ too since 3.9.0 (#103): the window asks for the last
+        // inbound of one account and the recipient for the last of any, and
+        // both must come from the one ordered query in the model, so the
+        // shared helper is the only place allowed to write it.
         $files = array_merge(
             glob(__DIR__ . '/../Jobs/*.php') ?: [],
             glob(__DIR__ . '/../Support/*.php') ?: [],
             glob(__DIR__ . '/../Http/Controllers/*.php') ?: [],
-            glob(__DIR__ . '/../Providers/*.php') ?: []
+            glob(__DIR__ . '/../Providers/*.php') ?: [],
+            glob(__DIR__ . '/../Models/*.php') ?: []
         );
 
         $seen = 0;
         foreach ($files as $file) {
             $source = file_get_contents($file);
+            if (basename($file) === 'WhatsAppMessage.php') {
+                $helper = $this->methodBody($source, 'orderedInbound');
+                $this->assertStringContainsString(
+                    "COALESCE(meta_sent_at, created_at)",
+                    $helper,
+                    'the shared helper no longer holds the ordering both last-inbound methods rely on'
+                );
+                $source = str_replace($helper, '', $source);
+            }
             $offset = 0;
 
             while (($at = strpos($source, "where('direction'", $offset)) !== false) {
@@ -2104,6 +2185,66 @@ class RegressionGuardsTest extends TestCase
 
         $recipient = $this->sourceWithoutComments(file_get_contents($root . '/Support/ReplyRecipient.php'));
         $this->assertStringContainsString('self::choose(', $this->methodBody($recipient, 'forTemplate'), 'forTemplate() no longer goes through the reply\'s rule');
+    }
+
+    /**
+     * #75, 3.9.0. A BSUID travels in `to` with a mark in front, and the
+     * mark is read in one place, ReplyRecipient::recipientOf(). The module
+     * tells a phone from an ID by where it was stored, never by how it looks
+     * (the US.34611222333 incident), so a second file that reads or writes
+     * the mark itself is a second rule about what a recipient is, the shape
+     * #18, #25, #28 and #29 paid for. Code only, comments aside, case
+     * ignored, the whole tree walked, views and language files included.
+     */
+    public function test_the_bsuid_mark_is_written_and_read_only_in_reply_recipient()
+    {
+        $root    = realpath(__DIR__ . '/..');
+        $holders = [];
+        foreach ($this->allModuleSourceFiles() as $path) {
+            $count = substr_count(strtolower($this->sourceWithoutComments(file_get_contents($path))), 'bsuid:');
+            if ($count > 0) {
+                $holders[substr($path, strlen($root) + 1)] = $count;
+            }
+        }
+
+        $this->assertSame(
+            ['Support/ReplyRecipient.php' => 1],
+            $holders,
+            'the bsuid: mark is written or read outside ReplyRecipient\'s one constant'
+        );
+    }
+
+    /**
+     * #75, 3.9.0. The resolver's result changed its key from `phone` to
+     * `to`, because it may now be a marked BSUID. A caller still reading
+     * `['phone']` would get null and refuse every reply, or a caller that
+     * kept a fallback could treat a marked value as a number. Every file
+     * that asks the resolver reads `to`, and no `['phone']` is left in it.
+     */
+    public function test_no_caller_reads_the_resolvers_phone_key()
+    {
+        $root    = realpath(__DIR__ . '/..');
+        $callers = [];
+        foreach ($this->allModuleSourceFiles() as $path) {
+            $code = $this->sourceWithoutComments(file_get_contents($path));
+            if (strpos($code, 'ReplyRecipient::choose(') === false && strpos($code, 'ReplyRecipient::forTemplate(') === false) {
+                continue;
+            }
+            $file      = substr($path, strlen($root) + 1);
+            $callers[] = $file;
+            $this->assertDoesNotMatchRegularExpression('/\[\s*[\'"]phone[\'"]\s*\]/', $code, $file . ' reads the resolver\'s old phone key');
+            $this->assertMatchesRegularExpression('/\[\s*[\'"]to[\'"]\s*\]/', $code, $file . ' asks the resolver and never reads its to key');
+        }
+
+        sort($callers);
+        $this->assertSame(
+            ['Http/Controllers/MetaWhatsAppController.php', 'Providers/MetaWhatsAppServiceProvider.php', 'Support/WindowState.php'],
+            $callers,
+            'the resolver has a caller this guard was not written for: check it reads to'
+        );
+
+        $recipient = $this->sourceWithoutComments(file_get_contents($root . '/Support/ReplyRecipient.php'));
+        $this->assertDoesNotMatchRegularExpression('/[\'"]phone[\'"]\s*=>/', $recipient, 'ReplyRecipient returns a phone key again');
     }
 
     /**

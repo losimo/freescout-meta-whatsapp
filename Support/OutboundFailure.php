@@ -49,6 +49,13 @@ class OutboundFailure
     const CODE_WAITED_TOO_LONG = 'waited_too_long';
 
     /**
+     * The error code a template job records when the conversation's mailbox
+     * account is not the one the job was prepared with (#103), from
+     * OutboundGuard::refuseIfAccountChanged(). Within the 20 characters.
+     */
+    const CODE_ACCOUNT_MISMATCH = 'account_mismatch';
+
+    /**
      * The server-side line for that failure, in one copy for the three jobs.
      * Ids only: nothing of the ciphertext or the exception is logged.
      */
@@ -90,11 +97,13 @@ class OutboundFailure
         // firstOrCreate and not create: the synthetic wamid is UNIQUE and
         // this can be reached twice for the same send, for instance on a
         // worker retry. With create the second one died on a duplicate key.
-        $values = [
+        //
+        // The recipient as OutboundRecord::begin() stores it (#75): a phone in
+        // contact_phone, a BSUID unmarked in contact_user_id.
+        $values = ReplyRecipient::columnsOf($toPhone) + [
             'account_id'      => $accountId,
             'conversation_id' => $thread->conversation_id,
             'thread_id'       => $thread->id,
-            'contact_phone'   => $toPhone,
             'direction'       => WhatsAppMessage::DIRECTION_OUTBOUND,
             'status'          => WhatsAppMessage::STATUS_FAILED,
             'error_code'      => substr($errorCode, 0, 20),
@@ -109,9 +118,11 @@ class OutboundFailure
         // readers in OutboundRecord count rows.
         $pending = OutboundRecord::pending($thread->id, $attachmentId);
         if ($pending) {
-            // Erased while in flight: the phone stays off the row.
+            // Erased while in flight: the identity stays off the row, the
+            // phone and the BSUID both (#75). The erasure has already nulled
+            // them on this row, and leaving the keys out keeps them null.
             if (OutboundRecord::wasErased($pending)) {
-                unset($values['contact_phone']);
+                unset($values['contact_phone'], $values['contact_user_id']);
             }
             $pending->fill($values);
             $pending->wamid = self::syntheticWamid($thread, $attachmentId);
@@ -125,6 +136,17 @@ class OutboundFailure
             }
         } else {
             $wamid = self::syntheticWamid($thread, $attachmentId);
+
+            // Erased while in flight, with no row written before the send to
+            // say so: the callers ask OutboundGuard::stillHoldsPhone() before
+            // they get here, and an erasure can still land in between. A new
+            // row would write the identity back where the erasure screen has
+            // just reported it gone, so it is written without it (#75). The
+            // same question the callers asked, phone or BSUID alike.
+            if ($toPhone !== null && !OutboundGuard::stillHoldsPhone($toPhone)) {
+                $values['contact_phone']   = null;
+                $values['contact_user_id'] = null;
+            }
 
             // Two runs of one reply can both fail before begin() and both
             // miss on the lookup inside firstOrCreate; the second insert hits
@@ -227,6 +249,9 @@ class OutboundFailure
 
             case self::CODE_WAITED_TOO_LONG:
                 return ['not_sent_template_waited_too_long', []];
+
+            case self::CODE_ACCOUNT_MISMATCH:
+                return ['not_sent_account_mismatch', []];
 
             case 'transient':
                 return [$aboutOneFile ? 'not_sent_file_retries_exhausted' : 'not_sent_retries_exhausted', []];

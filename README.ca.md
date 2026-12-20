@@ -83,6 +83,22 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.9.0
+
+- **Ara es pot respondre els clients que escriuen només amb el seu identificador de WhatsApp** (#75). Un client que activa un nom d'usuari de WhatsApp pot deixar d'enviar el seu número de telèfon, i llavors el mòdul només en rep l'identificador d'àmbit de negoci. Fins ara el mòdul arxivava aquestes converses, però refusava la resposta i totes les plantilles. Ara la resposta, els seus fitxers i les plantilles van a aquest identificador, i l'agent no ha de fer res diferent. El número de telèfon continua tenint preferència: l'identificador es fa servir quan l'últim missatge del client va arribar sense número, i s'agafa d'aquell missatge, mai de la fitxa del client.
+- **Un missatge d'un altre identificador de WhatsApp obre la seva pròpia conversa** (#75). Si dues persones de la mateixa fitxa de client escriuen amb identificadors diferents, el missatge d'una ja no entra a la conversa de l'altra, perquè la resposta no arribi a qui no toca. Funciona com ja ho feia un missatge d'un altre número de telèfon, i la mateixa persona, o l'historial d'abans dels identificadors, continua entrant com sempre.
+- **Quan Meta no accepta un identificador de WhatsApp per a un missatge** (error `131062`), la nota de l'agent ho diu i li proposa enviar una plantilla d'un altre tipus o avisar l'administrador, que també en rep el registre d'error.
+- **Les plantilles, l'avís de finestra caducada i el compte enrere fan servir el canal de la bústia** (#103). Les respostes ja sortien del canal de WhatsApp de la bústia on és la conversa, però les plantilles, l'avís i el rellotge agafaven el canal de qualsevol missatge de la conversa, i després de moure-la entre bústies de dos canals podien no coincidir amb la resposta. Ara tots els enviaments surten del canal de la bústia, i la finestra de 24 hores es compta amb l'últim missatge del client a aquell canal, com fa Meta.
+- **Un enviament que encara és a la cua quan la conversa es mou no surt de l'antic canal** (#103). Si una resposta, un fitxer o una plantilla encara és a la cua quan la conversa passa a la bústia d'un altre canal, o a una bústia sense canal, no s'envia res i la nota demana a l'agent que el torni a enviar. Passa el mateix amb un enviament posat a la cua per la 3.8.0 des d'un canal que no és el de la bústia. Una plantilla enviada des d'un avís obert abans del moviment, i després de l'actualització, es refusa amb un missatge que demana tornar a carregar la conversa.
+- **Els textos d'una conversa sense ningú a qui enviar ara anomenen l'identificador de WhatsApp a més del número de telèfon**, perquè un identificador també compta com a destinatari.
+- **Un enviament a un identificador de WhatsApp es desa com un enviament a un número**: l'identificador va on el busca la pantalla del dret de supressió, i un contacte esborrat mentre l'enviament espera a la cua no rep res, igual que amb els números de telèfon.
+
+Una cosa que potser notareu: després de moure una conversa entre bústies de dos canals, el compte enrere pot mostrar menys temps, o la finestra tancada, perquè ara només compta els missatges del client al canal nou. Si el client no ha escrit mai a aquell canal, allà la finestra és tancada: envieu-li una plantilla.
+
+Tots dos canvis segueixen propostes de [@MarkoD](https://github.com/MarkoD) a la #75 i la #103.
+
+No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.255 i 1.8.256, sobre MySQL 8.
+
 ## Novetats a la v3.8.0
 
 - **Les notes i els textos desats s'escriuen en l'idioma de la instal·lació** (#90), el que es tria a la configuració general del FreeScout. Abans seguien l'idioma del procés de la cua o de la petició de l'agent, i la feina de notificacions del FreeScout deixa el procés en l'idioma de l'últim destinatari, de manera que una mateixa instal·lació podia tenir notes en diversos idiomes. Afecta les notes del mòdul, inclosa la que s'escriu quan un agent canvia el client, els textos que desa el webhook (l'assumpte d'una conversa nova, els textos que substitueixen fitxers i contactes compartits, les reaccions i semblants) i el nom d'un contacte esborrat. El que es mostra a la pantalla continua seguint l'idioma de cada persona, i els textos ja desats es queden en el seu.
@@ -121,24 +137,6 @@ Una cosa que potser notareu: els agents veuran més refusos que abans, també en
 Ho va reportar [@MarkoD](https://github.com/MarkoD) a les #76, #92, #103, #98, #91 i #77.
 
 No cal configurar res, hi ha un canvi a la base de dades que només afegeix una columna i el seu índex únic (el FreeScout l'aplica en actualitzar), i el FreeScout mínim continua sent la 1.8.234. Provat fins al FreeScout 1.8.254, i amb `master`, sobre MySQL 8.
-
-## Novetats a la v3.7.0
-
-- **Una conversa on no ha entrat cap missatge es respon al número amb què està desada** (#76). Esborrar un canal treu el registre que el mòdul tenia dels seus missatges, i per això les converses antigues d'aquell canal no tenen cap missatge d'entrada on mirar. Si després un agent havia canviat el client, la resposta es refusava perquè el client nou tenia diversos números, o anava a l'únic número del client nou. Amb el FreeScout 1.8.253 o posterior, ara va al número amb què està desada la conversa.
-- **Canviar el client durant el temps de desfer ja no desvia la resposta** (#76). Quan l'últim missatge d'entrada no tenia número, la resposta seguia el número del client anterior. Ara va al número que va escriure l'últim cop o, en una conversa on no ha entrat res, al número amb què està desada. Si no hi ha ni l'un ni l'altre, no s'envia, i la nota de l'agent diu que s'ha canviat el client i demana que la torni a enviar.
-- **«Canvia client» tria el número de la mateixa manera que la resposta** (#76). Quan l'últim missatge d'entrada només porta un identificador de WhatsApp, el canvi mou només aquest identificador, ja no el número d'un missatge anterior, i amb el FreeScout 1.8.253 o posterior buida el número amb què està desada la conversa en lloc de deixar-hi l'anterior. Si torneu a canviar el client, l'identificador torna, però aquell número queda buit. Un últim missatge sense número ni identificador, com després d'una petició de supressió, no mou res.
-- **Una plantilla va al número on aniria una resposta** (#76), tant des de l'avís de finestra caducada com des de la llista de plantilles. Abans anava al número més recent registrat a la conversa, encara que l'últim missatge d'entrada només portés un identificador de WhatsApp i el client s'hagués canviat després. Quan la fitxa del client té diversos números i la conversa no diu quin, la plantilla no s'envia i l'avís explica per què.
-- **Quan el selector refusa un valor, diu quin camp i per què** (#92): massa llarg, amb el màxim, o amb caràcters que no es poden enviar. En tornar el formulari, el camp queda marcat i el motiu s'hi escriu a sota amb l'etiqueta que mostra el selector, com «Botó: Track order», de manera que dos botons d'enllaç es poden distingir.
-- **Una plantilla que el selector no pot enviar diu quina part ho impedeix amb paraules entenedores** (#92), com un botó «Copiar codi» o un carrusel, en lloc del nom intern de Meta. Els administradors veuen el nom de Meta en passar-hi el punter.
-- Una variable amb un zero al davant, com `{{01}}`, i una capçalera o un enllaç amb un text fix que ja omple el límit de Meta surten amb el motiu i sense botó d'enviar (#101). Abans el selector hi oferia un camp.
-- Quan Meta refusa una plantilla amb un d'aquests cinc errors de plantilla (132000, 132001, 132012, 132015, 132016), l'agent llegeix que la plantilla pot haver canviat al WhatsApp Manager des que es va oferir, que l'ha d'enviar des de la llista de plantilles tal com és ara, i que si ja no hi és cal una altra plantilla (#83). L'administrador continua rebent el registre de l'error.
-- Després del primer enviament d'una plantilla, tots els formularis de plantilla de la pàgina esperen, no només el que s'ha clicat (#91).
-
-Una cosa que potser notareu: quan l'últim missatge d'entrada d'una conversa només porta un identificador de WhatsApp i el client s'ha canviat durant el temps de desfer, la resposta ara es refusa amb aquella nota en lloc d'anar al número del client anterior.
-
-La major part ho va reportar [@MarkoD](https://github.com/MarkoD) a les #76, #83, #91, #92 i #101, i també va proposar la nota sobre la Marketing Messages API de l'apartat [A Meta](#a-meta) (#100).
-
-No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat fins al FreeScout 1.8.254, i amb `master`.
 
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
@@ -298,6 +296,8 @@ El nom de perfil de Meta no es fa servir a posta. Sovint són inicials o un sobr
 
 La Meta Cloud API només permet enviar missatges lliures dins de les 24 hores posteriors a l'últim missatge del client.
 
+Tots els enviaments, siguin respostes, fitxers o plantilles, surten del canal de WhatsApp de la bústia on és ara la conversa, i des de la v3.9.0 la finestra es compta des de l'últim missatge del client a aquell canal, com la compta Meta.
+
 Si s'intenta respondre fora de finestra:
 
 - Meta retorna l'error `131047`.
@@ -373,7 +373,7 @@ El core està afegint els seus propis controls per a la mateixa casella. `APP_CH
 Aquestes limitacions són conegudes i acceptades dins l'abast actual de funcionalitats:
 
 - Els tipus de missatge diferents de text, multimèdia (incl. stickers), botó, ubicació, reacció i contactes (p. ex. `order`, respostes de llista `interactive`, o qualsevol cosa que Meta entregui com a `unsupported`) no es poden representar. Des de la v3.0.0 ja no es descarten: el missatge arriba a la conversa com una entrada **Missatge no compatible**, amb el tipus quan Meta l'anomena, i compta per a la finestra de 24 hores com qualsevol altre. Apareix on hi aniria el missatge del client, perquè és això el que és, així que també reobre una conversa tancada i avisa l'agent assignat. El que ha enviat de debò només es veu al WhatsApp. Els avisos *sobre* un missatge (esborrar-lo, editar-lo, fixar-lo) no es mostren ni reobren res.
-- Un client que escriu amb un **nom d'usuari** de WhatsApp i sense telèfon disponible queda arxivat correctament, però **no se li pot respondre**: aquest mòdul envia només per número de telèfon. La resposta es refusa amb una nota visible a la conversa. Meta documenta l'enviament a un identificador d'àmbit de negoci; aquest mòdul encara no ho implementa.
+- Un client que escriu amb un **nom d'usuari** de WhatsApp i sense telèfon disponible queda arxivat correctament, i des de la v3.9.0 les respostes, els fitxers i les plantilles van al seu identificador d'àmbit de negoci. Meta no accepta aquest identificador per a tots els tipus de missatge: quan en refusa un amb l'error `131062`, la nota de l'agent proposa enviar una plantilla d'un altre tipus o avisar un administrador.
 - La descàrrega de multimèdia entrant no té validació de mida pròpia del mòdul més enllà de la que Meta ja aplica abans d'entregar el webhook.
 - No hi ha vista de galeria o carrusel per a imatges/vídeos — cada adjunt apareix com una fila/miniatura independent, igual que qualsevol altre adjunt de FreeScout.
 - Fins a 5 plantilles configurades estàticament per compte, o qualsevol plantilla APPROVED obtinguda en viu via el selector dinàmic (variables del cos amb nom i posicionals, una variable de text a la capçalera i variables de botons d'URL; una plantilla que el selector no pot omplir surt a la llista amb el motiu i no s'hi pot enviar); sense sincronització/cache automàtica de la llista estàtica des del catàleg de Meta.

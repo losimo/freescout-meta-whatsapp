@@ -5,6 +5,7 @@ namespace Modules\MetaWhatsApp\Providers;
 use Illuminate\Support\ServiceProvider;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
+use Modules\MetaWhatsApp\Support\ConversationAccount;
 use Modules\MetaWhatsApp\Support\DatabaseErrors;
 use Modules\MetaWhatsApp\Support\IdentityChangeAudit;
 
@@ -286,7 +287,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         // same tested static methods below; only the account lookup itself
         // is shared, via windowClockAccountFor().
         \Eventy::addAction('conversation.after_subject', DatabaseErrors::hook('conversation.after_subject', function ($conversation, $mailbox) {
-            $account = $this->windowClockAccountFor($conversation);
+            $account = $this->windowClockAccountFor($conversation, $mailbox);
             if (!$account) {
                 return;
             }
@@ -299,7 +300,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
         }), 20, 2);
 
         \Eventy::addAction('conversation.after_subject_block', DatabaseErrors::hook('conversation.after_subject_block', function ($conversation, $mailbox) {
-            $account = $this->windowClockAccountFor($conversation);
+            $account = $this->windowClockAccountFor($conversation, $mailbox);
             if (!$account) {
                 return;
             }
@@ -358,8 +359,11 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             // The channel first, so a conversation keeps its previews after
             // its channel is deleted and its message rows go with it; the row
             // for the ones from before v3.0.0, which have no channel stamped.
+            // Any row counts, also one of an account deleted since: the
+            // preview follows "has module rows" and not the sending account
+            // (#103, accepted 20-12).
             if (!$conversation
-                || ((int) $conversation->channel !== WhatsAppAccount::CHANNEL && !$this->windowClockAccountFor($conversation))
+                || ((int) $conversation->channel !== WhatsAppAccount::CHANNEL && !$this->hasModuleRows($conversation))
             ) {
                 return;
             }
@@ -372,20 +376,39 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Shared account lookup for the two window-clock hooks above: finds
-     * the WhatsApp account tied to this conversation, or null when the
-     * conversation isn't the module's (no meta_whatsapp_messages row).
+     * Shared account lookup for the two window-clock hooks above: the
+     * account that sends for this conversation (the current mailbox's,
+     * ConversationAccount::sending(), #103), or null when the conversation
+     * isn't the module's (no meta_whatsapp_messages row) or its mailbox has
+     * no account. The controller's resolveModuleConversation() asks the same
+     * two questions, so the clock, the banner, the picker and the POST agree.
      */
-    private function windowClockAccountFor($conversation): ?WhatsAppAccount
+    private function windowClockAccountFor($conversation, $mailbox): ?WhatsAppAccount
     {
-        return $this->remembered('window-clock-account:' . $conversation->id, function () use ($conversation) {
-            $accountId = WhatsAppMessage::where('conversation_id', $conversation->id)
-                ->value('account_id');
-            if (!$accountId) {
-                return null;
-            }
+        if (!$this->hasModuleRows($conversation)) {
+            return null;
+        }
 
-            return WhatsAppAccount::find($accountId);
+        // The core hands these hooks the conversation's mailbox
+        // (ConversationsController::view(): $mailbox = $conversation->mailbox),
+        // so this is ConversationAccount::sending(), asked once per page
+        // together with the page's own account lookup.
+        return $this->mailboxAccount(($mailbox && $mailbox->id) ? $mailbox->id : $conversation->mailbox_id);
+    }
+
+    /** ConversationAccount::forMailbox(), remembered for the request (#54). */
+    private function mailboxAccount($mailboxId): ?WhatsAppAccount
+    {
+        return $this->remembered('mailbox-account:' . (int) $mailboxId, function () use ($mailboxId) {
+            return ConversationAccount::forMailbox($mailboxId);
+        });
+    }
+
+    /** ConversationAccount::hasModuleRows(), remembered for the request. */
+    private function hasModuleRows($conversation): bool
+    {
+        return $this->remembered('module-rows:' . $conversation->id, function () use ($conversation) {
+            return ConversationAccount::hasModuleRows($conversation);
         });
     }
 
@@ -486,7 +509,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             return null;
         }
 
-        return WhatsAppAccount::where('mailbox_id', $mailboxId)->first();
+        return $this->mailboxAccount($mailboxId);
     }
 
     /**
@@ -816,7 +839,7 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             return;
         }
 
-        $account = WhatsAppAccount::where('mailbox_id', $current->mailbox_id)->first();
+        $account = ConversationAccount::sending($current);
         if (!$account) {
             // A mailbox with no channel. A conversation stamped with our
             // channel is ours whose channel an administrator deleted: the
@@ -896,25 +919,22 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             return;
         }
 
-        // Which number the reply goes to (#76): the rule is ReplyRecipient's
-        // and only there. It gets the conversation as it is now and the
+        // Where the reply goes (#76, #75): the rule is ReplyRecipient's and
+        // only there. It gets the conversation as it is now and the
         // customer the queued copy named, so a customer changed during the
         // undo delay is seen instead of followed to a number of the
-        // previous card.
+        // previous card. $phone is a number or a marked business-scoped ID
+        // (ReplyRecipient::recipientOf()), handed to the jobs as it is.
         $recipient = \Modules\MetaWhatsApp\Support\ReplyRecipient::choose(
             $current,
             $conversation->customer_id !== null ? (int) $conversation->customer_id : null
         );
-        $phone   = $recipient['phone'];
+        $phone   = $recipient['to'];
         $refusal = $recipient['refusal'];
 
         if ($refusal !== null) {
             if ($refusal === \Modules\MetaWhatsApp\Support\ReplyRecipient::SEVERAL_NUMBERS) {
                 \Log::error('[MetaWhatsApp] Reply not sent: the customer has several WhatsApp numbers and the conversation has no inbound message to choose one', [
-                    'conversation_id' => $current->id,
-                ]);
-            } elseif ($refusal === \Modules\MetaWhatsApp\Support\ReplyRecipient::ID_ONLY) {
-                \Log::error('[MetaWhatsApp] Reply not sent: the last inbound message carries a business-scoped ID only', [
                     'conversation_id' => $current->id,
                 ]);
             } elseif ($refusal === \Modules\MetaWhatsApp\Support\ReplyRecipient::CUSTOMER_CHANGED) {

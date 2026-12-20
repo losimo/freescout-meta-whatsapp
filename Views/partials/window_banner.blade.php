@@ -86,6 +86,10 @@
                 {{ csrf_field() }}
                 <input type="hidden" name="template_id" value="{{ $template['id'] }}">
                 <input type="hidden" name="template_language" value="{{ $template['language'] }}">
+                {{-- The account these templates are offered from (#103): the
+                     POST refuses if the conversation has moved to another
+                     channel's mailbox since this page was rendered. --}}
+                <input type="hidden" name="account_id" value="{{ $account->id }}">
                 <button type="submit" class="btn btn-default btn-sm"@if ($pending) disabled @endif>
                     <i class="glyphicon glyphicon-send"></i>
                     {{ __('metawhatsapp::metawhatsapp.send_template_button', ['name' => $template['display_name']]) }}
@@ -97,13 +101,11 @@
              (3.7.0 review of #76): a send would be refused, so none is
              offered and this says why. --}}
         <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_several_numbers_notice') }}</p>
-    @elseif (!empty($idOnly))
-        {{-- The last inbound message came with an ID only (#113): a send
-             would be refused, so none is offered and this says why. --}}
-        <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_id_only_notice') }}</p>
     @elseif (!$phone)
-        {{-- No number could be found for the conversation (any reason but
-             the several-numbers and ID-only cases above). --}}
+        {{-- No recipient could be found for the conversation, neither a
+             number nor a business-scoped ID (any reason but the
+             several-numbers case above). $phone is ReplyRecipient's `to`
+             and is only asked whether it is set. --}}
         <p style="margin-top: 8px;">{{ __('metawhatsapp::metawhatsapp.template_no_phone_notice') }}</p>
     @else
         {{-- Sense plantilla configurada. Mateix criteri: només enllaça qui

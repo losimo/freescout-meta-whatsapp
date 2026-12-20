@@ -72,7 +72,7 @@ class ReplyRecipientTest extends TestCase
         $conversation = $this->conversation($account, $this->customer([self::PHONE]));
 
         $this->assertSame(
-            ['phone' => null, 'refusal' => 'metawhatsapp::metawhatsapp.not_sent_customer_changed'],
+            ['to' => null, 'refusal' => 'metawhatsapp::metawhatsapp.not_sent_customer_changed'],
             ReplyRecipient::choose(Conversation::find($conversation->id), null)
         );
     }
@@ -83,7 +83,7 @@ class ReplyRecipientTest extends TestCase
         $conversation = $this->conversation($account, null);
 
         $this->assertSame(
-            ['phone' => null, 'refusal' => 'metawhatsapp::metawhatsapp.not_sent_no_phone'],
+            ['to' => null, 'refusal' => 'metawhatsapp::metawhatsapp.not_sent_no_phone'],
             ReplyRecipient::choose(Conversation::find($conversation->id), null)
         );
     }
