@@ -152,6 +152,7 @@ return [
     'app_id_help'                 => 'Opcional. És al costat de l\'App secret, a la mateixa pantalla de Meta. Amb això el mòdul us pot dir quan caduca el testimoni d\'accés, en comptes que ho descobriu quan un missatge deixi de sortir.',
     'token_invalid_warning'       => 'Meta diu que aquest testimoni d\'accés ja no és vàlid. El canal s\'ha desat, però no s\'entregarà res fins que el substituïu.',
     'token_missing_scopes_warning' => 'A aquest testimoni d\'accés li falten permisos: :scopes. Els enviaments fallaran fins que es concedeixin a Meta.',
+    'token_waba_unreachable_warning' => 'Meta no pot obrir el compte de missatgeria :waba amb aquest testimoni d\'accés, i els enviaments poden fallar. Comproveu que l\'ID del compte de missatgeria és correcte, que el testimoni té el permís whatsapp_business_management i que, a Meta Business Settings, a System users i Assign assets, l\'usuari de sistema té aquest compte de missatgeria i el compte de WhatsApp. Després obriu aquest canal i premeu Subscriure webhook.',
     'token_check_failed_warning'  => 'No s\'ha pogut comprovar el testimoni d\'accés amb Meta: :message. Comproveu l\'App ID i l\'App Secret.',
     'credentials_broken_title'    => 'Les credencials no es poden desxifrar',
     'credentials_broken_detail'   => 'No és un error de Meta ni de xarxa, i no es resol reintentant-ho. L\'APP_KEY del FreeScout ha canviat des que es van desar. Torneu a introduir el testimoni i el secret a sota.',
@@ -365,6 +366,7 @@ return [
     // #67 and #62: what an agent is told about a Meta error, and the
     // administrator's record of them.
     'meta_error_area_template' => 'És un problema de la plantilla.',
+    'meta_error_area_permission' => 'Sembla un problema de permisos: un administrador hauria de comprovar a Meta Business Settings que l\'usuari de sistema del testimoni d\'accés té aquesta app i accés tant al compte de WhatsApp com al compte de missatgeria.',
     'meta_error_area_number' => 'És un problema del número de WhatsApp o del seu registre.',
     'meta_error_details' => 'Meta diu: «:details»',
     'meta_error_advice_template' => 'Han passat més de 24 hores des que el client va escriure per última vegada: envieu-li una plantilla.',

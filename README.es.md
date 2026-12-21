@@ -84,6 +84,16 @@ Queda fuera de alcance:
 - Chatbots, automatizaciones avanzadas o integraciones multicanal compartidas.
 - Vincular un número por el protocolo no oficial de dispositivo acompañante de WhatsApp Web, como hacen algunos clientes de escritorio. No necesita aprobación de la Cloud API, que es justo lo que lo hace tentador, y queda fuera de alcance a propósito: el protocolo está hecho por ingeniería inversa, Meta puede romperlo cuando quiera, y usarlo puede acabar con el número suspendido. En una cuenta personal esa es la apuesta de quien la asume. En la línea de atención de una empresa, una suspensión detiene todas las conversaciones a la vez, así que el módulo no va a correr ese riesgo en su nombre.
 
+## Novedades en la v3.10.0
+
+- **Al guardar un canal, el módulo avisa si el token de acceso no puede abrir la cuenta de mensajes** (#118). Meta divide la antigua cuenta de WhatsApp Business en una WhatsApp account y una cuenta de mensajes, y el usuario del sistema del token necesita acceso a las dos. Sin la cuenta de mensajes, los envíos fallan con `(#10) Viewer cannot access the provided Paid Message Account`. Ahora, al guardar un canal, el módulo pide a Meta los números de esa cuenta de mensajes con el token del canal. Si Meta se niega, por falta de acceso o porque el ID no existe, un aviso dice que compruebes el ID de la cuenta de mensajes y qué hay que asignar en Business Settings, y que después abras el canal y pulses Suscribir webhook. No necesita el App ID. Si no se puede contactar con Meta, este aviso no aparece.
+- **Los errores de permisos de Meta dicen dónde mirar** (#118). Con los códigos de permisos de Meta (`3`, `10` y del `200` al `299`), la nota del agente ahora añade que un administrador debería comprobar que el usuario del sistema del token tiene la app y acceso a las dos cuentas. Al agente se le sigue diciendo que no lo vuelva a enviar hasta que se arregle.
+- **El README explica las dos cuentas**: en la nota sobre el token, en una fila nueva de la tabla de problemas que no son del módulo y en la checklist para pasar a producción.
+
+Gracias a [@CoolR-Vasu](https://github.com/CoolR-Vasu), que con la #118 nos lo hizo ver.
+
+No hay nada que configurar ni cambios en la base de datos, y el suelo de FreeScout sigue en la 1.8.234. Probado en FreeScout 1.8.255 y 1.8.256, con MySQL 8.
+
 ## Novedades en la v3.9.0
 
 - **Ahora se puede responder a los clientes que escriben solo con su identificador de WhatsApp** (#75). Un cliente que activa un nombre de usuario de WhatsApp puede dejar de enviar su número de teléfono, y entonces el módulo solo recibe su identificador de ámbito de negocio. Hasta ahora el módulo archivaba esas conversaciones pero rechazaba la respuesta y todas las plantillas. Ahora la respuesta, sus archivos y las plantillas van a ese identificador, y el agente no tiene que hacer nada distinto. El número de teléfono sigue teniendo preferencia: el identificador se usa cuando el último mensaje del cliente llegó sin número, y se toma de ese mensaje, nunca de la ficha del cliente.
@@ -119,25 +129,6 @@ Una cosa que quizá notéis: un agente que tiene FreeScout en un idioma distinto
 Lo reportó [@MarkoD](https://github.com/MarkoD) en las #90, #95, #102, #87, #58, #111, #113 y #114, que además propuso la forma de las correcciones de la #90 y la #95.
 
 No hay que configurar nada, no hay cambios en la base de datos, y el FreeScout mínimo sigue siendo la 1.8.234. Probado con FreeScout 1.8.255 y 1.8.256, sobre MySQL 8.
-
-## Novedades en la v3.7.2
-
-- **Una respuesta o una plantilla se rechaza cuando el último mensaje del cliente solo traía su identificador de WhatsApp** (#76), se haya cambiado el cliente o no. Antes iba al número de la ficha del cliente, aunque nada ligaba ese número con la persona que había escrito. La nota de la respuesta dice que el último mensaje no traía ningún número de teléfono y pide que la volváis a enviar cuando llegue un mensaje del cliente con su número; el aviso de ventana caducada dice que el contacto solo tiene su identificador de WhatsApp y no muestra ningún botón de enviar. Un último mensaje vaciado después de una petición de supresión recibe la nota habitual de un contacto sin número de teléfono.
-- **Las notas de un cliente con varios números ya no os piden que quitéis uno** (#76), algo que FreeScout no deja hacer a ningún agente. Dicen que volváis a enviar la respuesta cuando el cliente vuelva a escribir desde el número que hay que usar o, si es una plantilla, que podréis responderle allí.
-- **El selector de plantillas nombra el campo rechazado con la etiqueta que muestra** (#92), como «Encabezado» o «Variable 1» en lugar de `{{1}}`, y un valor hecho solo de espacios ahora marca su campo.
-- **Los ticks azules vuelven a funcionar después de mover una conversación a otro buzón** (#103). La confirmación de lectura pasaba por la cuenta del buzón nuevo, y Meta no la acepta para un mensaje que recibió otra cuenta, así que no funcionaban desde la 3.5.0; ahora pasa por la cuenta que recibió el mensaje.
-- **Una respuesta, un archivo o una plantilla ya no sale dos veces cuando se solapan dos ejecuciones del mismo envío** (#98). El lugar que reserva un envío ahora dura tanto como su fila, y la ejecución que lo encuentra ocupado termina sin enviar. Hacían falta dos workers de la cola, o un worker atascado cuyo trabajo se volvía a recoger; el planificador del propio FreeScout ejecuta uno solo.
-- **El número de teléfono del cliente ya no llega a `laravel.log` en dos casos** (#98, #77): cuando dos ejecuciones de la misma respuesta compiten, porque el error de clave duplicada de la base de datos lo llevaba, y cuando falla registrar la aceptación de Meta, porque el identificador del mensaje de Meta lo lleva.
-- **Dos sitios más ya no escriben el número del cliente en `laravel.log`** (#98, #77): un envío fallido que registran dos ejecuciones a la vez, donde el error de clave duplicada de la base de datos lo llevaba (la segunda ejecución ahora termina sin ruido, porque la otra escribe la nota), y un trabajo que no se pudo volver a poner en la cola, cuyo error llevaba el trabajo serializado (ahora se vuelve a lanzar sin esa parte).
-- **Cuando Meta ha aceptado un envío y el módulo no ha podido registrarlo, el agente ahora recibe la nota «no confirmado»** (#77) en lugar de silencio. No se vuelve a enviar nada, y la nota llega con el reintento, aproximadamente un minuto después.
-- **Dos envíos de plantilla a la misma conversación en el mismo instante ya no pueden salir los dos** (#91), tanto si los hacen dos agentes como dos formularios. El segundo se rechaza como pendiente. En el caso raro de que la conversación siga ocupada demasiado tiempo (un interbloqueo, o una espera que se agota), el agente lee «No se ha enviado la plantilla: otra persona estaba modificando esta conversación en ese mismo momento. Volved a intentarlo.»
-- El gancho de la respuesta ya no pone el texto en el pie del primer archivo cuando el texto ya tiene su fila de una ejecución anterior que no vio ningún archivo (#98).
-
-Una cosa que quizá notéis: los agentes verán más rechazos que antes, también en conversaciones en las que nadie ha cambiado el cliente. Cada rechazo dice por qué.
-
-Lo reportó [@MarkoD](https://github.com/MarkoD) en las #76, #92, #103, #98, #91 y #77.
-
-No hay que configurar nada, hay un cambio en la base de datos que solo añade una columna y su índice único (FreeScout lo aplica al actualizar), y el FreeScout mínimo sigue siendo la 1.8.234. Probado hasta FreeScout 1.8.254, y con `master`, sobre MySQL 8.
 
 Las versiones anteriores están en la [página de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

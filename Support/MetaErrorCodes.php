@@ -122,7 +122,13 @@ class MetaErrorCodes
     /**
      * What kind of problem an unlisted code is, by Meta's own ranges, for the
      * wording only and never for who is told: 132xxx codes are about
-     * templates, 133xxx about the number and its registration.
+     * templates, 133xxx about the number and its registration, and codes 3,
+     * 10 and 200 to 299 about permissions: Meta describes them as a capability
+     * or permissions issue, or a permission not granted or removed, which a
+     * system user without the app or the account causes (#118;
+     * docs/referencia/meta-whatsapp-docs-2026-11-26/support_error-codes.md:77-81,
+     * copy of 2026-11-26; both accounts are needed, access-tokens.md:28-35,
+     * copy of 2026-11-22).
      */
     public static function area(?string $code): ?string
     {
@@ -134,6 +140,10 @@ class MetaErrorCodes
 
         if (preg_match('/^133\d{3}$/', $code)) {
             return 'number';
+        }
+
+        if (in_array($code, ['3', '10'], true) || preg_match('/^2\d{2}$/', $code)) {
+            return 'permission';
         }
 
         return null;

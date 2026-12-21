@@ -4,6 +4,16 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.10.0 (2026-12-21)
+
+The second digit: the module now says when the access token cannot open the channel's Messaging account, on save and in the note of a permission error. Nothing to configure, no migration, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
+
+### The Meta setup (#118)
+
+- **New**: saving a channel, created or edited, asks Meta for the numbers of its Messaging account (`GET /{waba_id}/phone_numbers`) with the channel's access token. If Meta answers with a permission code, or with `100`, which it returns for an ID that does not exist or cannot be loaded for lack of permissions, a warning names the account, says to check the Messaging account ID and to assign that account and the WhatsApp account to the system user in Business Settings → System users → Assign assets, and then to open the channel and press Subscribe webhook. It does not need the App ID. If Meta cannot be reached or answers with another code, there is no warning. When the App ID is filled in, an invalid token, a missing permission or a token check that failed is shown instead of it, since only one warning shows per save. The warning says sending may fail rather than will, and lists the `whatsapp_business_management` permission among the things to check, because a token without it cannot list the numbers but may still send.
+- **New**: Meta's permission codes, `3`, `10` and `200` to `299`, have their own sentence in the agent's note: an administrator should check that the system user behind the access token has the app and access to both the WhatsApp account and the Messaging account. Who is told does not change: the agent is still told not to send it again until an administrator has fixed the cause.
+- The README says that the system user needs both accounts, in the note about the token, in a new row of "When it is not the module" for `(#10) Viewer cannot access the provided Paid Message Account`, and in the go-live checklist. Reported by @CoolR-Vasu.
+
 ## 3.9.0 (2026-12-20)
 
 The second digit: a customer who writes with only their WhatsApp ID (BSUID) can now be answered, by reply, file and template, and every send leaves from the WhatsApp channel of the mailbox the conversation is in, with the 24-hour window counted on that channel. A send queued from another channel is refused with a note, and error 131062 has its own advice. Nothing to configure, no migration, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.

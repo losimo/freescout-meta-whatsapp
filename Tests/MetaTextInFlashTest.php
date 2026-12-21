@@ -52,6 +52,14 @@ class MetaTextInFlashTest extends TestCase
 
                 protected function curlGet(string $url, array $headers): array
                 {
+                    if (strpos($url, '/phone_numbers') !== false) {
+                        // #118: the Messaging account check is answered ok.
+                        return [
+                            'ok' => true, 'body' => '{"data":[]}',
+                            'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false,
+                        ];
+                    }
+
                     return $this->answer;
                 }
 

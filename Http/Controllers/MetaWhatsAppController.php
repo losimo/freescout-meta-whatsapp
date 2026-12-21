@@ -375,9 +375,33 @@ class MetaWhatsAppController extends Controller
             ]));
         }
 
+        $this->checkMessagingAccountReach($account);
         $this->refreshTokenHealth($account);
 
         return redirect()->route('metawhatsapp.settings');
+    }
+
+    /**
+     * #118: warns when Meta will not open the channel's Messaging account with
+     * this access token, which is what makes every send fail. Needs no App ID.
+     * Called before refreshTokenHealth(), so an invalid token or missing
+     * permissions, which are more basic, overwrite it, and it overwrites the
+     * "webhook not subscribed" flash on create, its text carrying that hint.
+     * Unreadable credentials say nothing here; with an App ID,
+     * refreshTokenHealth() reports them.
+     */
+    protected function checkMessagingAccountReach(WhatsAppAccount $account): void
+    {
+        $client = $this->readableClient($account);
+        if (!$client) {
+            return;
+        }
+
+        if ($client->checkMessagingAccountAccess()['reaches'] === false) {
+            \Session::flash('flash_warning_floating', __('metawhatsapp::metawhatsapp.token_waba_unreachable_warning', [
+                'waba' => e($account->waba_id),
+            ]));
+        }
     }
 
     /**
@@ -555,6 +579,7 @@ class MetaWhatsAppController extends Controller
         }
         $account->save();
 
+        $this->checkMessagingAccountReach($account);
         $this->refreshTokenHealth($account);
 
         \Session::flash('flash_success_floating', __('metawhatsapp::metawhatsapp.account_updated'));

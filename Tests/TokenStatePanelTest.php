@@ -52,6 +52,13 @@ class TokenStatePanelTest extends TestCase
 
                 protected function curlGet(string $url, array $headers): array
                 {
+                    if (strpos($url, '/phone_numbers') !== false) {
+                        // #118: the Messaging account check is not a token check.
+                        return [
+                            'ok' => true, 'body' => '{"data":[]}',
+                            'http_status' => 200, 'error_code' => null, 'error_message' => null, 'transient' => false,
+                        ];
+                    }
                     $this->mode->calls++;
                     if ($this->mode->answer === 'ok') {
                         return [

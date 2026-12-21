@@ -84,6 +84,16 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.10.0
+
+- **Saving a channel tells you when the access token can't open its Messaging account** (#118). Meta now splits the old WhatsApp Business Account into a WhatsApp account and a Messaging account, and the system user behind the token needs access to both. Without the Messaging account, sending fails with `(#10) Viewer cannot access the provided Paid Message Account`. Saving a channel now asks Meta for that Messaging account's numbers with the channel's token. If Meta refuses, for lack of access or because the ID doesn't exist, a warning says to check the Messaging account ID and what to assign in Business Settings, and then to open the channel and press Subscribe webhook. It doesn't need the App ID. If Meta can't be reached, this warning isn't shown.
+- **Permission errors from Meta say where to look** (#118). For Meta's permission codes (`3`, `10` and `200` to `299`), the agent's note now adds that an administrator should check that the system user behind the token has the app and access to both accounts. The agent is still told not to send it again until that is fixed.
+- **The README explains the two accounts**: in the note about the token, in a new row of [When it is not the module](#when-it-is-not-the-module) and in the go-live checklist.
+
+Thanks to [@CoolR-Vasu](https://github.com/CoolR-Vasu), whose report in #118 showed us this.
+
+Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
+
 ## What's new in v3.9.0
 
 - **Customers who write with only their WhatsApp ID can now be answered** (#75). A customer who turns on a WhatsApp username can stop sending their phone number, and then the module gets only their business-scoped ID. Until now the module filed those conversations but refused the reply and every template. The reply, its files and templates now go to that ID, and the agent does nothing different. A phone number still comes first: the ID is used when the customer's last message came without a number, and it is taken from that message, never from the customer's record.
@@ -119,25 +129,6 @@ One thing you may notice: an agent whose FreeScout is in another language than t
 Reported by [@MarkoD](https://github.com/MarkoD) in #90, #95, #102, #87, #58, #111, #113 and #114, who also proposed the shape of the #90 and #95 fixes.
 
 Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
-
-## What's new in v3.7.2
-
-- **A reply or template is refused when the customer's last message came with their WhatsApp ID only** (#76), whether or not the customer was changed. It used to go to the number on the customer's record, although nothing tied that number to the person who wrote. The reply's note says the last message had no phone number and asks for the reply to be sent again once a message from the customer arrives with one; the expired-window banner says the contact has only their WhatsApp ID and shows no send button. A last message emptied after a right-of-erasure request gets the usual note for a contact with no phone number.
-- **The notes for a customer with several numbers no longer ask you to remove one** (#76), which nothing in FreeScout lets an agent do. They say to send the reply again once the customer writes again from the number to use or, for a template, that you can answer them there.
-- **The template picker names a refused field by the label it shows** (#92), such as "Header" or "Variable 1" instead of `{{1}}`, and a value made only of spaces now marks its field.
-- **The blue ticks work again after a conversation is moved to another mailbox** (#103). The read receipt went through the new mailbox's account, which Meta refuses for a message another account received, so they had stopped since 3.5.0; it now goes through the account that received the message.
-- **A reply, file or template no longer goes out twice when two runs of the same send overlap** (#98). The place a send holds now lasts as long as its row, and a run that finds it taken ends without sending. It took two queue workers, or a worker that stalled and had its job picked up again; FreeScout's own scheduler runs one.
-- **The customer's phone number no longer reaches `laravel.log` in two cases** (#98, #77): when two runs of the same reply race, because the database's duplicate-key error carried it, and when recording Meta's acceptance fails, because Meta's message ID carries it.
-- **Two more places no longer write the customer's number to `laravel.log`** (#98, #77): a failed send recorded by two runs at once, where the database's duplicate-key error carried it (the second run now ends quietly, since the other one writes the note), and a job that could not be put back on the queue, whose error carried the serialized job (it is now rethrown without it).
-- **When Meta accepted a send and the module could not record it, the agent now gets the "not confirmed" note** (#77) instead of silence. Nothing is sent again, and the note arrives with the retry, a minute or so later.
-- **Two template sends for the same conversation at the same instant can no longer both go out** (#91), whether from two agents or two forms. The second is refused as pending. In the rare case the conversation stays busy too long (a deadlock, or a wait that runs out), the agent reads "The template was not sent: someone else was changing this conversation at the same moment. Please try again."
-- The reply hook no longer puts the text in the first file's caption when the text already has its row from an earlier run that saw no file (#98).
-
-One thing you may notice: agents will see more refusals than before, also in conversations where nobody changed the customer. Each one says why.
-
-Reported by [@MarkoD](https://github.com/MarkoD) in #76, #92, #103, #98, #91 and #77.
-
-Nothing to configure, one database change that only adds a column and its unique index (FreeScout applies it on update), and the FreeScout floor stays at 1.8.234. Tested up to FreeScout 1.8.254, and on `master`, on MySQL 8.
 
 Older releases are listed on the [releases page](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

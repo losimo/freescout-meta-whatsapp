@@ -611,6 +611,60 @@ class WhatsAppApiClient
     }
 
     /**
+     * Can the access token open this channel's Messaging account? (#118)
+     *
+     * A direct question instead of reading the token's own list of accounts:
+     * a system user with no Messaging account assigned has nothing to list,
+     * and an Admin with one explicit assignment may get a partial list, so
+     * `target_ids` cannot be trusted either way. GET /{waba_id}/phone_numbers
+     * is the endpoint that lists the numbers of a Messaging account
+     * (docs/referencia/meta-whatsapp-docs-2026-11-22/
+     * business-phone-numbers_phone-numbers.md:359, copy of 2026-11-22).
+     * Without access Meta answers code 100, "does not exist, cannot be loaded
+     * due to missing permissions"
+     * (docs/referencia/meta-whatsapp-docs-2026-11-22/
+     * conversation-routing_routing-roles.md:110), so 100 means a wrong ID or
+     * no access, both worth the warning; our request carries only
+     * `fields=id`, so a 100 cannot be a misspelled parameter of ours. The
+     * permission codes are 3, 10 and 200 to 299
+     * (docs/referencia/meta-whatsapp-docs-2026-11-26/
+     * support_error-codes.md:77-81, copy of 2026-11-26).
+     *
+     * Return added to the usual structured format:
+     *   checked  bool   it could be asked (false with no Messaging account ID)
+     *   reaches  ?bool  true if Meta answered, false if it refused for
+     *                   permission or because the ID is not reachable, null
+     *                   when unknown (transient, network, any other code)
+     */
+    public function checkMessagingAccountAccess(): array
+    {
+        if (empty($this->account->waba_id)) {
+            return [
+                'ok' => false, 'checked' => false, 'reaches' => null,
+                'error_code' => null, 'error_message' => null, 'transient' => false,
+            ];
+        }
+
+        $url = rtrim(config('metawhatsapp.api_base', 'https://graph.facebook.com'), '/')
+            . '/' . self::API_VERSION . '/' . rawurlencode((string) $this->account->waba_id)
+            . '/phone_numbers?fields=id';
+
+        $result = $this->curlGet($url, ['Authorization: Bearer ' . $this->accessToken]);
+        $result['checked'] = true;
+
+        if ($result['ok']) {
+            $result['reaches'] = true;
+        } elseif (empty($result['transient'])
+            && (MetaErrorCodes::area($result['error_code'] ?? null) === 'permission' || (string) ($result['error_code'] ?? '') === '100')) {
+            $result['reaches'] = false;
+        } else {
+            $result['reaches'] = null;
+        }
+
+        return $result;
+    }
+
+    /**
      * Health of the access token: when it expires, whether it is still alive
      * and which permissions it carries.
      *

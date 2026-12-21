@@ -152,6 +152,7 @@ return [
     'app_id_help'                 => 'Opcional. Está al lado del App secret, en la misma pantalla de Meta. Con esto el módulo os puede decir cuándo caduca el token de acceso, en lugar de que lo descubráis cuando un mensaje deje de salir.',
     'token_invalid_warning'       => 'Meta dice que este token de acceso ya no es válido. El canal se ha guardado, pero no se entregará nada hasta que lo sustituyáis.',
     'token_missing_scopes_warning' => 'A este token de acceso le faltan permisos: :scopes. Los envíos fallarán hasta que se concedan en Meta.',
+    'token_waba_unreachable_warning' => 'Meta no puede abrir la cuenta de mensajes :waba con este token de acceso, y los envíos pueden fallar. Comprobad que el ID de la cuenta de mensajes es correcto, que el token tiene el permiso whatsapp_business_management y que, en Meta Business Settings, en System users y Assign assets, el usuario del sistema tiene esa cuenta de mensajes y la cuenta de WhatsApp. Después abrid este canal y pulsad Suscribir webhook.',
     'token_check_failed_warning'  => 'No se ha podido comprobar el token de acceso con Meta: :message. Comprobad el App ID y el App Secret.',
     'credentials_broken_title'    => 'Las credenciales no se pueden descifrar',
     'credentials_broken_detail'   => 'No es un error de Meta ni de red, y no se soluciona reintentando. El APP_KEY de FreeScout ha cambiado desde que se guardaron. Volved a introducir el token y el secreto abajo.',
@@ -365,6 +366,7 @@ return [
     // #67 and #62: what an agent is told about a Meta error, and the
     // administrator's record of them.
     'meta_error_area_template' => 'Es un problema de la plantilla.',
+    'meta_error_area_permission' => 'Parece un problema de permisos: un administrador debería comprobar en Meta Business Settings que el usuario del sistema del token de acceso tiene esta app y acceso tanto a la cuenta de WhatsApp como a la cuenta de mensajes.',
     'meta_error_area_number' => 'Es un problema del número de WhatsApp o de su registro.',
     'meta_error_details' => 'Meta dice: «:details»',
     'meta_error_advice_template' => 'Han pasado más de 24 horas desde que el cliente escribió por última vez: enviadle una plantilla.',

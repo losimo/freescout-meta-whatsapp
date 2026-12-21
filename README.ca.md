@@ -83,6 +83,16 @@ Queda fora d'abast:
 - Chatbots, automatitzacions avançades o integracions multicanal compartides.
 - Vincular un número pel protocol no oficial de dispositiu acompanyant del WhatsApp Web, tal com fan alguns clients d'escriptori. No necessita cap aprovació de la Cloud API, que és justament el que el fa llaminer, i queda fora d'abast a posta: el protocol està fet per enginyeria inversa, Meta el pot trencar quan vulgui, i fer-lo servir pot acabar amb el número suspès. En un compte personal aquella és l'aposta de qui l'assumeix. En la línia d'atenció d'una empresa, una suspensió atura totes les converses de cop, així que el mòdul no correrà aquell risc en nom vostre.
 
+## Novetats a la v3.10.0
+
+- **En desar un canal, el mòdul avisa si el testimoni d'accés no pot obrir el compte de missatgeria** (#118). Meta parteix l'antic compte de WhatsApp Business en un compte de WhatsApp i un compte de missatgeria, i l'usuari de sistema del testimoni necessita accés a tots dos. Sense el compte de missatgeria, els enviaments fallen amb `(#10) Viewer cannot access the provided Paid Message Account`. Ara, en desar un canal, el mòdul demana a Meta els números d'aquest compte de missatgeria amb el testimoni del canal. Si Meta s'hi nega, perquè no hi ha accés o perquè l'identificador no existeix, un avís diu que comproveu l'identificador del compte de missatgeria i què cal assignar a Business Settings, i que després obriu el canal i premeu Subscriure webhook. No cal l'App ID. Si no es pot contactar amb Meta, aquest avís no surt.
+- **Els errors de permisos de Meta diuen on cal mirar** (#118). Amb els codis de permisos de Meta (`3`, `10` i del `200` al `299`), la nota de l'agent ara afegeix que un administrador hauria de comprovar que l'usuari de sistema del testimoni té l'app i accés als dos comptes. A l'agent se li continua dient que no ho torni a enviar fins que s'arregli.
+- **El README explica els dos comptes**: a la nota sobre el testimoni, en una fila nova de la taula de problemes que no són del mòdul i a la llista de posada en marxa.
+
+Gràcies a [@CoolR-Vasu](https://github.com/CoolR-Vasu), que amb la #118 ens ho va fer veure.
+
+No cal configurar res, no hi ha canvis a la base de dades i el sòl del FreeScout continua a la 1.8.234. Provat a la 1.8.255 i la 1.8.256 del FreeScout, amb MySQL 8.
+
 ## Novetats a la v3.9.0
 
 - **Ara es pot respondre els clients que escriuen només amb el seu identificador de WhatsApp** (#75). Un client que activa un nom d'usuari de WhatsApp pot deixar d'enviar el seu número de telèfon, i llavors el mòdul només en rep l'identificador d'àmbit de negoci. Fins ara el mòdul arxivava aquestes converses, però refusava la resposta i totes les plantilles. Ara la resposta, els seus fitxers i les plantilles van a aquest identificador, i l'agent no ha de fer res diferent. El número de telèfon continua tenint preferència: l'identificador es fa servir quan l'últim missatge del client va arribar sense número, i s'agafa d'aquell missatge, mai de la fitxa del client.
@@ -118,25 +128,6 @@ Una cosa que potser notareu: un agent que té el FreeScout en un idioma diferent
 Ho va reportar [@MarkoD](https://github.com/MarkoD) a les #90, #95, #102, #87, #58, #111, #113 i #114, que a més va proposar la forma de les correccions de la #90 i la #95.
 
 No cal configurar res, no hi ha cap canvi a la base de dades, i el FreeScout mínim continua sent la 1.8.234. Provat amb el FreeScout 1.8.255 i 1.8.256, sobre MySQL 8.
-
-## Novetats a la v3.7.2
-
-- **Una resposta o una plantilla es refusa quan l'últim missatge del client només portava el seu identificador de WhatsApp** (#76), tant si s'ha canviat el client com si no. Abans anava al número de la fitxa del client, tot i que res no lligava aquell número amb la persona que havia escrit. La nota de la resposta diu que l'últim missatge no portava cap número de telèfon i demana que la torneu a enviar quan arribi un missatge del client amb el seu número; l'avís de finestra caducada diu que el contacte només té el seu identificador de WhatsApp i no mostra cap botó d'enviar. Un últim missatge buidat després d'una petició de supressió rep la nota habitual d'un contacte sense número de telèfon.
-- **Les notes d'un client amb diversos números ja no us demanen que en tragueu un** (#76), cosa que el FreeScout no deixa fer a cap agent. Diuen que torneu a enviar la resposta quan el client torni a escriure des del número que cal fer servir o, si és una plantilla, que li podreu respondre allà.
-- **El selector de plantilles anomena el camp refusat amb l'etiqueta que mostra** (#92), com «Capçalera» o «Variable 1» en lloc de `{{1}}`, i un valor fet només d'espais ara marca el seu camp.
-- **Les marques blaves tornen a funcionar després de moure una conversa a una altra bústia** (#103). La confirmació de lectura passava pel compte de la bústia nova, i Meta no l'accepta per a un missatge que va rebre un altre compte, de manera que no funcionaven des de la 3.5.0; ara passa pel compte que va rebre el missatge.
-- **Una resposta, un fitxer o una plantilla ja no surt dos cops quan es superposen dues execucions del mateix enviament** (#98). El lloc que reserva un enviament ara dura tant com la seva fila, i l'execució que el troba ocupat acaba sense enviar. Calien dos processos de la cua, o un procés encallat la feina del qual es tornava a agafar; el planificador del mateix FreeScout n'executa un de sol.
-- **El número de telèfon del client ja no arriba a `laravel.log` en dos casos** (#98, #77): quan dues execucions de la mateixa resposta competeixen, perquè l'error de clau duplicada de la base de dades el portava, i quan falla registrar l'acceptació de Meta, perquè l'identificador del missatge de Meta el porta.
-- **Dos llocs més ja no escriuen el número del client a `laravel.log`** (#98, #77): un enviament fallit que registren dues execucions alhora, on l'error de clau duplicada de la base de dades el portava (la segona execució ara acaba sense soroll, perquè l'altra escriu la nota), i una feina que no s'ha pogut tornar a posar a la cua, l'error de la qual portava la feina serialitzada (ara es torna a llançar sense aquesta part).
-- **Quan Meta ha acceptat un enviament i el mòdul no ha pogut registrar-lo, l'agent ara rep la nota «no confirmat»** (#77) en lloc de silenci. No es torna a enviar res, i la nota arriba amb el reintent, aproximadament un minut després.
-- **Dos enviaments de plantilla a la mateixa conversa en el mateix instant ja no poden sortir tots dos** (#91), tant si els fan dos agents com dos formularis. El segon es refusa com a pendent. En el cas rar que la conversa estigui ocupada massa estona (un bloqueig mutu, o una espera que s'esgota), l'agent llegeix «No s'ha enviat la plantilla: algú altre estava modificant aquesta conversa en aquell mateix moment. Torneu-ho a provar.»
-- El ganxo de la resposta ja no posa el text al peu de la primera imatge o fitxer quan el text ja té la seva fila d'una execució anterior que no va veure cap fitxer (#98).
-
-Una cosa que potser notareu: els agents veuran més refusos que abans, també en converses on ningú no ha canviat el client. Cada refús diu per què.
-
-Ho va reportar [@MarkoD](https://github.com/MarkoD) a les #76, #92, #103, #98, #91 i #77.
-
-No cal configurar res, hi ha un canvi a la base de dades que només afegeix una columna i el seu índex únic (el FreeScout l'aplica en actualitzar), i el FreeScout mínim continua sent la 1.8.234. Provat fins al FreeScout 1.8.254, i amb `master`, sobre MySQL 8.
 
 Les versions anteriors són a la [pàgina de releases](https://github.com/losimo/freescout-meta-whatsapp/releases).
 

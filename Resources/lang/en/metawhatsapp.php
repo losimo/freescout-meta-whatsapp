@@ -153,6 +153,7 @@ return [
     'app_id_help'                 => 'Optional. Next to the App secret on the same Meta screen. With it the module can tell you when your access token expires, instead of you finding out when a message stops going out.',
     'token_invalid_warning'       => 'Meta says this access token is no longer valid. The channel is saved, but nothing will be delivered until you replace it.',
     'token_missing_scopes_warning' => 'This access token is missing permissions: :scopes. Sending will fail until they are granted in Meta.',
+    'token_waba_unreachable_warning' => 'Meta cannot open Messaging account :waba with this access token, and sending may fail. Check that the Messaging account ID is right, that the token has the whatsapp_business_management permission and that, in Meta Business Settings, under System users and Assign assets, the system user has that Messaging account and the WhatsApp account. Then open this channel and press Subscribe webhook.',
     'token_check_failed_warning'  => 'The token could not be checked with Meta: :message. Check the App ID and App Secret.',
     'credentials_broken_title'    => 'Credentials cannot be decrypted',
     'credentials_broken_detail'   => 'This is not a Meta or network error, and retrying will not fix it. FreeScout\'s APP_KEY changed since these were saved. Re-enter the token and secret below.',
@@ -377,6 +378,7 @@ return [
     // #67 and #62: what an agent is told about a Meta error, and the
     // administrator's record of them.
     'meta_error_area_template' => 'This is a problem with the template.',
+    'meta_error_area_permission' => 'This looks like a permissions problem: an administrator should check in Meta Business Settings that the system user behind the access token has this app and access to both the WhatsApp account and the Messaging account.',
     'meta_error_area_number' => 'This is a problem with the WhatsApp number or its registration.',
     'meta_error_details' => 'Meta says: ":details"',
     'meta_error_advice_template' => 'More than 24 hours have passed since the customer last wrote: send a template instead.',

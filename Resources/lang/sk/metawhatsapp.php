@@ -153,6 +153,7 @@ return [
     'app_id_help'                 => 'Nepovinné. Nájdete ho vedľa tajného kľúča aplikácie na tej istej obrazovke Meta. Vďaka nemu vám modul vie povedať, kedy vyprší platnosť prístupového tokenu, a nezistíte to až vtedy, keď sa správy prestanú odosielať.',
     'token_invalid_warning'       => 'Podľa Meta tento prístupový token už nie je platný. Kanál je uložený, ale nič sa nedoručí, kým token nenahradíte.',
     'token_missing_scopes_warning' => 'Tomuto prístupovému tokenu chýbajú oprávnenia: :scopes. Odosielanie bude zlyhávať, kým ich v Meta neudelíte.',
+    'token_waba_unreachable_warning' => 'Meta nemôže otvoriť Messaging account :waba s týmto prístupovým tokenom a odosielanie môže zlyhať. Skontrolujte, či je ID Messaging account správne, či má token oprávnenie whatsapp_business_management a či má systémový používateľ v Meta Business Settings, v System users a Assign assets, tento Messaging account aj účet WhatsApp. Potom otvorte tento kanál a stlačte Zaregistrovať webhook.',
     'token_check_failed_warning'  => 'Token sa nepodarilo overiť v Meta: :message. Skontrolujte ID aplikácie a tajný kľúč aplikácie.',
     'credentials_broken_title'    => 'Prístupové údaje sa nedajú dešifrovať',
     'credentials_broken_detail'   => 'Nejde o chybu Meta ani siete a opakovanie to nevyrieši. Od uloženia týchto údajov sa zmenil APP_KEY aplikácie FreeScout. Nižšie znova zadajte token a tajný kľúč.',
@@ -374,6 +375,7 @@ return [
     // #67 and #62: what an agent is told about a Meta error, and the
     // administrator's record of them.
     'meta_error_area_template' => 'Ide o problém so šablónou.',
+    'meta_error_area_permission' => 'Vyzerá to na problém s oprávneniami: administrátor by mal v Meta Business Settings skontrolovať, či systémový používateľ za prístupovým tokenom má túto aplikáciu a prístup k účtu WhatsApp aj k Messaging account.',
     'meta_error_area_number' => 'Ide o problém s číslom WhatsApp alebo s jeho registráciou.',
     'meta_error_details' => 'Meta uvádza: „:details“',
     'meta_error_advice_template' => 'Od poslednej správy zákazníka uplynulo viac ako 24 hodín: namiesto toho pošlite šablónu.',

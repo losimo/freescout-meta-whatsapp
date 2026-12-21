@@ -84,6 +84,16 @@ Mimo rozsahu:
 - Chatboty, pokročilé automatizácie alebo zdieľané viackanálové integrácie.
 - Prepojenie čísla cez neoficiálny protokol sprievodného zariadenia WhatsApp Web, ako to robia niektorí desktopoví klienti. Nevyžaduje žiadne schválenie Cloud API, a práve to ho robí lákavým, no tu je zámerne mimo rozsahu: protokol je získaný reverzným inžinierstvom, Meta ho môže kedykoľvek pokaziť a jeho používanie môže viesť k pozastaveniu čísla. Pri osobnom účte je to riziko samotného majiteľa. Na linke podpory firmy pozastavenie zastaví všetky konverzácie naraz, preto modul toto riziko za vás nepodstúpi.
 
+## Novinky vo verzii 3.10.0
+
+- **Pri uložení kanála vás modul upozorní, ak prístupový token nevie otvoriť Messaging account** (#118). Meta rozdeľuje pôvodný účet WhatsApp Business na účet WhatsApp a Messaging account a systémový používateľ, ktorému patrí token, potrebuje prístup k obom. Bez Messaging account odosielanie zlyhá s chybou `(#10) Viewer cannot access the provided Paid Message Account`. Modul sa teraz pri uložení kanála s tokenom kanála opýta Meta na čísla tohto Messaging account. Ak to Meta odmietne, pre chýbajúci prístup alebo preto, že ID neexistuje, upozornenie vám povie, aby ste skontrolovali Messaging account ID a čo treba priradiť v Business Settings, a potom otvorili kanál a stlačili Zaregistrovať webhook. ID aplikácie nie je potrebné. Ak sa s Meta nedá spojiť, toto upozornenie sa nezobrazí.
+- **Chyby oprávnení od Meta hovoria, kde hľadať** (#118). Pri kódoch oprávnení od Meta (`3`, `10` a `200` až `299`) poznámka agenta teraz dodáva, že administrátor by mal skontrolovať, či má systémový používateľ za tokenom aplikáciu a prístup k obom účtom. Agentovi sa naďalej hovorí, aby správu znova neodosielal, kým sa to neopraví.
+- **README vysvetľuje oba účty**: v poznámke o tokene, v novom riadku tabuľky problémov, ktoré nie sú v module, a v kontrolnom zozname pred spustením.
+
+Ďakujeme [@CoolR-Vasu](https://github.com/CoolR-Vasu) za hlásenie v #118, ktoré nám to ukázalo.
+
+Nič netreba nastavovať, databáza sa nemení a minimálna verzia FreeScout zostáva 1.8.234. Otestované s FreeScout 1.8.255 a 1.8.256, na MySQL 8.
+
 ## Novinky vo verzii 3.9.0
 
 - **Zákazníkom, ktorí píšu iba so svojím ID WhatsApp, sa teraz dá odpovedať** (#75). Zákazník, ktorý si zapne používateľské meno WhatsApp, môže prestať posielať svoje telefónne číslo a modul potom dostane iba jeho ID používateľa v rámci firmy. Doteraz modul takéto konverzácie zaradil, ale odpoveď aj všetky šablóny odmietol. Teraz idú odpoveď, jej súbory aj šablóny na toto ID a agent nemusí robiť nič inak. Telefónne číslo má stále prednosť: ID sa použije, keď posledná správa zákazníka prišla bez čísla, a berie sa z tejto správy, nikdy nie z profilu zákazníka.
@@ -119,25 +129,6 @@ Jedna vec, ktorú si možno všimnete: agent, ktorý má FreeScout v inom jazyku
 Nahlásil [@MarkoD](https://github.com/MarkoD) v #90, #95, #102, #87, #58, #111, #113 a #114 a navrhol aj podobu opráv #90 a #95.
 
 Nič netreba nastavovať, databáza sa nemení a minimálna verzia FreeScout zostáva 1.8.234. Otestované s FreeScout 1.8.255 a 1.8.256, na MySQL 8.
-
-## Novinky vo verzii 3.7.2
-
-- **Odpoveď alebo šablóna sa odmietne, keď posledná správa zákazníka prišla iba s jeho ID WhatsApp** (#76), bez ohľadu na to, či bol zákazník zmenený. Predtým išla na číslo v profile zákazníka, hoci toto číslo nič nespájalo s osobou, ktorá písala. Poznámka k odpovedi uvádza, že posledná správa nemala telefónne číslo, a žiada odoslať odpoveď znova, keď príde správa od zákazníka s číslom; pruh o zatvorenom okne uvádza, že kontakt má iba ID WhatsApp, a nezobrazí tlačidlo na odoslanie. Posledná správa vyprázdnená po žiadosti o vymazanie osobných údajov dostane obvyklú poznámku pre kontakt bez telefónneho čísla.
-- **Poznámky pre zákazníka s viacerými číslami vás už nežiadajú, aby ste jedno z nich odstránili** (#76), čo FreeScout agentovi nijako neumožňuje. Uvádzajú, že odpoveď treba odoslať znova, keď zákazník znova napíše z čísla, ktoré sa má použiť, alebo pri šablóne, že mu môžete odpovedať tam.
-- **Výber šablóny pomenuje odmietnuté pole menovkou, ktorú zobrazuje** (#92), napríklad „Hlavička“ alebo „Premenná 1“ namiesto `{{1}}`, a hodnota zložená iba z medzier teraz svoje pole označí.
-- **Modré značky začiarknutia znova fungujú po presune konverzácie do iného mailboxu** (#103). Potvrdenie o prečítaní išlo cez účet nového mailboxu, čo Meta pri správe, ktorú prijal iný účet, odmieta, takže od verzie 3.5.0 prestali fungovať; teraz ide cez účet, ktorý správu prijal.
-- **Odpoveď, súbor alebo šablóna už neodídu dvakrát, keď sa prekrývajú dva behy toho istého odoslania** (#98). Miesto, ktoré si odoslanie rezervuje, teraz trvá tak dlho ako jeho riadok, a beh, ktorý ho nájde obsadené, skončí bez odoslania. Na to boli potrebné dva procesy spracovania fronty alebo proces, ktorý sa zasekol a jeho úlohu potom prevzal iný; plánovač samotnej aplikácie FreeScout spúšťa jeden.
-- **Telefónne číslo zákazníka sa už v dvoch prípadoch nedostane do `laravel.log`** (#98, #77): keď súperia dva behy tej istej odpovede, pretože ho obsahovala chyba duplicitného kľúča z databázy, a keď zlyhá zaznamenanie toho, že Meta správu prijala, pretože ho obsahuje ID správy od spoločnosti Meta.
-- **Ďalšie dve miesta už nezapisujú číslo zákazníka do `laravel.log`** (#98, #77): neúspešné odoslanie, ktoré naraz zaznamenajú dva behy, kde ho obsahovala chyba duplicitného kľúča z databázy (beh, ktorý príde druhý, teraz potichu skončí, pretože poznámku zapíše ten prvý), a úloha, ktorú sa nepodarilo vrátiť do fronty a ktorej chyba obsahovala serializovanú úlohu (teraz sa chyba vyhodí znova bez nej).
-- **Keď Meta odoslanie prijala a modul ho nedokázal zaznamenať, agent teraz dostane poznámku „nepotvrdené“** (#77) namiesto ticha. Nič sa neodošle znova a poznámka príde s opakovaným pokusom, zhruba o minútu neskôr.
-- **Dve odoslania šablóny pre tú istú konverzáciu v rovnakom okamihu už nemôžu odísť obe** (#91), či už pochádzajú od dvoch agentov, alebo z dvoch formulárov. Druhé sa odmietne ako čakajúce. V zriedkavom prípade, keď konverzácia zostane obsadená príliš dlho (vzájomné zablokovanie alebo čakanie, ktorému vyprší čas), si agent prečíta: „Šablóna nebola odoslaná: túto konverzáciu v tej istej chvíli menil niekto iný. Skúste to znova.“
-- Hook odpovede už nevloží text do popisu prvého súboru, keď text už má vlastný riadok z predchádzajúceho behu, ktorý žiadny súbor nevidel (#98).
-
-Jedna vec, ktorú si možno všimnete: agenti uvidia viac odmietnutí ako predtým, aj v konverzáciách, v ktorých nikto nezmenil zákazníka. Každé odmietnutie uvádza dôvod.
-
-Nahlásil [@MarkoD](https://github.com/MarkoD) v #76, #92, #103, #98, #91 a #77.
-
-Nič netreba nastavovať. Jediná zmena databázy iba pridáva stĺpec a jeho jedinečný index (FreeScout ju vykoná pri aktualizácii) a minimálna verzia FreeScout zostáva 1.8.234. Otestované až po FreeScout 1.8.254 a na vetve `master`, na MySQL 8.
 
 Staršie vydania nájdete na [stránke vydaní](https://github.com/losimo/freescout-meta-whatsapp/releases).
 
