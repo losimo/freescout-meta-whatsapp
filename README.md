@@ -208,10 +208,12 @@ Before configuring the channel in FreeScout, prepare a minimal setup at [Meta fo
 
 > **Important note about the token**
 >
-> The token shown on the **API Setup** screen is temporary and usually expires in 24 hours. For a real environment, generate a **permanent System User token** from Meta Business Manager, assigning it the App and the WABA, with the permissions:
+> The token shown on the **API Setup** screen is temporary and usually expires in 24 hours. For a real environment, generate a **permanent System User token** from Meta Business Manager, with the permissions:
 >
 > - `whatsapp_business_messaging`
 > - `whatsapp_business_management`
+>
+> The system user needs the App and **both** accounts: the **WhatsApp account** (your phone number) and the **Messaging account** (billing and templates). An Admin system user has them by default. An Employee one does not: in Business Settings → System users → **Assign assets**, give it the App and access to each of the two accounts, one by one, because assigning one does not assign the other. Without both, Meta refuses the calls with a permission error such as `(#10)` or `(#200)`.
 
 > **Keep all your WhatsApp numbers in one business portfolio**
 >
@@ -394,7 +396,7 @@ Before moving from testing to production:
 
 1. ☐ Confirm the installation is publicly reachable over HTTPS.
 2. ☐ Use a valid certificate.
-3. ☐ Generate a **permanent System User token**.
+3. ☐ Generate a **permanent System User token**, with the App, the WhatsApp account and the Messaging account assigned to that system user.
 4. ☐ Remove test accounts and conversations you no longer need.
 5. ☐ Create the real account in the module with the final credentials.
 6. ☐ Configure the real webhook in Meta with the correct URL and verify token.
@@ -456,6 +458,7 @@ We would rather hand you the diagnosis than leave you guessing, which is what th
 | Meta will not verify the webhook | The URL has to be exactly the one the channel page prints, on https with a valid public certificate, and its domain has to match `APP_URL` |
 | The channel went quiet right after detailed logging was turned on | `storage/logs` is not writable, usually after running artisan commands as root. Restore its owner. The module now refuses to switch logging on in that state instead of stopping the channel |
 | Test connection reports error 60, or times out | The CA bundle or an outbound firewall on your host, not your credentials |
+| Test connection or sending fails with a permission error such as `(#10) Viewer cannot access the provided Paid Message Account` or `(#200)` | The system user behind the token, not your credentials or the module. It needs the App and access to both the WhatsApp account and the Messaging account, assigned one by one in Business Settings (see the token note above) |
 | Large attachments never arrive while small ones do | PHP's `memory_limit`. Incoming media is held in memory and WhatsApp accepts documents of up to 100 MB. The module now refuses an oversized file and keeps the message, rather than losing both |
 
 If you would like us to look, the two useful things are the text of any notice on the settings screen and the module's own log lines:

@@ -208,10 +208,12 @@ Pred nastavením kanála v aplikácii FreeScout si pripravte minimálne prostred
 
 > **Dôležitá poznámka k tokenu**
 >
-> Token zobrazený na obrazovke **API Setup** je dočasný a jeho platnosť zvyčajne uplynie za 24 hodín. Pre skutočné prostredie si v Meta Business Manager vygenerujte **trvalý token systémového používateľa** (System User), priraďte mu aplikáciu a účet WABA a udeľte mu tieto oprávnenia:
+> Token zobrazený na obrazovke **API Setup** je dočasný a jeho platnosť zvyčajne uplynie za 24 hodín. Pre skutočné prostredie si v Meta Business Manager vygenerujte **trvalý token systémového používateľa** (System User), a udeľte mu tieto oprávnenia:
 >
 > - `whatsapp_business_messaging`
 > - `whatsapp_business_management`
+>
+> Systémový používateľ potrebuje aplikáciu a **oba** účty: **účet WhatsApp** (WhatsApp account, vaše telefónne číslo) a **Messaging account** (fakturácia a šablóny). Systémový používateľ s rolou Admin ich má predvolene. Používateľ s rolou Employee nie: v Business Settings → System users → **Assign assets** mu priraďte aplikáciu a prístup ku každému z oboch účtov, jednému po druhom, pretože priradenie jedného nepriradí druhý. Bez oboch Meta odmieta volania s chybou oprávnení, napríklad `(#10)` alebo `(#200)`.
 
 > **Majte všetky svoje čísla WhatsApp v jednom firemnom portfóliu**
 >
@@ -394,7 +396,7 @@ Pred prechodom z testovania do produkcie:
 
 1. ☐ Overte, že inštalácia je verejne dostupná cez HTTPS.
 2. ☐ Použite platný certifikát.
-3. ☐ Vygenerujte **trvalý token systémového používateľa** (System User).
+3. ☐ Vygenerujte **trvalý token systémového používateľa** (System User) s priradenou aplikáciou, účtom WhatsApp a Messaging account.
 4. ☐ Odstráňte testovacie účty a konverzácie, ktoré už nepotrebujete.
 5. ☐ Vytvorte v module skutočný účet s finálnymi prihlasovacími údajmi.
 6. ☐ Nastavte na strane Meta skutočný webhook so správnou URL a overovacím tokenom.
@@ -456,6 +458,7 @@ Radšej vám dáme diagnózu, než aby sme vás nechali hádať, a na to tieto k
 | Meta neoverí webhook | URL musí byť presne tá, ktorú vypíše stránka kanála, na https s platným verejným certifikátom a jej doména sa musí zhodovať s `APP_URL` |
 | Kanál stíchol hneď po zapnutí podrobného logu | Do `storage/logs` sa nedá zapisovať, zvyčajne po spustení príkazov artisan ako root. Obnovte jeho vlastníka. Modul teraz v takom stave odmietne zapnúť logovanie, namiesto toho, aby zastavil kanál |
 | Test pripojenia hlási chybu 60 alebo vyprší časový limit | Balík certifikátov CA (CA bundle) alebo firewall pre odchádzajúce spojenia na vašom hostingu, nie vaše prihlasovacie údaje |
+| Test pripojenia alebo odosielanie zlyhá s chybou oprávnení, napríklad `(#10) Viewer cannot access the provided Paid Message Account` alebo `(#200)` | Systémový používateľ, ktorému patrí token, nie vaše prihlasovacie údaje ani modul. Potrebuje aplikáciu a prístup k účtu WhatsApp aj k Messaging account, priradené jeden po druhom v Business Settings (pozrite poznámku o tokene vyššie) |
 | Veľké prílohy nikdy nedorazia, malé áno | `memory_limit` v PHP. Prichádzajúce médiá sa držia v pamäti a WhatsApp prijíma dokumenty až do 100 MB. Modul teraz príliš veľký súbor odmietne a správu ponechá, namiesto toho, aby prišiel o oboje |
 
 Ak chcete, aby sme sa na to pozreli, užitočné sú dve veci: text akéhokoľvek upozornenia na obrazovke nastavení a vlastné riadky logu modulu:

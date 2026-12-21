@@ -206,10 +206,12 @@ Antes de configurar el canal en FreeScout, prepara un entorno mínimo en [Meta f
 
 > **Importante sobre el token**
 >
-> El token que muestra la pantalla de **API Setup** es temporal y suele caducar en 24 horas. Para un entorno real, genera un **token permanente de System User** desde Meta Business Manager, asignándole la App y el WABA, con los permisos:
+> El token que muestra la pantalla de **API Setup** es temporal y suele caducar en 24 horas. Para un entorno real, genera un **token permanente de System User** desde Meta Business Manager, con los permisos:
 >
 > - `whatsapp_business_messaging`
 > - `whatsapp_business_management`
+>
+> El System User necesita la App y **las dos** cuentas: la **WhatsApp account** (el número) y la **cuenta de mensajes** (facturación y plantillas). Un System User de tipo Admin ya las tiene por defecto. Uno de tipo Employee, no: en Business Settings → System users → **Assign assets**, asígnale la App y el acceso a cada una de las dos cuentas, una por una, porque asignar una no asigna la otra. Sin las dos, Meta rechaza las llamadas con un error de permisos como `(#10)` o `(#200)`.
 
 > **Mantén todos tus números de WhatsApp en el mismo portfolio de negocio**
 >
@@ -392,7 +394,7 @@ Antes de pasar de pruebas a producción:
 
 1. ☐ Comprueba que la instalación es accesible públicamente por HTTPS.
 2. ☐ Usa un certificado válido.
-3. ☐ Genera un **token permanente de System User**.
+3. ☐ Genera un **token permanente de System User**, con la App, la WhatsApp account y la cuenta de mensajes asignadas a ese System User.
 4. ☐ Elimina cuentas y conversaciones de prueba si ya no las necesitas.
 5. ☐ Crea la cuenta real en el módulo con las credenciales definitivas.
 6. ☐ Configura el webhook real en Meta con la URL y el verify token correctos.
@@ -454,6 +456,7 @@ Preferimos darle el diagnóstico a dejarle adivinando, y para eso están estas c
 | Meta no verifica el webhook | La URL tiene que ser exactamente la que aparece en la página del canal, en https con certificado público válido, y el dominio tiene que coincidir con `APP_URL` |
 | El canal ha enmudecido justo tras activar el registro detallado | `storage/logs` no es escribible, normalmente tras ejecutar comandos artisan como root. Restaure su propietario. El módulo ahora se niega a activar el registro en ese estado en lugar de detener el canal |
 | El test de conexión da error 60, o agota el tiempo | El CA bundle o un cortafuegos de salida de su alojamiento, no las credenciales |
+| El test de conexión o los envíos fallan con un error de permisos como `(#10) Viewer cannot access the provided Paid Message Account` o `(#200)` | El System User del token, no las credenciales ni el módulo. Necesita la App y el acceso a la WhatsApp account y a la cuenta de mensajes, asignadas una por una en Business Settings (consulta la nota del token más arriba) |
 | Los adjuntos grandes no llegan nunca y los pequeños sí | El `memory_limit` de PHP. El contenido entrante se guarda en memoria y WhatsApp acepta documentos de hasta 100 MB. El módulo ahora rechaza un archivo demasiado grande y conserva el mensaje, en lugar de perder ambos |
 
 Si quiere que lo miremos, las dos cosas útiles son el texto de cualquier aviso de la pantalla de configuración y las líneas de registro del módulo:

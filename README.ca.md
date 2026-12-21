@@ -205,10 +205,12 @@ Abans de configurar el canal a FreeScout, cal tenir preparat un entorn mínim a 
 
 > **Important sobre el token**
 >
-> El token que mostra la pantalla d'**API Setup** és temporal i sol caducar en 24 hores. Per a un entorn real, cal generar un **token permanent de System User** des de Meta Business Manager, assignant-li l'App i el WABA, amb els permisos:
+> El token que mostra la pantalla d'**API Setup** és temporal i sol caducar en 24 hores. Per a un entorn real, cal generar un **token permanent de System User** des de Meta Business Manager, amb els permisos:
 >
 > - `whatsapp_business_messaging`
 > - `whatsapp_business_management`
+>
+> El System User necessita l'App i **els dos** comptes: el **compte de WhatsApp** (el número) i el **compte de missatgeria** (facturació i plantilles). Un System User de tipus Admin ja els té per defecte. Un de tipus Employee, no: a Business Settings → System users → **Assign assets**, assigneu-li l'App i l'accés a cadascun dels dos comptes, un per un, perquè assignar-ne un no assigna l'altre. Sense tots dos, Meta refusa les crides amb un error de permisos com `(#10)` o `(#200)`.
 
 > **Mantén tots els teus números de WhatsApp al mateix portfolio de negoci**
 >
@@ -391,7 +393,7 @@ Abans de fer el pas de proves a producció:
 
 1. ☐ Comprova que la instal·lació és accessible públicament per HTTPS.
 2. ☐ Fes servir un certificat vàlid.
-3. ☐ Genera un **token permanent de System User**.
+3. ☐ Genera un **token permanent de System User**, amb l'App, el compte de WhatsApp i el compte de missatgeria assignats a aquest System User.
 4. ☐ Elimina comptes i converses de prova si ja no et calen.
 5. ☐ Crea el compte real al mòdul amb les credencials definitives.
 6. ☐ Configura el webhook real a Meta amb la URL i el verify token correctes.
@@ -453,6 +455,7 @@ Preferim donar-vos el diagnòstic que deixar-vos endevinant, i per això hi són
 | Meta no verifica el webhook | La URL ha de ser exactament la que surt a la pàgina del canal, en https amb certificat públic vàlid, i el domini ha de coincidir amb l'`APP_URL` |
 | El canal ha emmudit just després d'engegar el registre detallat | El `storage/logs` no és escrivible, normalment després d'executar comandes artisan com a root. Restaureu-ne el propietari. El mòdul ara es nega a engegar el registre en aquest estat en comptes d'aturar el canal |
 | El test de connexió dona error 60, o esgota el temps | El CA bundle o un tallafocs de sortida del vostre allotjament, no les credencials |
+| El test de connexió o els enviaments fallen amb un error de permisos com `(#10) Viewer cannot access the provided Paid Message Account` o `(#200)` | El System User del token, no les credencials ni el mòdul. Necessita l'App i l'accés al compte de WhatsApp i al compte de missatgeria, assignats un per un a Business Settings (vegeu la nota del token més amunt) |
 | Els adjunts grossos no arriben mai i els petits sí | El `memory_limit` del PHP. El mèdia entrant es guarda en memòria i WhatsApp accepta documents de fins a 100 MB. El mòdul ara refusa un fitxer massa gros i conserva el missatge, en comptes de perdre'ls tots dos |
 
 Si voleu que hi mirem, les dues coses útils són el text de qualsevol avís de la pantalla de configuració i les línies de registre del mòdul:
