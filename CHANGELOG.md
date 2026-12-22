@@ -4,6 +4,12 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the "What's new" sections in the READMEs tell the recent ones
 properly, for someone deciding whether to update. Kept current at every release.
 
+## 3.10.1 (2026-12-22)
+
+The third digit: several photos sent together no longer start with an "Unsupported message (album)" entry. Nothing to configure, no migration, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
+
+- **Fix**: before the photos of an album, Meta sends an `unsupported` message whose `unsupported.type` is `album`, with error `131051` and nothing in it. It was written into the conversation as a message that could not be shown, with a warning in the log. With that code, it is now treated like the announcements of an edit or a pin: no entry, no conversation opened or reopened by it, and one `info` line in the log, which now also names the kind. The photos arrive as messages of their own, as before. With any other code, such as `131060`, where WhatsApp says it could not hand the message over, or with none, the agent is still told (#119). Reported by @MarkoD, with the payloads. Meta's documentation, as saved on 2026-11-22, does not mention albums, so this rests on those payloads.
+
 ## 3.10.0 (2026-12-21)
 
 The second digit: the module now says when the access token cannot open the channel's Messaging account, on save and in the note of a permission error. Nothing to configure, no migration, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.

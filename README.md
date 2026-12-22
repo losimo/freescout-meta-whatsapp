@@ -84,6 +84,14 @@ Out of scope:
 - Chatbots, advanced automations or shared multichannel integrations.
 - Linking a number through WhatsApp Web's unofficial companion-device protocol, the way some desktop clients do. It needs no Cloud API approval, which is precisely what makes it tempting, and it is out of scope here on purpose: the protocol is reverse-engineered, Meta can break it whenever it likes, and using it can get the number suspended. On a personal account that is the owner's own bet. On a company's support line a suspension stops every conversation at once, so the module will not take that risk on your behalf.
 
+## What's new in v3.10.1
+
+- **Photos sent together no longer start with an "Unsupported message (album)" entry** (#119). When a customer sends several photos at once, Meta first sends an `album` message with nothing in it, marked as unsupported, and then each photo. The module wrote that first message into the conversation, as if something had been lost. Now it is only noted in the log, and the photos arrive as before. If WhatsApp says it couldn't hand the message over (`131060`), the agent is still told.
+
+Reported by [@MarkoD](https://github.com/MarkoD) in #119, with the payloads that showed it.
+
+Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
+
 ## What's new in v3.10.0
 
 - **Saving a channel tells you when the access token can't open its Messaging account** (#118). Meta now splits the old WhatsApp Business Account into a WhatsApp account and a Messaging account, and the system user behind the token needs access to both. Without the Messaging account, sending fails with `(#10) Viewer cannot access the provided Paid Message Account`. Saving a channel now asks Meta for that Messaging account's numbers with the channel's token. If Meta refuses, for lack of access or because the ID doesn't exist, a warning says to check the Messaging account ID and what to assign in Business Settings, and then to open the channel and press Subscribe webhook. It doesn't need the App ID. If Meta can't be reached, this warning isn't shown.
@@ -107,26 +115,6 @@ Nothing to configure, no database change, and the FreeScout floor stays at 1.8.2
 One thing you may notice: after a conversation moves between two channels' mailboxes, the countdown can show less time, or a closed window, because it now counts only the customer's messages to the new channel. If the customer has never written to that channel, the window there is closed: send a template.
 
 Both changes follow proposals by [@MarkoD](https://github.com/MarkoD) on #75 and #103.
-
-Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
-
-## What's new in v3.8.0
-
-- **Notes and stored texts are written in the installation's language** (#90), the one chosen in FreeScout's general settings. They used to follow the language of the worker or of the agent's request, and FreeScout's notification job leaves the worker in the last recipient's language, so one installation could get notes in several languages. This covers the module's notes, the one written when an agent changes the customer included, the texts the webhook stores (a new conversation's subject, the placeholders for media and shared contacts, reactions and the like), and an erased contact's name. What is on screen still follows each person's language, and texts already stored keep theirs.
-- **The health panel says when the access token can't be checked** (#95): "Can't be checked: the credentials can't be decrypted. See above." It used to show the date stored from the last check, for credentials the module can no longer read. Putting the old `APP_KEY` back shows the real state again.
-- **The template picker shows no send button when the channel's secret can't be decrypted** (#87). With a readable token it used to list the templates, and every send was then refused; it now shows the credentials message. And when a deleted channel's events can't be stopped, Meta's reason on screen is now escaped and cut to 300 characters, as are Meta's error and the number's verified name after testing the connection or subscribing to webhooks.
-- **Log levels say whether someone needs to act** (#102). A webhook whose channel was deleted or switched off after it arrived and before it was processed (one refused on arrival is still a warning), a message event with no `phone_number_id` or for a channel with no mailbox, an error record the module could not write, and a number or ID it could not add to a customer are now errors, so they show at `APP_LOG_LEVEL=error`. The line for every incoming webhook is now debug, and a second error code from Meta for the same message goes into the failure line instead of a line of its own. If the module can't store Meta's error code, the agent still gets the note about the failed delivery.
-- **A template that can't be put on the queue leaves nothing behind.** The agent used to get an error page, and templates in that conversation stayed blocked for up to ten minutes. Now the audit thread is removed, the conversation's count and preview are put back, and the agent is told the template could not be queued and asked to try again; nothing blocks sending it again.
-- **A database error in the module no longer writes the customer's number to `laravel.log`**, nor Meta's message ID or the message text. In a job, on the module's pages, in the webhook or in a hook the module adds to FreeScout, the log gets the error's codes and where it happened, without the values. On PHP 7.4 and later, any other error raised while the module runs is logged without the arguments of the calls that led to it. Errors in FreeScout's own code, outside the module, are not covered.
-- **An account event Meta sends again with a new time is processed once** (#58).
-- **An incoming message is skipped as a repeat only when it is really already stored.** When saving a message failed because of a duplicate, the module took it for Meta sending the message again, even when the duplicate was in the customer or the conversation, so the message could be lost with nobody told. PostgreSQL's duplicate error was not recognised, so a real repeat there failed the job. Now it is skipped only when the message is found recorded, on MySQL and on PostgreSQL. Anything else is tried again, and nothing from the message goes to the log. Reported by [@MarkoD](https://github.com/MarkoD).
-- **A template refused because the customer wrote with their WhatsApp ID only now says so** (#113). The banner said no phone number was on file, and a send from the banner or the template list was refused as having no number that could be resolved, which misled agents who saw a number on the customer's card. Which sends are refused does not change.
-- **On FreeScout 1.8.255 and 1.8.256 the dashboard no longer offers "New Conversation" for a WhatsApp mailbox**, which led to a refusal. On 1.8.256 the mailbox settings button keeps its normal shape in the sidebar.
-- **The module now also speaks Slovak**: its screens, notes and messages, this README, the contribution guide, the security policy and the code of conduct, reviewed by [@MarkoD](https://github.com/MarkoD). The screenshots stay in English for now.
-
-One thing you may notice: an agent whose FreeScout is in another language than the installation's now reads the module's notes in the installation's language.
-
-Reported by [@MarkoD](https://github.com/MarkoD) in #90, #95, #102, #87, #58, #111, #113 and #114, who also proposed the shape of the #90 and #95 fixes.
 
 Nothing to configure, no database change, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
 
@@ -368,7 +356,7 @@ The core is adding its own controls for the same checkbox. `APP_CHAT_CONVERSATIO
 
 These limitations are known and accepted within the current feature scope:
 
-- Message types other than text, media (incl. stickers), button, location, reaction and contacts (e.g. `order`, `interactive` list replies, or anything Meta delivers as `unsupported`) cannot be rendered. Since v3.0.0 they are no longer dropped: the message arrives in the conversation as an **Unsupported message** entry, naming the kind when Meta names it, and counts for the 24-hour window like any other. It appears where the customer's own message would, because that is what it is, so it also reopens a closed conversation and notifies the assigned agent. What they actually sent is only visible in WhatsApp. Announcements *about* a message (a deletion, an edit, a pin) are not shown and do not reopen anything.
+- Message types other than text, media (incl. stickers), button, location, reaction and contacts (e.g. `order`, `interactive` list replies, or anything Meta delivers as `unsupported`) cannot be rendered. Since v3.0.0 they are no longer dropped: the message arrives in the conversation as an **Unsupported message** entry, naming the kind when Meta names it, and counts for the 24-hour window like any other. It appears where the customer's own message would, because that is what it is, so it also reopens a closed conversation and notifies the assigned agent. What they actually sent is only visible in WhatsApp. Announcements *about* a message (a deletion, an edit, a pin) are not shown and do not reopen anything. Neither is the empty `album` message Meta sends before several photos sent together: the photos arrive on their own.
 - A customer who writes with a WhatsApp **username** and no phone number available is filed correctly, and since v3.9.0 replies, files and templates go to their business-scoped ID. Meta does not accept that ID for every kind of message: when it refuses one with error `131062`, the agent's note suggests sending a template of another type or telling an administrator.
 - Inbound media has no size validation on this module's side beyond what Meta itself enforces before delivering the webhook.
 - No image/video gallery or carousel view — each attachment appears as its own row/thumbnail, same as any other FreeScout attachment.

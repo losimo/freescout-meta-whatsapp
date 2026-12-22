@@ -439,6 +439,7 @@ class ProcessInboundWebhook implements ShouldQueue
                 'account_id' => $account->id,
                 'message_fingerprint' => WhatsAppMessage::erasedWamid($wamid),
                 'type'       => $type,
+                'kind'       => $this->unsupportedKind($message),
             ]);
 
             return;
@@ -1034,7 +1035,19 @@ class ProcessInboundWebhook implements ShouldQueue
             return false;
         }
 
-        return in_array($this->unsupportedKind($message), $announcements, true);
+        $kind = $this->unsupportedKind($message);
+
+        // Several photos sent together: Meta sends this envelope first and
+        // then each photo as a message of its own (#119, from a captured
+        // payload; the corpus of 2026-11-22 does not mention albums). Only
+        // with the code captured there: with 131060 WhatsApp did not hand the
+        // message over, so the photos may never come, and with anything else
+        // nobody knows. In both cases the agent is still told.
+        if ($kind === 'album') {
+            return $this->firstErrorCode($message) === '131051';
+        }
+
+        return in_array($kind, $announcements, true);
     }
 
     /** The code of the first error Meta attached to a message, if any. */

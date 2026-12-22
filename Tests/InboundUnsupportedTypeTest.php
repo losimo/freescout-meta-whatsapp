@@ -275,6 +275,76 @@ class InboundUnsupportedTypeTest extends TestCase
     }
 
     /**
+     * Several photos sent together (#119): Meta sends an `unsupported`
+     * envelope of kind `album` first, and then each photo as its own message.
+     * The payload is the one MarkoD captured; Meta's documentation does not
+     * mention it (corpus of 2026-11-22).
+     */
+    protected function albumPayload(WhatsAppAccount $account, string $wamid, int $code): array
+    {
+        $payload = $this->typedPayload($account, $wamid, 'unsupported', [
+            'type'     => 'album',
+            'raw_type' => 'album',
+        ]);
+        $payload['entry'][0]['changes'][0]['value']['messages'][0]['errors'] = [[
+            'code'       => $code,
+            'title'      => 'Message type unknown',
+            'message'    => 'Message type unknown',
+            'error_data' => ['details' => 'Message type is currently not supported.'],
+        ]];
+
+        return $payload;
+    }
+
+    public function test_the_album_envelope_before_the_photos_leaves_nothing_behind()
+    {
+        $account = $this->createTestAccount();
+        $this->runJob($account, $this->inboundPayload($account, 'wamid.albumbefore', '34611222333', 'Hola'));
+        $conversationId = WhatsAppMessage::where('wamid', 'wamid.albumbefore')->first()->conversation_id;
+        $threadsBefore  = Thread::where('conversation_id', $conversationId)->count();
+
+        $this->runJob($account, $this->albumPayload($account, 'wamid.album1', 131051));
+
+        $this->assertNull(WhatsAppMessage::where('wamid', 'wamid.album1')->first());
+        $this->assertEquals($threadsBefore, Thread::where('conversation_id', $conversationId)->count());
+    }
+
+    public function test_an_album_as_the_first_contact_opens_no_conversation()
+    {
+        $account = $this->createTestAccount();
+        $before  = \App\Conversation::where('mailbox_id', $account->mailbox_id)->count();
+
+        $this->runJob($account, $this->albumPayload($account, 'wamid.album2', 131051));
+
+        $this->assertNull(WhatsAppMessage::where('wamid', 'wamid.album2')->first());
+        $this->assertEquals($before, \App\Conversation::where('mailbox_id', $account->mailbox_id)->count());
+    }
+
+    /** 131060 is a message WhatsApp did not hand over: no photos may follow it. */
+    public function test_an_album_whatsapp_could_not_hand_over_still_reaches_the_agent()
+    {
+        $account = $this->createTestAccount();
+
+        $this->runJob($account, $this->albumPayload($account, 'wamid.album3', 131060));
+
+        $record = WhatsAppMessage::where('wamid', 'wamid.album3')->first();
+        $this->assertNotNull($record, 'a message WhatsApp did not hand over was discarded');
+        $this->assertStringContainsString('131060', Thread::find($record->thread_id)->body);
+    }
+
+    /** Only the captured shape is dropped; one nobody has seen stays visible. */
+    public function test_an_album_without_the_captured_error_still_reaches_the_agent()
+    {
+        $account = $this->createTestAccount();
+
+        $this->runJob($account, $this->typedPayload($account, 'wamid.album4', 'unsupported', ['type' => 'album']));
+
+        $record = WhatsAppMessage::where('wamid', 'wamid.album4')->first();
+        $this->assertNotNull($record, 'an album of an unknown shape was discarded in silence');
+        $this->assertStringContainsString('album', Thread::find($record->thread_id)->body);
+    }
+
+    /**
      * `edit` as a type of its own, which only `revoke` had a test for.
      */
     public function test_an_edit_announcement_leaves_nothing_behind()
