@@ -205,7 +205,7 @@ Antes de configurar el canal en FreeScout, prepara un entorno mínimo en [Meta f
 >   -d '{"messaging_product": "whatsapp", "pin": "123456"}'
 > ```
 >
-> Si el número ya tiene la verificación en dos pasos, el PIN es el que tiene ahora. Si no, los 6 dígitos que envíes serán su PIN: elige uno propio y guárdalo en un lugar seguro. Meta responde `{"success": true}`, y permite 10 intentos por número cada 72 horas.
+> Meta está retirando este PIN, número a número. Si WhatsApp Manager ya no muestra la pestaña **Two-step verification** (verificación en dos pasos) para el tuyo, sirven 6 dígitos cualesquiera: Meta todavía los pide, pero [no los tiene en cuenta](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/#2fa-pin). Si la pestaña está ahí, usa el PIN actual o, si la verificación está desactivada, elige 6 dígitos propios y guárdalos en un lugar seguro, porque serán el PIN. Meta responde `{"success": true}`, y permite 10 intentos por número cada 72 horas.
 
 > **Mantén todos tus números de WhatsApp en el mismo portfolio de negocio**
 >

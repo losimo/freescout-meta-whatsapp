@@ -207,7 +207,7 @@ Pred nastavením kanála v aplikácii FreeScout si pripravte minimálne prostred
 >   -d '{"messaging_product": "whatsapp", "pin": "123456"}'
 > ```
 >
-> Ak má číslo už zapnuté dvojstupňové overenie, použite jeho súčasný PIN. Ak nie, 6 číslic, ktoré odošlete, sa stane jeho PIN kódom: zvoľte si vlastný a bezpečne si ho uložte. Meta odpovie `{"success": true}` a povoľuje 10 pokusov na číslo za 72 hodín.
+> Meta tento PIN postupne ruší, číslo po čísle. Ak WhatsApp Manager pri vašom čísle už nezobrazuje kartu **Two-step verification** (dvojstupňové overenie), stačí ľubovoľných 6 číslic: Meta ich stále vyžaduje, ale [neberie ich do úvahy](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/#2fa-pin). Ak tam karta je, použite súčasný PIN, alebo ak je dvojstupňové overenie vypnuté, zvoľte si vlastných 6 číslic a bezpečne si ich uložte, pretože sa stanú PIN kódom. Meta odpovie `{"success": true}` a povoľuje 10 pokusov na číslo za 72 hodín.
 
 > **Majte všetky svoje čísla WhatsApp v jednom firemnom portfóliu**
 >
