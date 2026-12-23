@@ -174,7 +174,7 @@ It never runs `ALTER` on FreeScout core tables.
 Before configuring the channel in FreeScout, prepare a minimal setup at [Meta for Developers](https://developers.facebook.com):
 
 1. A Business-type **App** with the **WhatsApp** product added.
-2. A **phone number** registered in the WhatsApp product.
+2. A **phone number** added, verified and [registered](#register-the-number) in the WhatsApp product.
 3. The following values:
 
 | Value | Where to find it |
@@ -193,6 +193,21 @@ Before configuring the channel in FreeScout, prepare a minimal setup at [Meta fo
 > - `whatsapp_business_management`
 >
 > The system user needs the App and **both** accounts: the **WhatsApp account** (your phone number) and the **Messaging account** (billing and templates). An Admin system user has them by default. An Employee one does not: in Business Settings → System users → **Assign assets**, give it the App and access to each of the two accounts, one by one, because assigning one does not assign the other. Without both, Meta refuses the calls with a permission error such as `(#10)` or `(#200)`.
+
+<a id="register-the-number"></a>
+
+> **Register the phone number**
+>
+> Adding the number and verifying it in WhatsApp Manager isn't enough: Meta also wants it registered for the Cloud API, and [says](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/registration) this can only be done with an API call, not from its screens. Without it, sending fails with `133010`. If your number already sends through the Cloud API, skip this. Otherwise, run this once from a terminal, with your Phone Number ID, your access token and a 6-digit PIN:
+>
+> ```bash
+> curl 'https://graph.facebook.com/v27.0/PHONE_NUMBER_ID/register' \
+>   -H 'Content-Type: application/json' \
+>   -H 'Authorization: Bearer ACCESS_TOKEN' \
+>   -d '{"messaging_product": "whatsapp", "pin": "123456"}'
+> ```
+>
+> If the number already has two-step verification, the PIN is its current one. If not, the 6 digits you send become its PIN: choose your own and keep it safe. Meta answers `{"success": true}`, and allows 10 attempts per number in 72 hours.
 
 > **Keep all your WhatsApp numbers in one business portfolio**
 >
@@ -438,6 +453,7 @@ We would rather hand you the diagnosis than leave you guessing, which is what th
 | The channel went quiet right after detailed logging was turned on | `storage/logs` is not writable, usually after running artisan commands as root. Restore its owner. The module now refuses to switch logging on in that state instead of stopping the channel |
 | Test connection reports error 60, or times out | The CA bundle or an outbound firewall on your host, not your credentials |
 | Test connection or sending fails with a permission error such as `(#10) Viewer cannot access the provided Paid Message Account` or `(#200)` | The system user behind the token, not your credentials or the module. It needs the App and access to both the WhatsApp account and the Messaging account, assigned one by one in Business Settings (see the token note above) |
+| Sending fails with `133010`, although Test connection works | The phone number isn't registered for the Cloud API yet. Verifying it in WhatsApp Manager isn't enough: see [Register the phone number](#register-the-number) |
 | Large attachments never arrive while small ones do | PHP's `memory_limit`. Incoming media is held in memory and WhatsApp accepts documents of up to 100 MB. The module now refuses an oversized file and keeps the message, rather than losing both |
 
 If you would like us to look, the two useful things are the text of any notice on the settings screen and the module's own log lines:

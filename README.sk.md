@@ -174,7 +174,7 @@ Nikdy nespúšťa `ALTER` nad tabuľkami jadra FreeScout.
 Pred nastavením kanála v aplikácii FreeScout si pripravte minimálne prostredie na [Meta for Developers](https://developers.facebook.com):
 
 1. **Aplikáciu** (App) typu Business s pridaným produktom **WhatsApp**.
-2. **Telefónne číslo** zaregistrované v produkte WhatsApp.
+2. **Telefónne číslo** pridané, overené a [zaregistrované](#registracia-cisla) v produkte WhatsApp.
 3. Tieto hodnoty:
 
 | Hodnota | Kde ju nájdete |
@@ -193,6 +193,21 @@ Pred nastavením kanála v aplikácii FreeScout si pripravte minimálne prostred
 > - `whatsapp_business_management`
 >
 > Systémový používateľ potrebuje aplikáciu a **oba** účty: **účet WhatsApp** (WhatsApp account, vaše telefónne číslo) a **Messaging account** (fakturácia a šablóny). Systémový používateľ s rolou Admin ich má predvolene. Používateľ s rolou Employee nie: v Business Settings → System users → **Assign assets** mu priraďte aplikáciu a prístup ku každému z oboch účtov, jednému po druhom, pretože priradenie jedného nepriradí druhý. Bez oboch Meta odmieta volania s chybou oprávnení, napríklad `(#10)` alebo `(#200)`.
+
+<a id="registracia-cisla"></a>
+
+> **Zaregistrujte telefónne číslo**
+>
+> Pridať číslo a overiť ho vo WhatsApp Manageri nestačí: Meta vyžaduje aj jeho registráciu pre Cloud API a [uvádza](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/registration), že sa to dá urobiť iba volaním API, nie na jej obrazovkách. Bez tohto kroku odosielanie zlyhá s chybou `133010`. Ak vaše číslo už cez Cloud API odosiela, tento krok preskočte. Inak spustite tento príkaz raz z terminálu so svojím Phone Number ID, prístupovým tokenom a 6-miestnym PIN kódom:
+>
+> ```bash
+> curl 'https://graph.facebook.com/v27.0/PHONE_NUMBER_ID/register' \
+>   -H 'Content-Type: application/json' \
+>   -H 'Authorization: Bearer ACCESS_TOKEN' \
+>   -d '{"messaging_product": "whatsapp", "pin": "123456"}'
+> ```
+>
+> Ak má číslo už zapnuté dvojstupňové overenie, použite jeho súčasný PIN. Ak nie, 6 číslic, ktoré odošlete, sa stane jeho PIN kódom: zvoľte si vlastný a bezpečne si ho uložte. Meta odpovie `{"success": true}` a povoľuje 10 pokusov na číslo za 72 hodín.
 
 > **Majte všetky svoje čísla WhatsApp v jednom firemnom portfóliu**
 >
@@ -438,6 +453,7 @@ Radšej vám dáme diagnózu, než aby sme vás nechali hádať, a na to tieto k
 | Kanál stíchol hneď po zapnutí podrobného logu | Do `storage/logs` sa nedá zapisovať, zvyčajne po spustení príkazov artisan ako root. Obnovte jeho vlastníka. Modul teraz v takom stave odmietne zapnúť logovanie, namiesto toho, aby zastavil kanál |
 | Test pripojenia hlási chybu 60 alebo vyprší časový limit | Balík certifikátov CA (CA bundle) alebo firewall pre odchádzajúce spojenia na vašom hostingu, nie vaše prihlasovacie údaje |
 | Test pripojenia alebo odosielanie zlyhá s chybou oprávnení, napríklad `(#10) Viewer cannot access the provided Paid Message Account` alebo `(#200)` | Systémový používateľ, ktorému patrí token, nie vaše prihlasovacie údaje ani modul. Potrebuje aplikáciu a prístup k účtu WhatsApp aj k Messaging account, priradené jeden po druhom v Business Settings (pozrite poznámku o tokene vyššie) |
+| Odosielanie zlyhá s chybou `133010`, hoci test pripojenia funguje | Telefónne číslo ešte nie je zaregistrované pre Cloud API. Overiť ho vo WhatsApp Manageri nestačí: pozrite [Zaregistrujte telefónne číslo](#registracia-cisla) |
 | Veľké prílohy nikdy nedorazia, malé áno | `memory_limit` v PHP. Prichádzajúce médiá sa držia v pamäti a WhatsApp prijíma dokumenty až do 100 MB. Modul teraz príliš veľký súbor odmietne a správu ponechá, namiesto toho, aby prišiel o oboje |
 
 Ak chcete, aby sme sa na to pozreli, užitočné sú dve veci: text akéhokoľvek upozornenia na obrazovke nastavení a vlastné riadky logu modulu:
