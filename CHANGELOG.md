@@ -1,8 +1,8 @@
 # Changelog
 
 Every release, oldest at the bottom, a few lines each. This file is the complete list
-and is never pruned; the "What's new" sections in the READMEs tell the recent ones
-properly, for someone deciding whether to update. Kept current at every release.
+and is never pruned; the notes on the releases page tell each one properly, for
+someone deciding whether to update. Kept current at every release.
 
 ## 3.10.1 (2026-12-22)
 

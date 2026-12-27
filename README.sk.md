@@ -1,41 +1,63 @@
-# MetaWhatsApp: WhatsApp Business pre FreeScout cez Meta Cloud API
+<div align="center">
 
-[![Najnovšie vydanie](https://img.shields.io/github/v/release/losimo/freescout-meta-whatsapp)](https://github.com/losimo/freescout-meta-whatsapp/releases/latest) [![Licencia](https://img.shields.io/github/license/losimo/freescout-meta-whatsapp)](LICENSE) [![Verzia FreeScout](https://img.shields.io/badge/FreeScout-1.8.234%2B-0078D7)](#kompatibilita-s-aplikáciou-freescout) [![Verzia PHP](https://img.shields.io/badge/PHP-7.1%2B-777BB4)](#kompatibilita-s-aplikáciou-freescout)
+<img src="Public/img/icon.svg" alt="" width="96">
+
+# MetaWhatsApp
+
+Odpovedajte zákazníkom z WhatsApp Business priamo z aplikácie FreeScout
+
+[![Najnovšie vydanie](https://img.shields.io/github/v/release/losimo/freescout-meta-whatsapp)](https://github.com/losimo/freescout-meta-whatsapp/releases/latest) [![Licencia](https://img.shields.io/github/license/losimo/freescout-meta-whatsapp)](LICENSE) [![Verzia FreeScout](https://img.shields.io/badge/FreeScout-1.8.234%2B-0078D7)](docs/sk/setup.md#kompatibilita-s-aplikáciou-freescout) [![Verzia PHP](https://img.shields.io/badge/PHP-7.1%2B-777BB4)](docs/sk/setup.md#kompatibilita-s-aplikáciou-freescout)
 
 [Català](README.ca.md) · [English](README.md) · [Castellano](README.es.md) · [Nederlands](README.nl.md) · [Slovenčina](README.sk.md)
 
+**[Rýchly štart](#rýchly-štart) · [Funkcie](#funkcie) · [Obmedzenia](#obmedzenia) · [Riešenie problémov](docs/sk/troubleshooting.md) · [Bezpečnosť](SECURITY.sk.md) · [Vydania](https://github.com/losimo/freescout-meta-whatsapp/releases)**
+
+</div>
+
+Modul pripája FreeScout **priamo ku Cloud API spoločnosti Meta**, s vaším vlastným účtom Meta a bez plateného sprostredkovateľa. Keď sa správa nedá doručiť, agentovi oznámi dôvod.
+
+<a href="docs/en/conversation-view.png"><img src="docs/en/conversation-view.png" alt="Konverzácia WhatsApp v aplikácii FreeScout tak, ako ju vidí agent"></a>
+
 > [!NOTE]
-> **Skontrolujte, či má váš účet WhatsApp Business zadaný spôsob platby.** Podľa zdrojov z odvetvia sa účtom bez neho prestanú doručovať servisné správy, namiesto toho, aby im prišla faktúra dodatočne. Neuvádza to žiadna stránka spoločnosti Meta, tento modul to za vás nedokáže overiť a zlyhanie je tiché: zákazníci ďalej píšu a odpovede k nim prestanú prichádzať. Pozrite [Čo účtuje spoločnosť Meta](#čo-účtuje-spoločnosť-meta).
+> **Skontrolujte, či má váš účet WhatsApp Business zadaný spôsob platby.** Podľa zdrojov z odvetvia sa účtom bez neho prestanú doručovať servisné správy, namiesto toho, aby im prišla faktúra dodatočne. Neuvádza to žiadna stránka spoločnosti Meta, tento modul to za vás nedokáže overiť a zlyhanie je tiché: zákazníci ďalej píšu a odpovede k nim prestanú prichádzať. Pozrite [Čo účtuje spoločnosť Meta](docs/sk/daily-use.md#čo-účtuje-spoločnosť-meta).
 
 <!-- Revisit when Meta publishes the allowance itself, or stops contradicting
      itself between the pricing page and the changelog. As of November 2026 the
      changelog still says service conversations have been free since November
      2024. -->
 
-Modul pre FreeScout, ktorý prepája **WhatsApp Business priamo s Meta Cloud API**, bez platených sprostredkovateľov, ako sú 1msg.io alebo Twilio. Správy putujú od spoločnosti Meta do vašej inštalácie FreeScout a nikam inam, a vy máte plnú kontrolu nad prihlasovacími údajmi, dátami aj priebehom prevádzky.
-
-Projekt je verejný a od verzie 1.0 beží v reálnej produkčnej prevádzke. Vyvíja sa podľa problémov, ktoré nahlásili používatelia, a nie podľa pevného plánu: šablóny, médiá, nálepky, kontakty, správy s polohou a reakciami, sledovanie stavu pripojenia aj riadená reaktivácia účtu pribudli ako odpoveď na skutočné každodenné používanie, nie podľa vopred pripraveného plánu. Modul je stabilný, ale stále sa aktívne vyvíja. Medzery, ktoré sa takto našli a ešte nie sú opravené, nájdete nižšie v časti [Známe obmedzenia](#známe-obmedzenia).
-
-## Hlavné funkcie
-
-- **Channel-first**: nastavujete kanál WhatsApp, nie e-mailový mailbox.
-- **Zero-core**: neupravuje sa žiadny súbor jadra FreeScout.
-- **Fail-closed**: webhook odmietne každú požiadavku bez platného podpisu HMAC.
-- **Priama integrácia so spoločnosťou Meta**: žiadne brány tretích strán.
-- **Rozhranie bez e-mailu**: na stránkach kanála modul skryje e-mailové prvky jadra (prepínač Cc/Bcc, internú technickú adresu) a bežné e-mailové mailboxy pritom nijako neovplyvní.
-- **Kompatibilný s FreeScout 1.8.x**, ktorý beží na Laravel 5.5 a PHP 7.1 alebo novšom.
+> **Najnovšie vydanie: 3.10.1.** Fotografie odoslané naraz sa už nezačínajú záznamom „Nepodporovaná správa (album)“. Pozrite [vydania](https://github.com/losimo/freescout-meta-whatsapp/releases) a úplný [zoznam zmien](CHANGELOG.md) v angličtine.
 
 ## Rýchly štart
 
-Päť krokov od čerstvej inštalácie FreeScout po funkčný kanál WhatsApp. Každý krok odkazuje na podrobný popis nižšie. Toto je najkratšia cesta, nie náhrada podrobného popisu.
+**Čo potrebujete:** FreeScout 1.8.234 alebo novší (testované do verzie 1.8.256), PHP 7.1 alebo novšie, verejnú adresu HTTPS, spustený cron aplikácie FreeScout a telefónne číslo pre WhatsApp. Viac o [verziách](docs/sk/setup.md#kompatibilita-s-aplikáciou-freescout).
 
-1. **Nainštalujte modul.** Aktivujte **MetaWhatsApp** v časti Spravovať → Moduly (alebo tromi príkazmi `artisan`, ak pracujete z príkazového riadka). Pozrite [Inštalácia](#inštalácia).
-2. **Pripravte si Meta.** Potrebujete aplikáciu (App) typu Business s pridaným produktom WhatsApp, v nej zaregistrované telefónne číslo a štyri hodnoty z App Dashboard: **ID telefónneho čísla** (Phone Number ID), **Messaging account ID** (pole, ktoré Meta stále označuje ako **WABA ID**), **prístupový token** (Access Token) a **tajný kľúč aplikácie** (App Secret). Pozrite [Požiadavky na strane Meta](#požiadavky-na-strane-meta). Najmä si vygenerujte trvalý token namiesto 24-hodinového, ktorý vám Meta predvolene ukáže.
-3. **Pridajte kanál v aplikácii FreeScout.** Spravovať → WhatsApp → Pridať účet, vložte štyri hodnoty a uložte. Pozrite [Nastavenie kanála → V aplikácii FreeScout](#v-aplikácii-freescout).
-4. **Nasmerujte Meta na webhook.** URL webhooku a overovací token, ktoré vám práve zobrazila stránka účtu, vložte do obrazovky nastavenia webhooku na strane Meta a zapnite pole `messages`. Ak chcete, aby sa plnil aj panel udalostí účtu, zapnite tam aj `message_template_status_update`, `template_category_update`, `account_update`, `account_alerts`, `phone_number_quality_update` a `account_review_update`: bez nich Meta nič neposiela a tento panel zostane prázdny bez ohľadu na to, čo zapnete v aplikácii FreeScout. Pozrite [Nastavenie kanála → Na strane Meta](#na-strane-meta).
-5. **Pošlite z telefónu skutočnú správu** na dané číslo a overte, že v aplikácii FreeScout vytvorí konverzáciu. Potom z nej odpovedzte a overte, že odpoveď dorazí späť do telefónu.
+> **Používate už toto číslo v aplikácii WhatsApp alebo WhatsApp Business?** Najprv musíte tento účet v aplikácii vymazať a **prídete o históriu jeho konverzácií**. Konverzácie si zálohujte alebo použite iné číslo. [Čo treba vedieť vopred](docs/sk/setup.md#požiadavky-na-strane-meta).
 
-Ak krok 5 nefunguje, skôr než budete predpokladať, že chyba je v samotnom module, začnite časťami [Riešenie problémov](#riešenie-problémov) a [Keď chyba nie je v module](#keď-chyba-nie-je-v-module). Väčšinu problémov pri prvom spustení spôsobí zastavené spracovanie fronty, URL webhooku, ktorá celkom nesedí, alebo problém s certifikátom.
+1. **Nainštalujte modul.** Stiahnite si zip zo [stránky s vydaniami](https://github.com/losimo/freescout-meta-whatsapp/releases), rozbaľte ho do `Modules/MetaWhatsApp` a aktivujte ho v časti **Spravovať → Moduly**. [Inštalácia](docs/sk/setup.md#inštalácia)
+2. **Pripravte si Meta.** Vytvorte aplikáciu (App) typu Business s produktom WhatsApp, [zaregistrujte telefónne číslo](docs/sk/setup.md#registracia-cisla) a získajte ID telefónneho čísla (Phone Number ID), Messaging account ID (Meta ho stále označuje ako **WABA ID**), trvalý prístupový token a tajný kľúč aplikácie (App Secret). [Požiadavky na strane Meta](docs/sk/setup.md#požiadavky-na-strane-meta)
+3. **Pridajte kanál.** V časti **Spravovať → WhatsApp → Pridať účet** vložte tieto štyri hodnoty a uložte. [V aplikácii FreeScout](docs/sk/setup.md#v-aplikácii-freescout)
+4. **Pripojte webhook.** Zo stránky účtu skopírujte do nastavení Meta URL webhooku a overovací token a zapnite pole `messages`. [Na strane Meta](docs/sk/setup.md#na-strane-meta)
+5. **Vyskúšajte to.** Napíšte na číslo z telefónu, odpovedzte z aplikácie FreeScout a overte, že odpoveď dorazila.
+
+Ak krok 5 nefunguje, pozrite [Riešenie problémov](docs/sk/troubleshooting.md). Skôr než modul začnete používať so zákazníkmi, prejdite si [kontrolný zoznam pred uvedením do prevádzky](docs/sk/setup.md#kontrolný-zoznam-pred-uvedením-do-prevádzky).
+
+## Funkcie
+
+| Oblasť | Čo robí |
+|---|---|
+| **Správy** | Prijíma text, obrázky, video, zvuk, dokumenty, nálepky, polohu, kontakty a reakcie. Odosiela text a súbory. Čo nedokáže zobraziť, príde ako „Nepodporovaná správa“, takže nikto neprehliadne, že zákazník napísal. |
+| **24-hodinové okno** | Živý odpočet v konverzácii. Po uplynutí okna ponúkne pruh schválenú šablónu. [Viac](docs/sk/daily-use.md#24-hodinové-okno) |
+| **Šablóny** | Až 5 pevných na účet alebo výber zo šablón, ktoré schválila Meta, aj s ich premennými. Vždy ich odosiela agent. |
+| **Neúspešné správy** | Agent dostane poznámku s dôvodom a konverzácia sa znova otvorí. Chyby, ktoré musí opraviť administrátor, môžu prísť aj e-mailom. |
+| **Viac čísel** | Každé číslo je samostatný kanál a odpovede odchádzajú z kanála mailboxu, v ktorom je konverzácia. |
+| **Zákazníci** | Rozpoznávajú sa podľa telefónneho čísla alebo ID WhatsApp, nikdy nie podľa mena v profile. Zmenu čísla modul zachytí. [Viac](docs/sk/daily-use.md#ku-komu-sa-správa-priradí) |
+| **Stavový panel** | Test pripojenia, posledná aktivita, posledná chyba a voliteľný záznam toho, čo Meta o účte hlási. |
+| **Osobné údaje** | Obrazovka na vyhľadanie a vymazanie toho, čo modul o jednej osobe uchováva, s potvrdením. [Čo sa ukladá a kde](docs/personal-data.md) (v angličtine) |
+| **Bezpečnosť** | Volania webhooku bez platného podpisu od spoločnosti Meta sa odmietajú. Prístupové údaje sa ukladajú šifrované. |
+| **FreeScout** | Žiadny súbor jadra sa nemení a e-mailové mailboxy fungujú ako doteraz. V slovenčine, angličtine, katalánčine, španielčine a holandčine. |
+
+Podrobnosti ku každému typu nájdete v [matici funkcií](docs/capability-matrix.md) v angličtine.
 
 ## Snímky obrazovky
 
@@ -45,424 +67,60 @@ Ak krok 5 nefunguje, skôr než budete predpokladať, že chyba je v samotnom mo
 <td width="50%" valign="top"><a href="docs/en/add-channel.png"><img src="docs/en/add-channel.png" alt="Formulár na pridanie kanála"></a><br><sub>Pridanie nového kanála (formulár channel-first)</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/en/conversation-view.png"><img src="docs/en/conversation-view.png" alt="Zobrazenie konverzácie WhatsApp"></a><br><sub>Konverzácia WhatsApp tak, ako ju vidí agent, s odznakom kanála, ktorý FreeScout vykresľuje natívne</sub></td>
 <td width="50%" valign="top"><a href="docs/en/account-health.png"><img src="docs/en/account-health.png" alt="Panel stavu účtu"></a><br><sub>Prehľad stavu každého účtu s tlačidlami na živý test pripojenia a na prihlásenie na odber webhooku a s poslednou chybou, ktorú Meta nahlásila pre samotné číslo</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="docs/en/detailed-log.png"><img src="docs/en/detailed-log.png" alt="Panel podrobného logu"></a><br><sub>Nastavenia modulu: podrobný log zapnutý na určitý čas a uchovávaný určitý počet dní, či sa zaznamenávajú chyby, ktoré musí opraviť administrátor, či auditné záznamy uchovávajú identifikátory zákazníka a od koho pochádzajú automatické poznámky modulu</sub></td>
-<td width="50%" valign="top"><a href="docs/en/expired-window-banner.png"><img src="docs/en/expired-window-banner.png" alt="Pruh o zatvorenom okne"></a><br><sub>Pruh o zatvorenom okne, ktorý sa zobrazí v konverzácii, keď sa 24-hodinové okno zákazníka javí ako zatvorené</sub></td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="docs/en/expired-window-banner.png"><img src="docs/en/expired-window-banner.png" alt="Pruh o zatvorenom okne"></a><br><sub>Pruh o zatvorenom okne, ktorý sa zobrazí v konverzácii, keď sa 24-hodinové okno zákazníka javí ako zatvorené</sub></td>
 <td width="50%" valign="top"><a href="docs/en/erasure-screen.png"><img src="docs/en/erasure-screen.png" alt="Obrazovka práva na vymazanie"></a><br><sub>Vybavenie žiadosti o vymazanie osobných údajov: čo modul o jednej osobe uchováva, ešte pred rozhodnutím o vymazaní</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="docs/en/template-picker.png"><img src="docs/en/template-picker.png" alt="Výber šablóny"></a><br><sub>Výber šablóny: každé pole s názvom, ktorý mu dáva Meta, a s príkladom od spoločnosti Meta ako nápovedou, a šablóna, ktorú zatiaľ nemožno odoslať, aj s dôvodom</sub></td>
+<td width="50%"></td>
 </tr>
 </table>
 
-## Rozsah funkcií
+## Obmedzenia
 
-Aktuálne pokrýva:
+- **Prvý píše zákazník.** Agent zatiaľ nemôže začať konverzáciu WhatsApp z aplikácie FreeScout.
+- **Mimo 24-hodinového okna iba šablóny.** Je to pravidlo spoločnosti Meta a platí aj pre súbory.
+- **Šablóny s obrázkom, videom, dokumentom alebo polohou v hlavičke** sa zatiaľ nedajú odoslať.
+- **Marketing Messages API:** zatiaľ sa do neho neregistrujte, pretože modul cez neho neodosiela. [Prečo](docs/sk/setup.md#na-strane-meta)
+- **Čísla v jednom firemnom portfóliu.** Čísla z viacerých portfólií Meta nie sú podporované. [Prečo](docs/sk/setup.md#požiadavky-na-strane-meta)
 
-- Správy s **obyčajným textom**, prichádzajúce aj odchádzajúce.
-- Jedno alebo viac čísel WhatsApp, každé ako samostatný účet modulu.
-- Automatické vytváranie konverzácií v aplikácii FreeScout z prichádzajúcich správ.
-- Odosielanie odpovedí z aplikácie FreeScout cez WhatsApp s rešpektovaním lehoty jadra na vrátenie späť.
-- Sledovanie stavov `delivered` a `read` v databáze modulu bez záruky úplnosti (best-effort); od verzie 1.2.0 potvrdenie `read` od spoločnosti Meta označí aj odchádzajúce vlákno ako otvorené pomocou natívneho indikátora „otvorené“ v aplikácii FreeScout. Od verzie 2.1.0 sa rovnako spracuje aj stav `played` (hlasová správa, ktorú si zákazník vypočul).
-- Od verzie 1.3.0 ručné obnovenie po uplynutí okna vopred schválenou šablónou HSM. Pozrite nižšie [Obnovenie po uplynutí okna](#obnovenie-po-uplynutí-okna-v130).
-- Od verzie 1.4.0 mediálne správy (obrázok, video, zvuk, dokument): stiahnutie prichádzajúcich médií a ich pripojenie ako príloh, náhľad obrázka v miniatúre, odosielanie iba v otvorenom 24-hodinovom okne. Pozrite nižšie [Podpora médií](#podpora-médií-v140).
-- Od verzie 1.5.0 prichádzajúce správy s polohou a reakciami (vrátane kontextu citovanej správy) a stavový panel pripojenia pre každý účet (posledná prichádzajúca a odchádzajúca správa, posledná chyba, tlačidlo „Otestovať pripojenie“).
-- Od verzie 1.5.1 oficiálne ID kanálov Meta (`103`/`104`).
-- Od verzie 1.6.0: až 5 staticky nastavených šablón na obnovenie pre každý účet (popri toku s jedinou šablónou z verzie 1.3.0) alebo ľubovoľná šablóna schválená spoločnosťou Meta, načítaná naživo cez dynamický výber šablóny; prichádzajúce nálepky a zdieľané kontakty; viditeľnosť asynchrónnych zlyhaní doručenia (ak Meta po prvotnom prijatí nahlási správu ako neodoslanú, pridá sa poznámka); automatické prihlásenie webhooku na odber priamo z formulára účtu (bez ručného kroku v Meta Business Manager).
-- Od verzie 1.6.1 riadená reaktivácia neaktívneho účtu priamo z tlačidla „Otestovať pripojenie“, so záznamom auditu (kto a kedy) na paneli stavu.
-- Od verzie 1.7.0: formátovanie prichádzajúceho textu WhatsApp sa vykreslí, namiesto toho, aby sa zobrazilo doslovne; konverzácie nesú kanál, takže sa zobrazí vlastný štítok WhatsApp a tlačidlo režimu chatu z aplikácie FreeScout; posledná správa zákazníka sa po odpovedi agenta označí ako prečítaná; a neúspešné doručenie znova otvorí konverzáciu s citovaným úryvkom správy, ktorá nedorazila.
-- Obrazovka pre administrátora na vybavenie žiadosti o vymazanie osobných údajov: vyhľadá, čo modul o jednej osobe uchováva, podľa telefónneho čísla alebo ID WhatsApp, vymaže to a vydá jednorazové potvrdenie, ktoré uvádza aj to, čo zostáva mimo dosahu modulu.
+[Všetky známe obmedzenia](docs/sk/daily-use.md#známe-obmedzenia)
 
-Mimo rozsahu:
+Čo zámerne nerobíme: chatboty, hromadné kampane a automatizácie ani pripojenie cez neoficiálny protokol WhatsApp Web. Tento protokol je získaný reverzným inžinierstvom a jeho používanie môže viesť k pozastaveniu čísla, čo na linke podpory zastaví všetky konverzácie naraz.
 
-- Úprava alebo zmena veľkosti obrázkov a videí, zobrazenie v galérii alebo karuseli.
-- Adaptér cloudového úložiska (S3 a podobne) pre médiá. Prílohy používajú iba existujúce lokálne úložisko FreeScout.
-- Vizuálne indikátory `delivered/read` v konverzácii (potvrdenie `read` iba otvorí vlákno, pozrite vyššie).
-- Chatboty, pokročilé automatizácie alebo zdieľané viackanálové integrácie.
-- Prepojenie čísla cez neoficiálny protokol sprievodného zariadenia WhatsApp Web, ako to robia niektorí desktopoví klienti. Nevyžaduje žiadne schválenie Cloud API, a práve to ho robí lákavým, no tu je zámerne mimo rozsahu: protokol je získaný reverzným inžinierstvom, Meta ho môže kedykoľvek pokaziť a jeho používanie môže viesť k pozastaveniu čísla. Pri osobnom účte je to riziko samotného majiteľa. Na linke podpory firmy pozastavenie zastaví všetky konverzácie naraz, preto modul toto riziko za vás nepodstúpi.
+## Priamo so spoločnosťou Meta alebo cez sprostredkovateľa
 
-## Novinky vo verzii 3.10.1
+Zákaznícku podporu možno s WhatsApp prepojiť dvoma spôsobmi. Tento modul používa prvý. Druhý vám môže vyhovovať viac, ak chcete, aby vám s časťou na strane Meta niekto pomohol.
 
-- **Fotografie odoslané naraz sa už nezačínajú položkou „Nepodporovaná správa (album)“** (#119). Keď zákazník pošle niekoľko fotografií naraz, Meta najprv pošle správu `album` bez obsahu, označenú ako nepodporovanú, a potom každú fotografiu. Modul túto prvú správu zapísal do konverzácie, akoby sa niečo stratilo. Teraz sa zaznamená iba do logu a fotografie prichádzajú ako doteraz. Ak WhatsApp oznámi, že správu nedokázal odovzdať (`131060`), agent sa to naďalej dozvie.
+| | Priamo so spoločnosťou Meta (tento modul) | Cez sprostredkovateľa |
+|---|---|---|
+| **Čo platíte** | Sadzby spoločnosti Meta. Modul je zadarmo a neúčtuje si žiadnu províziu | Sadzby spoločnosti Meta a poplatok sprostredkovateľa, za mesiac alebo za správu¹ |
+| **Kadiaľ idú správy** | Medzi spoločnosťou Meta a vašou aplikáciou FreeScout | Prechádzajú aj cez sprostredkovateľa |
+| **Účet a prístup** | Váš vlastný účet Meta a prístupový token | Sprostredkovateľovi dáte prístup k svojmu účtu alebo použijete účet, ktorý vám poskytne² |
+| **Nastavenie** | Aplikáciu Meta, token a webhook vytvoríte sami podľa nášho [návodu](docs/sk/setup.md) | Zvyčajne jednoduchšie, s podporou sprostredkovateľa² |
+| **Ponechanie čísla v aplikácii WhatsApp Business** | Nie je možné | Možné s niektorými partnermi spoločnosti Meta³ |
 
-Nahlásil [@MarkoD](https://github.com/MarkoD) v #119 aj s dátami, ktoré to ukázali.
+<sub>Overené 27. decembra 2026. ¹ Napríklad [Twilio](https://www.twilio.com/en-us/whatsapp/pricing) účtuje 0,005 $ za správu, prijatú aj odoslanú, a [1msg.io](https://1msg.io/) 39 $ za kanál mesačne. ² Podľa tej istej stránky 1msg.io a [návodu na registráciu od Twilio](https://www.twilio.com/docs/whatsapp/self-sign-up). ³ [Stránka spoločnosti Meta o presune čísla](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/migrate-existing-whatsapp-number-to-a-business-account).</sub>
 
-Nie je potrebné nič nastavovať, databáza sa nemení a minimálna verzia FreeScoutu zostáva 1.8.234. Testované na FreeScoute 1.8.255 a 1.8.256 s MySQL 8.
+**Ak potrebujete niečo iné**, tieto projekty s otvoreným zdrojovým kódom tiež používajú oficiálne API spoločnosti Meta:
 
-## Novinky vo verzii 3.10.0
+- [wacrm](https://github.com/ArnasDon/wacrm): CRM pre WhatsApp na predajné procesy, kampane a automatizácie.
+- [libredesk](https://github.com/abhinavxd/libredesk): zákaznícka podpora s WhatsApp pre tímy, ktoré nepoužívajú FreeScout.
 
-- **Pri uložení kanála vás modul upozorní, ak prístupový token nevie otvoriť Messaging account** (#118). Meta rozdeľuje pôvodný účet WhatsApp Business na účet WhatsApp a Messaging account a systémový používateľ, ktorému patrí token, potrebuje prístup k obom. Bez Messaging account odosielanie zlyhá s chybou `(#10) Viewer cannot access the provided Paid Message Account`. Modul sa teraz pri uložení kanála s tokenom kanála opýta Meta na čísla tohto Messaging account. Ak to Meta odmietne, pre chýbajúci prístup alebo preto, že ID neexistuje, upozornenie vám povie, aby ste skontrolovali Messaging account ID a čo treba priradiť v Business Settings, a potom otvorili kanál a stlačili Zaregistrovať webhook. ID aplikácie nie je potrebné. Ak sa s Meta nedá spojiť, toto upozornenie sa nezobrazí.
-- **Chyby oprávnení od Meta hovoria, kde hľadať** (#118). Pri kódoch oprávnení od Meta (`3`, `10` a `200` až `299`) poznámka agenta teraz dodáva, že administrátor by mal skontrolovať, či má systémový používateľ za tokenom aplikáciu a prístup k obom účtom. Agentovi sa naďalej hovorí, aby správu znova neodosielal, kým sa to neopraví.
-- **README vysvetľuje oba účty**: v poznámke o tokene, v novom riadku tabuľky problémov, ktoré nie sú v module, a v kontrolnom zozname pred spustením.
+## Dokumentácia
 
-Ďakujeme [@CoolR-Vasu](https://github.com/CoolR-Vasu) za hlásenie v #118, ktoré nám to ukázalo.
+- [Nastavenie](docs/sk/setup.md): inštalácia, Meta, kanál, kontrolný zoznam pred uvedením do prevádzky a kompatibilita
+- [Každodenné používanie](docs/sk/daily-use.md): ako sa rozpoznávajú zákazníci, 24-hodinové okno, čo účtuje Meta, súbory a šablóny
+- [Riešenie problémov](docs/sk/troubleshooting.md): príznaky, logy a [keď chyba nie je v module](docs/sk/troubleshooting.md#keď-chyba-nie-je-v-module)
+- V angličtine: [osobné údaje](docs/personal-data.md) · [matica funkcií](docs/capability-matrix.md) · [zoznam zmien](CHANGELOG.md)
 
-Nič netreba nastavovať, databáza sa nemení a minimálna verzia FreeScout zostáva 1.8.234. Otestované s FreeScout 1.8.255 a 1.8.256, na MySQL 8.
+## Komunita
 
-## Novinky vo verzii 3.9.0
-
-- **Zákazníkom, ktorí píšu iba so svojím ID WhatsApp, sa teraz dá odpovedať** (#75). Zákazník, ktorý si zapne používateľské meno WhatsApp, môže prestať posielať svoje telefónne číslo a modul potom dostane iba jeho ID používateľa v rámci firmy. Doteraz modul takéto konverzácie zaradil, ale odpoveď aj všetky šablóny odmietol. Teraz idú odpoveď, jej súbory aj šablóny na toto ID a agent nemusí robiť nič inak. Telefónne číslo má stále prednosť: ID sa použije, keď posledná správa zákazníka prišla bez čísla, a berie sa z tejto správy, nikdy nie z profilu zákazníka.
-- **Správa z iného identifikátora WhatsApp otvorí vlastnú konverzáciu** (#75). Ak dvaja ľudia na tej istej karte zákazníka píšu s rôznymi identifikátormi, správa jedného sa už nepridá do konverzácie druhého, aby odpoveď nedostal niekto iný. Funguje to tak, ako už fungovala správa z iného telefónneho čísla, a tá istá osoba alebo história spred identifikátorov sa pridáva ako doteraz.
-- **Keď Meta pre správu neprijme ID WhatsApp** (chyba `131062`), poznámka to agentovi povie a navrhne mu odoslať šablónu iného typu alebo to oznámiť administrátorovi, ktorý dostane aj záznam o chybe.
-- **Šablóny, pruh o zatvorenom okne a hodiny okna používajú kanál mailboxu** (#103). Odpovede už odchádzali z kanála WhatsApp mailboxu, v ktorom je konverzácia, ale šablóny, pruh a hodiny brali kanál ktorejkoľvek správy v konverzácii, takže po presune medzi mailboxmi dvoch kanálov sa s odpoveďou nemuseli zhodovať. Teraz všetko odchádza z kanála mailboxu a 24-hodinové okno sa počíta od poslednej správy zákazníka do tohto kanála, tak ako to robí Meta.
-- **Odoslanie, ktoré je ešte vo fronte, keď sa konverzácia presunie, neodíde zo starého kanála** (#103). Ak je odpoveď, súbor alebo šablóna ešte vo fronte, keď sa konverzácia presunie do mailboxu iného kanála alebo do mailboxu bez kanála, nič sa neodošle a poznámka agenta požiada, aby to odoslal znova. To isté platí pre odoslanie, ktoré do fronty zaradila verzia 3.8.0 z kanála, ktorý nie je kanálom mailboxu. Šablóna odoslaná z pruhu otvoreného pred presunom, ale po aktualizácii, sa odmietne so správou, ktorá žiada znova načítať konverzáciu.
-- **Texty pre konverzáciu, v ktorej niet komu odoslať, teraz okrem telefónneho čísla uvádzajú aj ID WhatsApp**, keďže aj ID sa teraz počíta ako príjemca.
-- **Odoslanie na ID WhatsApp sa uloží ako odoslanie na číslo**: ID ide tam, kde ho hľadá obrazovka práva na vymazanie, a kontakt vymazaný, kým odoslanie čaká vo fronte, nedostane nič, rovnako ako pri telefónnych číslach.
-
-Jedna vec, ktorú si možno všimnete: po presune konverzácie medzi mailboxmi dvoch kanálov môžu hodiny okna ukazovať menej času alebo zatvorené okno, pretože teraz počítajú iba správy zákazníka do nového kanála. Ak zákazník do tohto kanála nikdy nepísal, okno je tam zatvorené: pošlite mu šablónu.
-
-Obe zmeny vychádzajú z návrhov od [@MarkoD](https://github.com/MarkoD) v #75 a #103.
-
-Nič netreba nastavovať, databáza sa nemení a minimálna verzia FreeScout zostáva 1.8.234. Otestované s FreeScout 1.8.255 a 1.8.256, na MySQL 8.
-
-Staršie vydania nájdete na [stránke vydaní](https://github.com/losimo/freescout-meta-whatsapp/releases).
-
-## Kompatibilita s aplikáciou FreeScout
-
-| Verzia modulu | Očakávaná verzia FreeScout |
-|---|---|
-| 1.10.0 a novšie | 1.8.234 alebo novšia |
-| do 1.9.1 | ľubovoľná 1.8.x |
-
-Otestované až po FreeScout 1.8.256.
-
-Od verzie 1.10.0 modul používa API stavov konverzácie, ktoré FreeScout pridal vo verzii 1.8.234, aby stav pridaný iným modulom pochopil a nezaradil ho medzi neznáme. Na čomkoľvek staršom sa vráti k predchádzajúcemu správaniu, ktoré je tam presne správne, pretože jadro bez tohto API nedokáže niesť ani vlastné stavy. Nič sa nepokazí; obrazovka nastavení kanála vám povie, čo zistila.
-
-Novšia verzia ako 1.8.234 sa oplatí aj sama osebe: verzie 1.8.235, 1.8.236 a 1.8.237 opravili bezpečnostné problémy v aplikácii FreeScout. Verzia 1.8.234 je zároveň tá, v ktorej vlastný HTML sanitizér aplikácie FreeScout začal povoľovať značku `<code>`. Na čomkoľvek staršom formátovanie neproporcionálnym písmom, ktoré tento modul vykresľuje v prichádzajúcom texte WhatsApp (pozrite [Rozsah funkcií](#rozsah-funkcií)), potichu odstráni jadro, nie tento modul.
-
-Verzia 1.8.252 sa oplatí z dôvodu, ktorý sa týka tohto modulu: je to vydanie, v ktorom vlastný bočný panel aplikácie FreeScout prestal ponúkať **Nová konverzácia** v mailboxe, ktorý nie je pripojený, a mailbox WhatsApp je presne taký. Dovtedy modul toto tlačidlo skrýval pravidlom v štýloch a pravidlo sa stále dodáva, pretože modul stále podporuje verzie od 1.8.234; od verzie 1.8.252 sa už na nič nevzťahuje. Verzia 1.8.255 vracia tlačidlo na nové miesto, takže pravidlo sa tam znova uplatní, rovnako ako vo verzii 1.8.256. Ručné založenie konverzácie server aj tak odmietal vo všetkých podporovaných verziách, takže sa tým mení to, čo vidíte, nie to, čo môžete robiť.
-
-**Skôr ako aktualizujete FreeScout na verziu novšiu ako 1.8.253, aktualizujte tento modul.** FreeScout 1.8.254 odstraňuje stĺpec `customers.channel_id`, ktorý verzie modulu do 3.2.0 stále čítajú: na takom jadre im zlyháva obrazovka práva na vymazanie a každé zlúčenie zákazníkov zapíše do logu falošnú chybu. Táto verzia namiesto dôvery v číslo verzie meria databázu, pretože aktualizátor aplikácie FreeScout nahradí súbory skôr, ako spustí migrácie, a funguje na oboch stranách. To isté vydanie rozširuje ID WhatsApp na 191 znakov a modul túto šírku použije hneď, ako ju stĺpec má.
-
-## Inštalácia
-
-Postupujte podľa [oficiálneho návodu FreeScout na inštaláciu vlastných modulov](https://github.com/freescout-help-desk/freescout/wiki/FreeScout-Modules#3-installing-custom-modules):
-
-1. Stiahnite si zip modulu zo [stránky Releases](https://github.com/losimo/freescout-meta-whatsapp/releases) (alebo skopírujte či symbolicky prepojte zdrojový kód modulu) do `Modules/MetaWhatsApp` vo vašej inštalácii FreeScout.
-
-> **Poznámka k ručnej inštalácii**
->
-> Ak namiesto zipu zo stránky Releases priamo kopírujete alebo symbolicky prepájate zdrojový kód modulu, pred aktiváciou modulu spustite v koreňovom adresári FreeScout príkaz `composer dump-autoload`. Je to nutné, keď vaša inštalácia používa optimalizovaný alebo uložený autoloading (napr. `composer install --optimize-autoloader`); inak FreeScout triedy modulu nenájde.
-
-2. V aplikácii FreeScout prejdite do časti **Spravovať → Moduly** a aktivujte **MetaWhatsApp**. FreeScout automaticky spustí migrácie modulu a vymaže vyrovnávaciu pamäť.
-3. Modul sa používateľom s rolou administrátora zobrazí v časti **Spravovať → WhatsApp**.
-4. Overte, či je naozaj dostupný: otvorte v prehliadači `https://vas-freescout/meta-whatsapp/webhook`. Mali by ste vidieť riadok obyčajného textu, ktorý hovorí, že MetaWhatsApp je nainštalovaný a koncový bod je dostupný. Je to tá istá URL, ktorú neskôr vložíte do nastavení na strane Meta, a odpovedá bez prihlásenia, takže funguje, aj keď je niečo v neporiadku s reláciami alebo oprávneniami.
-
-> Ak vám krok 4 namiesto toho zobrazí stránku, ktorá nebola nájdená, trasy modulu sa do aplikácie FreeScout nedostávajú. Skôr ako začnete čokoľvek nastavovať na strane Meta, pozrite [Riešenie problémov](#riešenie-problémov).
-
-Ak uprednostňujete príkazový riadok (napríklad na serveri bez prístupu k správcovi modulov cez používateľské rozhranie), rovnaké kroky vykonáte takto:
-
-```bash
-php artisan module:enable MetaWhatsApp
-php artisan module:migrate MetaWhatsApp
-php artisan freescout:clear-cache
-```
-
-Modul vytvorí tri vlastné tabuľky:
-
-- `meta_whatsapp_accounts`
-- `meta_whatsapp_messages`
-- `meta_whatsapp_account_events`
-
-Nikdy nespúšťa `ALTER` nad tabuľkami jadra FreeScout.
-
-## Požiadavky na strane Meta
-
-Pred nastavením kanála v aplikácii FreeScout si pripravte minimálne prostredie na [Meta for Developers](https://developers.facebook.com):
-
-1. **Aplikáciu** (App) typu Business s pridaným produktom **WhatsApp**.
-2. **Telefónne číslo** pridané, overené a [zaregistrované](#registracia-cisla) v produkte WhatsApp.
-3. Tieto hodnoty:
-
-| Hodnota | Kde ju nájdete |
-|---|---|
-| **ID telefónneho čísla** (Phone Number ID) | App Dashboard → WhatsApp → API Setup |
-| **WABA ID** | App Dashboard → WhatsApp → API Setup |
-| **Prístupový token** (Access Token) | Pozrite poznámku o trvalom tokene |
-| **Tajný kľúč aplikácie** (App Secret) | App Dashboard → App Settings → Basic |
-| **ID aplikácie** (App ID, voliteľné) | Na tej istej obrazovke, hneď vedľa tajného kľúča aplikácie. Vďaka nemu vám modul vie povedať, kedy uplynie platnosť prístupového tokenu |
-
-> **Dôležitá poznámka k tokenu**
->
-> Token zobrazený na obrazovke **API Setup** je dočasný a jeho platnosť zvyčajne uplynie za 24 hodín. Pre skutočné prostredie si v Meta Business Manager vygenerujte **trvalý token systémového používateľa** (System User), a udeľte mu tieto oprávnenia:
->
-> - `whatsapp_business_messaging`
-> - `whatsapp_business_management`
->
-> Systémový používateľ potrebuje aplikáciu a **oba** účty: **účet WhatsApp** (WhatsApp account, vaše telefónne číslo) a **Messaging account** (fakturácia a šablóny). Systémový používateľ s rolou Admin ich má predvolene. Používateľ s rolou Employee nie: v Business Settings → System users → **Assign assets** mu priraďte aplikáciu a prístup ku každému z oboch účtov, jednému po druhom, pretože priradenie jedného nepriradí druhý. Bez oboch Meta odmieta volania s chybou oprávnení, napríklad `(#10)` alebo `(#200)`.
-
-<a id="registracia-cisla"></a>
-
-> **Zaregistrujte telefónne číslo**
->
-> Pridať číslo a overiť ho vo WhatsApp Manageri nestačí: Meta vyžaduje aj jeho registráciu pre Cloud API a [uvádza](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/registration), že sa to dá urobiť iba volaním API, nie na jej obrazovkách. Bez tohto kroku odosielanie zlyhá s chybou `133010`. Ak vaše číslo už cez Cloud API odosiela, tento krok preskočte. Inak spustite tento príkaz raz z terminálu so svojím Phone Number ID, prístupovým tokenom a 6-miestnym PIN kódom:
->
-> ```bash
-> curl 'https://graph.facebook.com/v27.0/PHONE_NUMBER_ID/register' \
->   -H 'Content-Type: application/json' \
->   -H 'Authorization: Bearer ACCESS_TOKEN' \
->   -d '{"messaging_product": "whatsapp", "pin": "123456"}'
-> ```
->
-> Meta tento PIN postupne ruší, číslo po čísle. Ak WhatsApp Manager pri vašom čísle už nezobrazuje kartu **Two-step verification** (dvojstupňové overenie), stačí ľubovoľných 6 číslic: Meta ich stále vyžaduje, ale [neberie ich do úvahy](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/#2fa-pin). Ak tam karta je, použite súčasný PIN, alebo ak je dvojstupňové overenie vypnuté, zvoľte si vlastných 6 číslic a bezpečne si ich uložte, pretože sa stanú PIN kódom. Meta odpovie `{"success": true}` a povoľuje 10 pokusov na číslo za 72 hodín.
-
-> **Majte všetky svoje čísla WhatsApp v jednom firemnom portfóliu**
->
-> Modul podporuje čísla z jedného firemného portfólia Meta. ID používateľa v rámci firmy (BSUID) patrí do jedného portfólia: tá istá osoba dostane rovnaké ID zo všetkých čísel vo vašom portfóliu bez ohľadu na to, do ktorého účtu WABA číslo patrí, a v inom portfóliu iné ID. Ak sú čísla rozdelené medzi viac portfólií, modul nedokáže túto osobu rozpoznať ako jedného zákazníka a správy odoslané na BSUID z čísla v inom portfóliu zlyhajú. Nadradené ID používateľov v rámci firmy, ktoré Meta ponúka na zdieľanie jedného ID medzi portfóliami, nie sú podporované. Pozrite [poznámku spoločnosti Meta k ID používateľov v rámci firmy](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/#business-scoped-user-id).
-
-## Nastavenie kanála
-
-### V aplikácii FreeScout
-
-V časti **Spravovať → WhatsApp → Pridať účet**:
-
-1. Zadajte **názov kanála**.
-2. Zadajte **telefónne číslo** vo formáte E.164 (`+34...`).
-3. Vyplňte **ID telefónneho čísla** (Phone Number ID), **Messaging account ID**, **prístupový token** (Access Token) a **tajný kľúč aplikácie** (App Secret).
-
-> **K názvu.** Meta rozdeľuje účet WhatsApp Business na **účet WhatsApp** (WhatsApp account), ktorý obsahuje jedno telefónne číslo, a **Messaging account**, ktorý obsahuje šablóny, fakturáciu a odbery webhookov. Vaše doterajšie WABA ID ďalej slúži ako Messaging account ID: hodnota sa nemení a nemení sa ani nič z toho, čo s ňou tento modul robí. Obrazovky spoločnosti Meta stále uvádzajú WABA ID, preto tento názov používame nižšie tam, kde vysvetľujeme, kde hľadať.
-4. Skopírujte automaticky vygenerovaný **overovací token**.
-5. Skopírujte **URL webhooku**, ktorú zobrazí modul (vždy má tvar `https://vasa-domena/meta-whatsapp/webhook` a je spoločná pre všetky účty).
-6. Vyberte, či chcete:
-   - vytvoriť nový mailbox (odporúča sa), alebo
-   - prepojiť existujúci kompatibilný mailbox (bez nastavených poštových serverov a neprepojený s iným účtom WhatsApp; rozbaľovací zoznam ponúka iba vhodné mailboxy).
-7. Uložte účet.
-
-### Odstránenie kanála
-
-Keď v časti **Spravovať → WhatsApp** odstránite kanál, odstráni sa aj na strane Meta: modul požiada Meta, aby pre toto číslo zrušila odber webhooku, takže udalosti prestanú prichádzať. Ak to Meta odmietne, napríklad preto, že platnosť prístupového tokenu uplynula, kanál sa aj tak odstráni a modul vám oznámi, že odber treba zrušiť ručne v App Dashboard.
-
-S kanálom zmiznú dve veci, obe zámerne:
-
-- **Záznamy modulu o správach tohto kanála.** Obsahujú telefónne číslo kontaktu a ID správ od spoločnosti Meta, a keď kanál zmizne, nedá sa k nim dostať zo žiadnej obrazovky, preto sa vymažú, namiesto toho, aby zostali ležať. Samotné konverzácie zostanú v aplikácii FreeScout nedotknuté.
-- **Všetko, čo tento modul do mailboxu pridáva.** Mailbox sa znova stane obyčajným mailboxom, takže sa vrátia polia Cc a Bcc, pod názvom mailboxu sa namiesto telefónneho čísla zobrazí technická adresa, vráti sa tlačidlo Nová konverzácia a zmizne odpočet okna aj tlačidlo šablón. Nič nie je pokazené; jednoducho to už nie je mailbox WhatsApp.
-
-Ak namiesto toho odstránite **mailbox** vo vlastných nastaveniach mailboxu v aplikácii FreeScout, odstráni sa s ním aj kanál. Odpoveď, ktorá už v čase ktorejkoľvek z týchto udalostí čakala vo fronte, sa neodošle a agent o tom dostane poznámku v konverzácii.
-
-### Na strane Meta
-
-V časti **App Dashboard → WhatsApp → Configuration → Webhook**:
-
-1. Do poľa **Callback URL** vložte URL webhooku modulu.
-2. Do poľa **Verify Token** vložte overovací token vygenerovaný v aplikácii FreeScout.
-3. Kliknite na **Verify and save**.
-4. V časti **Webhook fields** zapnite aspoň pole **messages**. Pre záznam udalostí účtu zapnite aj `message_template_status_update`, `template_category_update`, `account_update`, `account_alerts`, `phone_number_quality_update` a `account_review_update`; čo každé z nich hlási, nájdete v [matici funkcií](docs/capability-matrix.md).
-
-> **Dôležitá požiadavka**
->
-> URL webhooku musí byť verejná, dostupná cez HTTPS a musí mať platný certifikát. Meta neakceptuje vlastnoručne podpísané certifikáty.
-
-Keď je všetko správne nastavené, správa odoslaná na číslo WhatsApp vytvorí konverzáciu v prepojenom mailboxe.
-
-**Zatiaľ sa nezaregistrujte do Marketing Messages API.** Modul cez ňu zatiaľ neodosiela:
-
-- modul odosiela všetky šablóny cez `/messages`, takže registrácia vám zatiaľ nič neprinesie;
-- po registrácii Meta predvolene zdieľa aktivitu správ (stav doručenia, prečítanie, kliknutie) ([Onboarding](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/onboarding)); dá sa to vypnúť v nastaveniach účtu WhatsApp Business;
-- ak je váš účet už zaregistrovaný, nechajte `disable_marketing_messages_on_cloud_api` vypnuté: keď je zapnuté, `/messages` odmieta marketingové šablóny s chybou 131063, takže každá marketingová šablóna odoslaná z aplikácie FreeScout by zlyhala ([Send marketing messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/send-marketing-messages)).
-
-Táto poznámka zmizne s verziou, ktorá bude odosielať cez Marketing Messages API.
-
-## Každodenná prevádzka
-
-- Prichádzajúce správy vytvoria novú konverzáciu alebo sa pripoja k otvorenej konverzácii zákazníka.
-- Identita zákazníka sa určuje podľa telefónneho čísla, ako je opísané nižšie.
-- Odpoveď z aplikácie FreeScout sa do WhatsApp odošle **po 15 sekundách** lehoty jadra na vrátenie späť.
-- Ak agent v tejto lehote odpoveď vráti späť, nič sa neodošle.
-- **Interné poznámky sa zákazníkovi nikdy neodosielajú.**
-
-### Ku komu sa správa priradí
-
-Prichádzajúca správa hľadá osobu, ktorá stojí za číslom, v tomto poradí:
-
-1. Zákazník, ktorý už má toto číslo ako svoj kanál WhatsApp.
-2. Zákazník, ktorý už má toto číslo vo svojom profile, či už importované, alebo zadané agentom. Modul tomuto zákazníkovi pridá kanál WhatsApp a zvyšok profilu nechá tak.
-3. Inak nový zákazník, pomenovaný podľa telefónneho čísla, alebo podľa ID používateľa v rámci firmy, ak Meta číslo nepošle.
-
-Krok 2 porovnáva číslice presne, takže `+34650387943`, `+34 650 38 79 43` a `0034650387943` zodpovedajú tomu istému odosielateľovi. Číslo uložené **bez predvoľby krajiny sa zámerne nezhoduje**: `650387943` môže byť to španielske mobilné číslo alebo koniec čísla niekde inde a priradenie konverzácie nesprávnej osobe je chyba, ktorú nikto nevidí. Ak chcete, aby sa čísla zhodovali, ukladajte ich vo formáte E.164 (`+34650387943`).
-
-FreeScout nevyžaduje, aby boli telefónne čísla jedinečné. Keď má rovnaké číslo viac zákazníkov, konverzácia pripadne najstaršiemu záznamu a interná poznámka uvedie ostatné, aby ich agent mohol zlúčiť.
-
-Meno profilu od spoločnosti Meta sa zámerne nepoužíva. Často sú to iniciály alebo prezývka, takže vyzerá ako skutočné meno, hoci ním nie je, zatiaľ čo pri zákazníkovi, ktorý sa stále volá `+34...`, je na prvý pohľad jasné, že ho ešte nikto nespároval so záznamom. Meno, ktoré zadal človek, sa tiež nikdy nemení: tento modul zapisuje meno iba zákazníkovi, ktorého sám vytvorí.
-
-**Ak si kontakt zmení telefónne číslo**, WhatsApp to oznámi a modul zmenu nasleduje: prepojenie a správy tejto osoby sa presunú na nové číslo, takže jej história zostane na jednom mieste a odpovede k nej budú naďalej prichádzať. Interná poznámka agentovi oznámi, že sa to stalo, bez uvedenia ktoréhokoľvek z čísel. Ak nové číslo už patrí inému zákazníkovi, nič sa nepresunie, pretože zlúčenie dvoch ľudí nie je rozhodnutie, ktoré by mal modul urobiť sám.
-
-**Jedna osoba s dvoma číslami WhatsApp** je podporovaná: obe čísla vedú k tomu istému zákazníkovi a každé má vlastnú konverzáciu. Práve to bráni tomu, aby odpoveď dorazila na nesprávne číslo, pretože príjemcu určuje posledná prichádzajúca správa samotnej konverzácie. Ak agent odpovie v konverzácii, ktorá nemá vôbec žiadnu prichádzajúcu správu, a zákazník má viac čísel, modul odmietne hádať a oznámi to v konverzácii.
-
-### 24-hodinové okno
-
-Meta Cloud API povoľuje voľné správy iba do 24 hodín od poslednej správy zákazníka.
-
-Každé odoslanie, či už odpoveď, súbor alebo šablóna, odchádza z kanála WhatsApp mailboxu, v ktorom je konverzácia práve teraz, a od verzie 3.9.0 sa okno počíta od poslednej správy zákazníka do tohto kanála, tak ako ho počíta Meta.
-
-Ak sa pokúsite odpovedať mimo okna:
-
-- Meta vráti chybu `131047`.
-- Správa sa zaznamená ako neodoslaná.
-- Zákazník nedostane nič.
-
-Od verzie 1.3.0 sa dá zatvorené okno ručne obnoviť vopred schválenou šablónou HSM, pozrite nižšie.
-
-Odpočet sa riadi časom, ktorý pre správu zákazníka zaznamenala **Meta**, nie časom, keď správa dorazila do aplikácie FreeScout. Tieto dva časy sa líšia vždy, keď sa niečo oneskorí: zastavená fronta, úloha, ktorá sa opakuje, alebo Meta, ktorá správu doručuje znova, pretože váš koncový bod bol nedostupný. Počítanie od doručenia ukazovalo okno otvorenejšie, než v skutočnosti bolo, a to je nebezpečný smer: odpočet vyzeral v poriadku, odpoveď sa vrátila s chybou `131047` a zákazník nedostal nič.
-
-### Čo účtuje spoločnosť Meta
-
-Od 1. októbra 2026 Meta účtuje servisné správy, teda každú voľnú odpoveď odoslanú v rámci tohto 24-hodinového okna. Po pätnástich mesiacoch, keď boli zadarmo, sa znova účtujú aj pomocné šablóny odoslané v rámci okna. Vlastnými slovami spoločnosti Meta na [jej stránke s cenami správ, ktoré nie sú šablónami](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/non-template-messages): „Effective October 1, 2026, Meta will charge for service messages, which have not been charged since November 2024.“
-
-Čo Meta stále nikde nezverejňuje, je bezplatný limit. Údaj **1 000 servisných správ na firemné telefónne číslo za mesiac**, ktorý sa každý mesiac obnovuje a neprenáša sa do ďalšieho, pochádza zo zdrojov z odvetvia, ktoré sa na ňom zhodujú, a odovzdávame ho presne ako taký a nič viac.
-
-Dve stránky spoločnosti Meta si stále odporujú. Tá, na ktorú odkazujeme vyššie, uvádza dátum; [stránka so sadzbami](https://whatsappbusiness.com/products/platform-pricing/#rates) naďalej tvrdí, že servisné konverzácie sú zadarmo, a rovnako aj pomocné šablóny v rámci okna. Prvú použite na zistenie, čo sa zmenilo, a druhú na sadzby pre váš trh a menu, kde má každá kategória inú cenu.
-
-Nič z toho nie je zmena modulu. Modul si nič neúčtuje ani neberie žiadnu províziu a jeho ochrany idempotencie zabránia tomu, aby opakovaný pokus z fronty znova odoslal správu, ktorá už odišla.
-
-### Odpočet okna (v2.0.0)
-
-Každá otvorená konverzácia tohto kanála ukazuje, koľko zostáva z 24-hodinového okna, počítané od poslednej správy zákazníka. Vaše odpovede ho nikdy neobnovia. V poslednej hodine sa prepne na varovný štýl. Je čisto informatívny: vždy odráža skutočné pravidlo spoločnosti Meta, nikdy nie interný prah opísaný nižšie.
-
-Od verzie 2.1.0 sa hodiny aj pruh na obnovenie aktualizujú naživo, kým je konverzácia otvorená: odpoveď zákazníka alebo uplynutie okna sa prejaví automaticky, bez potreby znova načítať stránku.
-
-### Obnovenie po uplynutí okna (v1.3.0)
-
-Keď sa okno zákazníka javí ako zatvorené, v konverzácii sa zobrazí pruh, ktorý ponúka odoslanie **jednej vopred schválenej šablóny WhatsApp**, nastavenej pre každý účet (názov + jazyk). Odoslanie je vždy **ručné**: agent klikne na tlačidlo v pruhu a šablóna sa nikdy automaticky neodosiela znova.
-
-- Podporovaná je iba **jedna** šablóna na účet; nie je k dispozícii výber šablóny ani premenné či parametre.
-- Či sa pruh zobrazí, určuje nastaviteľný **interný prevádzkový prah** (`template_threshold_minutes`, predvolene **1435 minút**). Tento prah určuje iba to, kedy modul začne považovať okno za zatvorené vo svojom vlastnom rozhraní. Skutočné 24-hodinové pravidlo spoločnosti Meta **nemení**. Pozrite [dokumentáciu spoločnosti Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages).
-- Pred samotným odoslaním server okno znova skontroluje a požiadavku odmietne, ak zákazník medzitým znova napísal (okno sa znova otvorilo) alebo ak už bola pre tú istú konverzáciu v posledných 60 sekundách odoslaná šablóna (ochrana proti dvojitému kliknutiu či dvojitému odoslaniu).
-- Správy so šablónami **účtuje Meta** ako akúkoľvek inú šablónu HSM, nezávisle od tohto modulu.
-
-### Neplatný alebo expirovaný token
-
-Ak Meta vráti chybu `190`:
-
-- účet sa prepne do stavu **Neaktívny**,
-- kanál prestane správne odosielať a prijímať,
-- a prístupový token treba aktualizovať na obrazovke úpravy účtu.
-- Odpoveď, ktorú agent napíše, kým je kanál neaktívny, zostane v aplikácii FreeScout, ale cez WhatsApp sa neodošle. Konverzácia dostane poznámku so žiadosťou odoslať ju znova po obnovení pripojenia. Odmietnutá odpoveď sa sama neskôr nikdy neodošle.
-
-### Podpora médií (v1.4.0)
-
-Prichádzajúce správy s obrázkami, videom, zvukom a dokumentmi sa stiahnu z Meta Cloud API a uložia ako bežné prílohy FreeScout vo vlákne konverzácie. Obrázky navyše dostanú náhľad v miniatúre priamo v texte; ostatné typy sa zobrazia ako štandardná príloha na stiahnutie (predvolený riadok súboru v aplikácii FreeScout).
-
-Odchádzajúce médiá sa riadia rovnakým pravidlom ako text: odosielajú sa **iba v otvorenom 24-hodinovom okne zákazníka** (pozrite vyššie). Pre médiá neexistuje náhradné riešenie so šablónou. Keď agent odpovie s prílohami:
-
-- Pre **každú prílohu** sa odošle jedna správa WhatsApp (Meta nepodporuje viac ako jeden mediálny objekt v jednej správe).
-- Text odpovede sa odošle ako **popis** (caption) prvej prílohy, okrem prípadu, keď je táto príloha **zvuk** (Meta pri zvuku popisy nepodporuje). Vtedy sa text odošle ako samostatná textová správa.
-- Veľkosť každej prílohy sa pred nahraním skontroluje podľa limitov spoločnosti Meta: **5 MB** pre obrázky, **16 MB** pre video a zvuk, **100 MB** pre dokumenty. Príliš veľké prílohy sa neodošlú a zaznamenajú sa ako neodoslané.
-
-Médiá sa ukladajú do existujúceho lokálneho úložiska príloh FreeScout. Žiadny samostatný adaptér úložiska sa nepridáva.
-
-### Odoslanie odpovede aj e-mailom
-
-Pri odpovediach napísaných v chatovej konverzácii mimo režimu chatu zobrazuje FreeScout začiarkavacie políčko **Also send reply to customer by email** (Odoslať odpoveď zákazníkovi aj e-mailom), ktoré je už vopred začiarknuté. V mailboxe WhatsApp to znamená, že tá istá odpoveď môže odísť dvakrát, raz cez WhatsApp a raz e-mailom, bez toho, aby si to agent zvolil.
-
-Modul tomu predvolene zabráni a políčko skryje. Ak chcete túto voľbu v niektorom kanáli mať, zapnite v jeho nastaveniach **Kópia e-mailom**: modul sa potom stiahne a políčko funguje tak, ako to FreeScout zamýšľa. Keď sa zobrazí, je stále predvolene začiarknuté, preto o tom svojich agentov informujte skôr, ako ho zapnete.
-
-Platia pri tom dve podmienky. Prepínač má účinok iba od verzie FreeScout 1.8.251, a či kópia skutočne dorazí, závisí od nastavenia odchádzajúcej pošty vo vašej inštalácii, nie od niečoho, čo robí tento modul. A jedna pasca, o ktorej je dobré vedieť skôr, ako začnete, na ktorú upozornil [@MarkoD](https://github.com/MarkoD): formulár kanála ponúka iba mailboxy bez nastaveného poštového pripojenia, takže ak pripájate WhatsApp k mailboxu, z ktorého chcete aj posielať poštu, **najprv ho priraďte a až potom nastavte pripojenie**, inak ho v zozname nenájdete.
-
-Jadro pridáva vlastné ovládanie toho istého políčka. `APP_CHAT_CONVERSATION_REPLY_BY_EMAIL=false` v súbore `.env` ho odstráni všade a zvyšok podmienky je, že konverzácia nie je v režime chatu, zákazník má e-mailovú adresu a mailbox má aktívne odosielanie (out-active). Predchádzajúca verzia tohto odseku uvádzala, že aktívne odosielanie znamená nastavené poštové pripojenie. Neznamená, a tu na rozdiele záleží: predvolený spôsob odosielania v aplikácii FreeScout je PHP mail, ktorý sa považuje za aktívny aj bez akéhokoľvek nastavenia, takže v mailboxe WhatsApp sa políčko naozaj zobrazí. Odstráni ho práve prepínač tohto modulu. Zmena je vo vetve master aplikácie FreeScout k 25. novembru 2026, po verzii 1.8.252, takže sa dostane do nasledujúceho vydania. Ak ste tento parameter vypli, nastavenia kanála to teraz uvádzajú vedľa **Kópia e-mailom**, pretože keď je táto brána jadra zatvorená, zapnutie prepínača by nič nedosiahlo. To isté sa uvádza, keď samotný mailbox nemá aktívny spôsob odosielania, ktorý táto brána tiež odmieta.
-
-## Osobné údaje
-
-[Čo tento modul o vašich zákazníkoch uchováva, kde a čo sa odstráni, keď vymažete zákazníka alebo konverzáciu](docs/personal-data.md). Dokument otvorene uvádza aj medzery vrátane troch miest, kam vymazanie nedosiahne: súbor podrobného logu, fronta úloh jadra a dva stĺpce kanála, ktoré FreeScout zapisuje k zákazníkovi a nikdy nevymaže. Dokument je v angličtine.
-
-## Známe obmedzenia
-
-Tieto obmedzenia sú známe a v rámci súčasného rozsahu funkcií akceptované:
-
-- Typy správ iné ako text, médiá (vrátane nálepiek), tlačidlo, poloha, reakcia a kontakty (napr. `order`, odpovede zo zoznamu `interactive` alebo čokoľvek, čo Meta doručí ako `unsupported`) sa nedajú zobraziť. Od verzie 3.0.0 sa už nezahadzujú: správa dorazí do konverzácie ako položka **Nepodporovaná správa**, s uvedením druhu, ak ho Meta pomenuje, a do 24-hodinového okna sa počíta ako každá iná. Zobrazí sa tam, kde by bola vlastná správa zákazníka, pretože presne tým je, takže tiež znova otvorí uzatvorenú konverzáciu a upozorní priradeného agenta. Čo zákazník v skutočnosti poslal, je vidieť iba v aplikácii WhatsApp. Oznámenia *o* správe (vymazanie, úprava, pripnutie) sa nezobrazujú a nič znova neotvárajú. Nezobrazuje sa ani prázdna správa `album`, ktorú Meta posiela pred niekoľkými fotografiami odoslanými naraz: fotografie prídu samostatne.
-- Zákazník, ktorý píše s **používateľským menom** WhatsApp a bez dostupného telefónneho čísla, sa zaradí správne a od verzie 3.9.0 idú odpovede, súbory a šablóny na jeho ID používateľa v rámci firmy. Meta toto ID neprijme pre každý typ správy: keď niektorú odmietne s chybou `131062`, poznámka agentovi navrhne odoslať šablónu iného typu alebo to oznámiť administrátorovi.
-- Prichádzajúce médiá nemajú na strane tohto modulu žiadnu kontrolu veľkosti nad rámec toho, čo vynucuje samotná Meta pred doručením webhooku.
-- Žiadne zobrazenie obrázkov či videí v galérii alebo karuseli: každá príloha sa zobrazí ako vlastný riadok alebo miniatúra, rovnako ako ktorákoľvek iná príloha v aplikácii FreeScout.
-- Až 5 staticky nastavených šablón na účet alebo ľubovoľná šablóna v stave APPROVED načítaná naživo cez dynamický výber šablóny (pomenované aj pozičné premenné v tele, textová premenná v hlavičke a premenné v tlačidlách s URL; šablóna, ktorú výber šablóny nedokáže vyplniť, sa vypíše s dôvodom a nedá sa z neho odoslať); statický zoznam sa s katalógom spoločnosti Meta automaticky nesynchronizuje ani neukladá do vyrovnávacej pamäte.
-- Odoslanie šablóny na obnovenie je vždy **ručné**, spustí ho agent z pruhu v konverzácii; mimo okna neexistuje žiadne automatické opakovanie.
-- Stavy `delivered` a `read` sa ukladajú do databázy modulu; vizuálne sa zobrazuje iba `read` (cez natívny indikátor „otvorené“ vo vlákne). Stav `delivered` sa v konverzácii nezobrazuje.
-- Ak Meta v jednom doručení zoskupí viac udalostí, každá sa nasmeruje podľa toho, čím v skutočnosti je: správa sa priradí podľa vlastného telefónneho čísla a zahodí sa, ak uvádza iné, kým udalosť na úrovni účtu dostanú všetky aktívne kanály v účte WABA, do ktorého patrí, a zahodí sa, ak uvádza iný účet WABA. Udalosť týkajúca sa jedného firemného telefónneho čísla, napríklad zmena priepustnosti alebo upozornenie, ktoré toto číslo uvádza, ide namiesto toho kanálu, ktorý ho vlastní, a to aj kanálu, ktorý ste vypli, pretože to, ku ktorému kanálu číslo patrí, je otázka identity. V praxi Meta zvyčajne doručuje samostatné webhooky pre každé číslo, ale ak máte viac čísel v tej istej aplikácii (App), majte to na pamäti.
-- V režime chatu môže jadro FreeScout pre automatické ukladanie editora nechať v konverzácii **prázdne návrhy**; sú neškodné a dajú sa ručne zahodiť.
-- **Technický mailbox** kanála zostáva viditeľný v časti **Spravovať → Mailboxy**.
-- Webhook nemá vlastné obmedzenie počtu požiadaviek (rate limiting); hlavnou bariérou je podpis HMAC.
-- Vyhľadanie `verify_token` počas overovacieho handshaku neprebieha v konštantnom čase.
-
-## Kontrolný zoznam pred uvedením do prevádzky
-
-Pred prechodom z testovania do produkcie:
-
-1. ☐ Overte, že inštalácia je verejne dostupná cez HTTPS.
-2. ☐ Použite platný certifikát.
-3. ☐ Vygenerujte **trvalý token systémového používateľa** (System User) s priradenou aplikáciou, účtom WhatsApp a Messaging account.
-4. ☐ Odstráňte testovacie účty a konverzácie, ktoré už nepotrebujete.
-5. ☐ Vytvorte v module skutočný účet s finálnymi prihlasovacími údajmi.
-6. ☐ Nastavte na strane Meta skutočný webhook so správnou URL a overovacím tokenom.
-7. ☐ Overte, že odber poľa `messages` je aktívny.
-8. ☐ Pošlite na číslo skutočnú správu a overte, že dorazí do aplikácie FreeScout.
-9. ☐ Odpovedzte z aplikácie FreeScout v rámci 24-hodinového okna a overte, že odpoveď dorazí do telefónu.
-10. ☐ Overte, že spracovanie fronty beží nepretržite.
-11. ☐ Po prvých skutočných testoch skontrolujte logy.
-
-## Riešenie problémov
-
-| Príznak | Pravdepodobná príčina |
-|---|---|
-| Meta nedokáže overiť webhook | URL nie je verejne dostupná, certifikát je neplatný alebo je nesprávny overovací token |
-| Meta dostáva pri požiadavkách POST na webhook chybu 403 | Neznáme `phone_number_id` alebo WABA, neaktívny účet alebo neplatný podpis HMAC |
-| Správy prichádzajú, ale odpovede neodchádzajú | Chyba `131047` (24-hodinové okno) alebo chyba `190` (expirovaný token) |
-| Účet zobrazuje `⚠ Mailbox bol odpojený` | Chýba riadok mailboxu. Odstránenie mailboxu tento stav už nespôsobuje, pretože kanál sa odstráni spolu s ním, takže ho čakajte iba po obnove zo zálohy alebo po zmene vykonanej priamo v databáze |
-| Nič sa nespracúva | Zastavené spracovanie fronty (`php artisan queue:work`) |
-| **Spravovať → WhatsApp** zobrazí „stránka nebola nájdená“ | Trasy modulu sa do aplikácie FreeScout nedostávajú. Otvorte `/meta-whatsapp/webhook`: ak odpovie, trasy fungujú a problém je inde; ak aj tam dostanete 404, nefungujú. Upozorňujeme, že `/meta-whatsapp` je trasa, nie priečinok, takže na disku nie je čo hľadať, a chyba 404 sa nikdy nezapisuje do žiadneho logu, takže prázdny log vám nič nepovie |
-| Oprava z aktualizácie modulu sa zdá neúčinná | Spracovanie fronty beží ďalej so starým kódom v pamäti. Reštart cronu ho znova nenačíta; spustite `php artisan queue:restart` |
-| Stránky vracajú chybu 500 alebo sa hodiny okna po aktualizácii modulu nikdy neaktualizujú | Poškodený symbolický odkaz na súbory (assets) modulu. Raz otvorte **Spravovať → Moduly**; FreeScout ho automaticky opraví |
-
-Všetky logy modulu majú predponu `[MetaWhatsApp]`.
-
-```bash
-grep MetaWhatsApp storage/logs/laravel-$(date +%Y-%m-%d).log
-```
-
-Riadok o správe ju označuje pomocou `message_fingerprint`, a nie pomocou ID správy od spoločnosti Meta, pretože toto ID obsahuje telefónne číslo zákazníka a log aplikácie FreeScout je miesto, kam obrazovka vymazania nedosiahne. Odtlačok tvorí `erased-` a za ním hodnota SHA-256 tohto ID, teda rovnaká hodnota, akú si ponechá vymazaný riadok, takže každého, kto má prístup k databáze, stále dovedie ku konverzácii (ak používate predponu tabuliek, pridajte ju):
-
-```sql
--- MySQL / MariaDB
-SELECT conversation_id, thread_id, direction, created_at
-FROM meta_whatsapp_messages
-WHERE CONCAT('erased-', SHA2(wamid, 256)) = '<message_fingerprint>'
-   OR wamid = '<message_fingerprint>';
-
--- PostgreSQL 11 and newer
-SELECT conversation_id, thread_id, direction, created_at
-FROM meta_whatsapp_messages
-WHERE 'erased-' || encode(sha256(convert_to(wamid, 'UTF8')), 'hex') = '<message_fingerprint>'
-   OR wamid = '<message_fingerprint>';
-```
-
-Správu, pre ktorú si modul neuchoval žiadny riadok (správa zo skupiny, správa bez čitateľného odosielateľa, stav zlyhania pre správu odoslanú odinakiaľ), možno dohľadať iba cez podrobný log, ktorý zaznamenáva obsah (payload) presne tak, ako ho Meta poslala.
-
-**Ak chcete dostávať chyby od spoločnosti Meta e-mailom**, prejdite do časti **Nastavenia » Upozornenia**, v časti Monitoring logov začiarknite `metawhatsapp_errors` a vyberte, ako často. Tento log obsahuje každú chybu, ktorú musí opraviť administrátor: odmietnuté alebo neúspešné odoslanie, ktorého kód ukazuje na účet, číslo, šablónu alebo limit, chybu, ktorú Meta hlási pre číslo bez priloženej správy (jednou z nich je limit počtu požiadaviek), zlyhanie pre správu, o ktorej modul nemá záznam, a udalosť účtu vyhodnotenú ako chyba. Každý záznam obsahuje kód a názov chyby od spoločnosti Meta, kanál a číslo konverzácie, nikdy však telefónne číslo, ID WhatsApp ani text správy. Chyba, ktorá sa týka iba jedného zákazníka, napríklad zatvorené 24-hodinové okno, zostáva v poznámke danej konverzácie. Prepínač tohto logu je na stránke nastavení modulu a je zapnutý, kým ho nevypnete; keď je vypnutý, chyba, ktorú Meta hlási pre číslo bez správy, sa stále zobrazuje na paneli stavu kanála, kým neprejde niektoré odoslanie alebo nepríde správa.
-
-## Keď chyba nie je v module
-
-Niektoré veci, ktoré bránia fungovaniu tohto modulu, vôbec nie sú v module: cron, ktorý sa nikdy nespustí, ovládač fronty, ktorý potichu zmení význam slova „odoslané“, priečinok, do ktorého webový server nemôže zapisovať. Obrazovka nastavení ich teraz kontroluje a pomenuje tie, ktoré dokáže nájsť: červenou, keď inštalácia nemôže fungovať, a žltou, keď funguje s výhradou.
-
-Radšej vám dáme diagnózu, než aby sme vás nechali hádať, a na to tieto kontroly slúžia. Čo modul nedokáže, je zmeniť váš server: viaceré z týchto vecí sú nastavenia, ktoré môžete zmeniť iba vy alebo váš poskytovateľ hostingu. Ak ich ten váš zmeniť nemôže, aj tak sa to oplatí vedieť, pretože otázka sa tým presunie od toho, čo možno robíte zle, k tomu, čo hosting dovoľuje.
-
-| Čo vidíte | Čo skontrolovať |
-|---|---|
-| Nič neodchádza, nič neprichádza a nikde nie je žiadna chyba | Spracovanie fronty. Odpoveď sa zaradí do fronty, takže v konverzácii vyzerá ako odoslaná, no nikdy neodíde. Skontrolujte, či cron každú minútu spúšťa plánovač aplikácie FreeScout a koľko riadkov má tabuľka `jobs` |
-| Všetko fungovalo a potom zrazu nič, zvyčajne po presťahovaní na iný server | `APP_KEY` aplikácie FreeScout. Prihlasovacie údaje sú ním zašifrované, takže nový kľúč ich urobí nečitateľnými. Na stránke kanála znova zadajte token a tajný kľúč aplikácie |
-| Meta neoverí webhook | URL musí byť presne tá, ktorú vypíše stránka kanála, na https s platným verejným certifikátom a jej doména sa musí zhodovať s `APP_URL` |
-| Kanál stíchol hneď po zapnutí podrobného logu | Do `storage/logs` sa nedá zapisovať, zvyčajne po spustení príkazov artisan ako root. Obnovte jeho vlastníka. Modul teraz v takom stave odmietne zapnúť logovanie, namiesto toho, aby zastavil kanál |
-| Test pripojenia hlási chybu 60 alebo vyprší časový limit | Balík certifikátov CA (CA bundle) alebo firewall pre odchádzajúce spojenia na vašom hostingu, nie vaše prihlasovacie údaje |
-| Test pripojenia alebo odosielanie zlyhá s chybou oprávnení, napríklad `(#10) Viewer cannot access the provided Paid Message Account` alebo `(#200)` | Systémový používateľ, ktorému patrí token, nie vaše prihlasovacie údaje ani modul. Potrebuje aplikáciu a prístup k účtu WhatsApp aj k Messaging account, priradené jeden po druhom v Business Settings (pozrite poznámku o tokene vyššie) |
-| Odosielanie zlyhá s chybou `133010`, hoci test pripojenia funguje | Telefónne číslo ešte nie je zaregistrované pre Cloud API. Overiť ho vo WhatsApp Manageri nestačí: pozrite [Zaregistrujte telefónne číslo](#registracia-cisla) |
-| Veľké prílohy nikdy nedorazia, malé áno | `memory_limit` v PHP. Prichádzajúce médiá sa držia v pamäti a WhatsApp prijíma dokumenty až do 100 MB. Modul teraz príliš veľký súbor odmietne a správu ponechá, namiesto toho, aby prišiel o oboje |
-
-Ak chcete, aby sme sa na to pozreli, užitočné sú dve veci: text akéhokoľvek upozornenia na obrazovke nastavení a vlastné riadky logu modulu:
-
-```bash
-grep MetaWhatsApp storage/logs/laravel-$(date +%Y-%m-%d).log
-```
-
-Pred zverejnením z nich, prosím, odstráňte telefónne čísla zákazníkov a texty správ.
+Otázky, chyby a nápady sú vítané v [issues](https://github.com/losimo/freescout-meta-whatsapp/issues). Ak sa chcete zapojiť, pozrite [príručku pre prispievateľov](CONTRIBUTING.sk.md) a [kódex správania](docs/conduct.sk.md). Ak chcete súkromne nahlásiť zraniteľnosť, pozrite [bezpečnostnú politiku](SECURITY.sk.md).
 
 ## Testy
 
