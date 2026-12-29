@@ -3,6 +3,7 @@
 namespace Modules\MetaWhatsApp\Support;
 
 use App\Conversation;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 
@@ -51,6 +52,9 @@ class ErrorRecord
     /** A signed delivery that matched no channel's app secret (#58). */
     const SOURCE_SIGNATURE = 'signature';
 
+    /** A webhook the queue stopped retrying (#116). */
+    const SOURCE_GAVE_UP = 'gave_up';
+
     const DESCRIPTIONS = [
         self::SOURCE_SEND    => 'Meta refused an outbound message',
         self::SOURCE_STATUS  => 'Meta reported an outbound message as failed',
@@ -58,6 +62,7 @@ class ErrorRecord
         self::SOURCE_ACCOUNT => 'Meta reported a problem with the account',
         self::SOURCE_INBOUND => 'A customer\'s message was lost: update FreeScout, which fixes only the messages after it',
         self::SOURCE_SIGNATURE => 'A delivery from Meta was refused: its signature matches no channel\'s app secret. Check the app secret, or add the other app\'s if the WhatsApp account is shared with one',
+        self::SOURCE_GAVE_UP => 'A webhook from Meta could not be processed after several attempts: a customer\'s message or the note of a delivery failure may be missing. The application log says why',
     ];
 
     /**
@@ -174,6 +179,28 @@ class ErrorRecord
     }
 
     /**
+     * A webhook the queue gave up on (#116). What the failed attempts wrote
+     * was undone with them, the record of a delivery failure included, so
+     * without this only the application log would know. Who it was about is
+     * left out, the conversation's number too: how many failed messages
+     * nobody was told about, and Meta's code for them, and no more.
+     *
+     * @param string[] $codes Meta's code of each failed message without a note
+     */
+    public static function recordGivingUp(WhatsAppAccount $account, array $codes): void
+    {
+        // Meta's codes are short numbers. Anything else is not repeated here.
+        $clean = array_filter(array_unique($codes), function ($code) {
+            return (bool) preg_match('/^\d{1,7}$/', $code);
+        });
+
+        self::write($account, self::SOURCE_GAVE_UP, [
+            'undelivered' => count($codes),
+            'code'        => $clean ? implode(', ', $clean) : null,
+        ]);
+    }
+
+    /**
      * An account event rated as an error, with the fields its family
      * declares in AccountEventLog::ALLOWED_DETAILS and nothing else: values
      * Meta documents as enumerations, no free text (#66).
@@ -204,11 +231,22 @@ class ErrorRecord
         }
 
         try {
-            activity()
-                ->withProperties(['source' => $source, 'channel' => $account->name] + $properties)
-                ->useLog(self::LOG_NAME)
-                ->log(self::DESCRIPTIONS[$source] ?? self::DESCRIPTIONS[self::SOURCE_WEBHOOK]);
+            // In a transaction of its own (#116): the caller may be in one,
+            // and PostgreSQL would refuse all that follows a failed query,
+            // the agent's note included, although the error is caught here.
+            DB::transaction(function () use ($account, $source, $properties) {
+                activity()
+                    ->withProperties(['source' => $source, 'channel' => $account->name] + $properties)
+                    ->useLog(self::LOG_NAME)
+                    ->log(self::DESCRIPTIONS[$source] ?? self::DESCRIPTIONS[self::SOURCE_WEBHOOK]);
+            });
         } catch (\Throwable $e) {
+            // Unless the caller's transaction went with it: what it had
+            // written is gone, and it must not go on as if it were there.
+            if (DatabaseErrors::undidTransaction($e)) {
+                throw $e;
+            }
+
             // The record reports something that already happened, so failing
             // to write it must not undo the note or the send's outcome.
             Log::error('[MetaWhatsApp] Could not write the error record', [

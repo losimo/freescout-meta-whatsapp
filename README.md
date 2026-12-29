@@ -26,7 +26,7 @@ The module connects FreeScout **directly to Meta's Cloud API**, with your own Me
      changelog still says service conversations have been free since November
      2024. -->
 
-> **Latest release: 3.10.1.** Photos sent together no longer start with an "Unsupported message (album)" entry. See the [releases](https://github.com/losimo/freescout-meta-whatsapp/releases) and the full [changelog](CHANGELOG.md).
+> **Latest release: 3.11.0.** The 24-hour window now counts the customer's messages in all their conversations with the same number. See the [releases](https://github.com/losimo/freescout-meta-whatsapp/releases) and the full [changelog](CHANGELOG.md).
 
 ## <a id="installation"></a>Quick start
 

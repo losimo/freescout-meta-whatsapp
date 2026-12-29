@@ -2438,13 +2438,46 @@ class ProcessInboundWebhook implements ShouldQueue
             return;
         }
 
-        // Idempotència per fila de missatge (issue #19), que aquí cobreix
-        // el registre i la nota alhora: Meta pot lliurar el mateix error
-        // pels dos canals i reenvia els webhooks.
+        // Once per message row (#19): Meta can report the same error through
+        // both channels and redelivers webhooks. Asked here so a redelivery
+        // opens no transaction; the update below is what decides.
         if ($record->failure_noted_at) {
             return;
         }
 
+        // The mark, the error record and the note stand or fall together
+        // (#116). The mark goes first and only one run can win it: another
+        // worker with the same failure waits on the row, finds it taken and
+        // writes nothing. A run that fails leaves no mark either, so the
+        // retry writes the note. The log line is the exception: a file
+        // cannot be rolled back, and a retry repeats it.
+        //
+        // One attempt, never more. AgentNotifications keeps what a first
+        // attempt registered, so a second one inside the same run would
+        // notify twice; the job's own retry starts clean.
+        $noted = DB::transaction(function () use ($account, $record, $status) {
+            $won = WhatsAppMessage::where('id', $record->id)
+                ->whereNull('failure_noted_at')
+                ->update(['failure_noted_at' => now()]);
+
+            return $won ? $this->recordAsyncDeliveryFailure($account, $record, $status) : null;
+        });
+
+        // After the commit: the event it fires runs code that is not ours,
+        // which must not hear of a note that can still disappear.
+        if ($noted) {
+            ConversationReopen::afterFailure($noted);
+        }
+    }
+
+    /**
+     * What a failure leaves, inside handleAsyncDeliveryFailure()'s
+     * transaction: the log line, the error record and, last, the note.
+     *
+     * @return Conversation|null the conversation the note was written in
+     */
+    protected function recordAsyncDeliveryFailure(WhatsAppAccount $account, WhatsAppMessage $record, array $status): ?Conversation
+    {
         $error = $status['errors'][0] ?? [];
 
         DeliveryFailure::record(
@@ -2467,7 +2500,8 @@ class ProcessInboundWebhook implements ShouldQueue
         // is, whatever the code, the rule the unknown-wamid path applies
         // (code review of #67). DeliveryFailure has already recorded an
         // account-wide code; this covers the one-recipient ones it skipped.
-        if (!$record->conversation_id || !Conversation::where('id', $record->conversation_id)->exists()) {
+        $conversation = $record->conversation_id ? Conversation::find($record->conversation_id) : null;
+        if (!$conversation) {
             if (MetaErrorCodes::isOneRecipient((string) ($error['code'] ?? ''))) {
                 ErrorRecord::record(
                     $account,
@@ -2477,22 +2511,22 @@ class ProcessInboundWebhook implements ShouldQueue
                 );
             }
 
-            $record->failure_noted_at = now();
-            $record->save();
-
-            return;
+            return null;
         }
 
-        $this->recordAsyncDeliveryFailureNote($account, $record, $status);
+        $this->recordAsyncDeliveryFailureNote($conversation, $record, $status);
+
+        return $conversation;
     }
 
-    protected function recordAsyncDeliveryFailureNote(WhatsAppAccount $account, WhatsAppMessage $record, array $status): void
+    /**
+     * The last write of the transaction, on purpose: the core fires
+     * thread.created and conversation.updated inside the save, so whatever
+     * could still fail after it would leave other modules told of a note
+     * that was undone.
+     */
+    protected function recordAsyncDeliveryFailureNote(Conversation $conversation, WhatsAppMessage $record, array $status): void
     {
-        $conversation = Conversation::find($record->conversation_id);
-        if (!$conversation) {
-            return;
-        }
-
         $errorCode  = (string) ($status['errors'][0]['code'] ?? '');
         $errorTitle = trim((string) ($status['errors'][0]['title'] ?? ''));
         $label      = $errorTitle !== '' ? ($errorCode . ' - ' . $errorTitle) : $errorCode;
@@ -2566,11 +2600,6 @@ class ProcessInboundWebhook implements ShouldQueue
             [],
             true
         );
-
-        $record->failure_noted_at = now();
-        $record->save();
-
-        ConversationReopen::afterFailure($conversation);
     }
 
     /**
@@ -2594,7 +2623,54 @@ class ProcessInboundWebhook implements ShouldQueue
                 'account_id' => $this->accountId,
                 'error'      => \Modules\MetaWhatsApp\Support\Logger::describe($e),
             ]);
+
+            // The administrator hears about it once, whatever the attempts
+            // had recorded: what the last one wrote was undone with it
+            // (#116). A database that is still down must not hide the line
+            // above behind a second error.
+            try {
+                $account = WhatsAppAccount::find($this->accountId);
+                if ($account) {
+                    ErrorRecord::recordGivingUp($account, $this->failuresNobodyWasToldAbout($account));
+                }
+            } catch (\Throwable $second) {
+                Log::error('[MetaWhatsApp] Could not record that a webhook was given up on', [
+                    'account_id' => $this->accountId,
+                    'error'      => \Modules\MetaWhatsApp\Support\Logger::describe($second),
+                ]);
+            }
         });
+    }
+
+    /**
+     * Meta's code of each failed message in this delivery whose failure has
+     * no mark: the attempts that would have told the agent were undone.
+     *
+     * @return string[]
+     */
+    protected function failuresNobodyWasToldAbout(WhatsAppAccount $account): array
+    {
+        $codes = [];
+        foreach ($this->payloadList($this->payload, 'entry') as $entry) {
+            foreach (is_array($entry) ? $this->payloadList($entry, 'changes') : [] as $change) {
+                $value = is_array($change) && is_array($change['value'] ?? null) ? $change['value'] : [];
+                foreach ($this->payloadList($value, 'statuses') as $status) {
+                    if (is_array($status) && $this->payloadString($status, 'status') === 'failed') {
+                        $error = $status['errors'][0] ?? null;
+                        $codes[(string) $this->payloadString($status, 'id')] = is_array($error) ? (string) $this->payloadString($error, 'code') : '';
+                    }
+                }
+            }
+        }
+
+        $unmarked = WhatsAppMessage::whereIn('wamid', array_map('strval', array_keys($codes)))
+            ->where('account_id', $account->id)
+            ->where('direction', WhatsAppMessage::DIRECTION_OUTBOUND)
+            ->whereNull('failure_noted_at')
+            ->pluck('wamid')
+            ->all();
+
+        return array_values(array_intersect_key($codes, array_flip($unmarked)));
     }
 
     /**

@@ -26,7 +26,7 @@ El módulo conecta FreeScout **directamente con la Cloud API de Meta**, con vues
      sigue diciendo que las conversaciones de servicio son gratis desde
      noviembre de 2024. -->
 
-> **Última versión: 3.10.1.** Las fotos enviadas juntas ya no empiezan con una entrada "Mensaje no compatible (album)". Consultad las [versiones](https://github.com/losimo/freescout-meta-whatsapp/releases) y el [registro de cambios](CHANGELOG.md) completo, en inglés.
+> **Última versión: 3.11.0.** La ventana de 24 horas ahora tiene en cuenta los mensajes del cliente en todas las conversaciones con el mismo número. Consultad las [versiones](https://github.com/losimo/freescout-meta-whatsapp/releases) y el [registro de cambios](CHANGELOG.md) completo, en inglés.
 
 ## Inicio rápido
 

@@ -39,6 +39,8 @@ La Meta Cloud API només permet enviar missatges lliures dins de les 24 hores po
 
 Tots els enviaments, siguin respostes, fitxers o plantilles, surten del canal de WhatsApp de la bústia on és ara la conversa, i des de la v3.9.0 la finestra es compta des de l'últim missatge del client a aquell canal, com la compta Meta.
 
+La finestra és del client amb el vostre número, i no de cada conversa. Si el client ha escrit al mateix número en una altra conversa durant les últimes 24 hores, en aquesta la finestra també surt oberta. Llavors podeu respondre amb un missatge normal, i una plantilla es refusa. Quan una conversa té missatges de dues persones, la finestra és la de qui ha escrit l'últim, perquè és qui rebrà la resposta.
+
 Si s'intenta respondre fora de finestra:
 
 - Meta retorna l'error `131047`.

@@ -218,6 +218,13 @@ class MetaWhatsAppServiceProvider extends ServiceProvider
             }
         }), 20, 1);
 
+        // #104. The core is about to delete these conversations for good, and
+        // nothing of ours goes with them. The only hook there is: none fires
+        // once the deletion has ended.
+        \Eventy::addAction('conversations.before_delete_forever', DatabaseErrors::hook('conversations.before_delete_forever', function ($conversationIds) {
+            \Modules\MetaWhatsApp\Support\ConversationCleanup::beforeDeletion($conversationIds);
+        }), 20, 1);
+
         // UX clean-up on WhatsApp channel pages: the core's e-mail artefacts
         // (the Cc/Bcc toggle in the reply form, the technical address under
         // the mailbox name in the sidebar) say nothing on a channel that has

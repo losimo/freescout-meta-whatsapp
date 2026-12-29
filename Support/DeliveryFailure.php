@@ -2,6 +2,7 @@
 
 namespace Modules\MetaWhatsApp\Support;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Modules\MetaWhatsApp\Models\WhatsAppAccount;
 use Modules\MetaWhatsApp\Models\WhatsAppMessage;
@@ -167,14 +168,20 @@ class DeliveryFailure
      * reason a message failed, and that it differs from the stored one.
      *
      * Through its own update query and not $record->save(): if the write
-     * fails, error_code must not stay dirty on $record, or the caller's
-     * later save of failure_noted_at would try it again, fail again after
-     * the note, and leave the retry to write a second note (#102).
+     * fails, error_code must not stay dirty on $record, or a later save of
+     * the row would try it again and fail again (#102).
+     *
+     * In a transaction of its own, for the asynchronous path, which calls
+     * this inside one (#116): PostgreSQL refuses every query after a failed
+     * one until the transaction it happened in is rolled back, and the
+     * agent's note comes next.
      *
      * A database error here is logged once and not rethrown. Rethrowing
      * would repeat the failure line and the error record on every retry and
-     * still never reach the note. Anything else is a programming error and
-     * goes on up.
+     * still never reach the note. The exception is an error that undid the
+     * caller's transaction, the mark that says the failure is noted with it:
+     * the note would be written without its mark, and again by the retry
+     * (#116). Anything else is a programming error and goes on up.
      */
     protected static function persistErrorCode(
         WhatsAppMessage $record,
@@ -185,8 +192,14 @@ class DeliveryFailure
         $code = substr($errorCode, 0, 20);
 
         try {
-            WhatsAppMessage::where('id', $record->id)->update(['error_code' => $code]);
+            DB::transaction(function () use ($record, $code) {
+                WhatsAppMessage::where('id', $record->id)->update(['error_code' => $code]);
+            });
         } catch (\Illuminate\Database\QueryException | \PDOException $e) {
+            if (DatabaseErrors::undidTransaction($e)) {
+                throw $e;
+            }
+
             Log::error('[MetaWhatsApp] Delivery failure: could not store the error code on the message', [
                 'account_id'      => $account->id,
                 'source'          => $source,

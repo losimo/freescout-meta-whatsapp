@@ -26,7 +26,7 @@ Modul pripája FreeScout **priamo ku Cloud API spoločnosti Meta**, s vaším vl
      changelog still says service conversations have been free since November
      2024. -->
 
-> **Najnovšie vydanie: 3.10.1.** Fotografie odoslané naraz sa už nezačínajú záznamom „Nepodporovaná správa (album)“. Pozrite [vydania](https://github.com/losimo/freescout-meta-whatsapp/releases) a úplný [zoznam zmien](CHANGELOG.md) v angličtine.
+> **Najnovšie vydanie: 3.11.0.** 24-hodinové okno teraz zohľadňuje správy zákazníka vo všetkých konverzáciách s tým istým číslom. Pozrite [vydania](https://github.com/losimo/freescout-meta-whatsapp/releases) a úplný [zoznam zmien](CHANGELOG.md) v angličtine.
 
 ## Rýchly štart
 

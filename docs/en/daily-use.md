@@ -39,6 +39,8 @@ The Meta Cloud API only allows free-form messages within 24 hours of the custome
 
 Every send, whether a reply, a file or a template, leaves from the WhatsApp channel of the mailbox the conversation is in now, and since v3.9.0 the window counts from the customer's last message to that channel, as Meta counts it.
 
+The window belongs to the customer and your number, not to one conversation. If the customer has written to the same number in another conversation in the last 24 hours, this one shows the window open too. You can then reply with an ordinary message, and a template is refused. When a conversation holds messages from two people, the window is that of whoever wrote last, because your reply goes to them.
+
 If a reply is attempted outside the window:
 
 - Meta returns error `131047`.

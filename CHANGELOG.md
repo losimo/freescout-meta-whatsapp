@@ -4,6 +4,30 @@ Every release, oldest at the bottom, a few lines each. This file is the complete
 and is never pruned; the notes on the releases page tell each one properly, for
 someone deciding whether to update. Kept current at every release.
 
+## 3.11.0 (2026-12-29)
+
+The second digit: the 24-hour window now follows the customer, across all their conversations with the same number of yours. Nothing to configure, no migration, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.
+
+### The 24-hour window (#117)
+
+- **Behaviour change**: the countdown, the expired-window banner, the template send and the file job now count from the customer's last message to the sending number, whatever conversation it was filed in. They used to look only at the messages of the conversation on screen, so a conversation moved to another mailbox could show the window closed although the customer had just written to that number in another one. The customer is the person who wrote last in the conversation, the one the reply goes to, matched by phone number, or by WhatsApp ID when either message came without a number.
+- As in any conversation with the window open, a template is refused there and an ordinary reply can be sent.
+- In a conversation with messages from two people, the window is now that of the one who wrote last. It used to open with a message from either of them.
+
+### Conversations deleted for good (#104)
+
+- **Fix**: when conversations are deleted for good, the module's rows for their messages are emptied: no conversation, message or file, no phone number, no WhatsApp ID, and Meta's message ID kept only as a fingerprint. The rows stay, because the monthly figure counts them and the fingerprint stops a repeated webhook from bringing the customer back. They used to keep everything. On a database that hands out the IDs of deleted rows again after a restart (MySQL 5.7 and earlier, MariaDB before 10.2.4), a new reply could be taken for one already sent, and never leave.
+- A message that a merge moved to another conversation keeps its row when the merged conversation is deleted. If the clean-up fails, FreeScout still deletes the conversation and the error goes to the log.
+- Known limits: rows left by conversations deleted before this version are not cleaned yet, so on those old databases one of them can still stop a reply. The right-of-erasure screen finds them by the customer's number or ID. A conversation deleted while one of its messages is being sent can still leave a row with the number. After a deletion, another conversation of the same customer can show the window closed until they write again, because the emptied rows no longer say whose they were.
+
+### Failed deliveries (#116)
+
+- **Fix**: when Meta reports the same failure twice at the same moment, or the process stops half way, the agent gets one note instead of two. The mark and the note are now saved together or not at all, only one process can take the mark, and if the note fails the error record is undone with it.
+- **New**: when a webhook from Meta still fails after every attempt, the administrator gets one record in `metawhatsapp_errors`, with the channel, how many failed messages were left without a note, and Meta's codes for them. The count can be short, because it misses sends whose Meta ID was not known yet. It has no phone number, message ID or conversation number. Before, only the application log said so. It follows the switch of that log, which is on unless you turn it off.
+- Known limit: on a MySQL server whose messages are not in English (`lc_messages`), a deadlock at that exact moment can still leave two notes, and the queue worker should then be restarted. English is MySQL's default.
+
+[@MarkoD](https://github.com/MarkoD) worked out most of the design of #104, merged conversations included.
+
 ## 3.10.1 (2026-12-22)
 
 The third digit: several photos sent together no longer start with an "Unsupported message (album)" entry. Nothing to configure, no migration, and the FreeScout floor stays at 1.8.234. Tested on FreeScout 1.8.255 and 1.8.256, on MySQL 8.

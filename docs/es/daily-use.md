@@ -39,6 +39,8 @@ La Meta Cloud API solo permite enviar mensajes libres dentro de las 24 horas pos
 
 Todos los envíos, sean respuestas, archivos o plantillas, salen del canal de WhatsApp del buzón en el que está ahora la conversación, y desde la v3.9.0 la ventana se cuenta desde el último mensaje del cliente a ese canal, como la cuenta Meta.
 
+La ventana es del cliente con vuestro número, y no de cada conversación. Si el cliente ha escrito al mismo número en otra conversación durante las últimas 24 horas, en esta la ventana también sale abierta. Entonces podéis responder con un mensaje normal, y una plantilla se rechaza. Cuando una conversación tiene mensajes de dos personas, la ventana es la de quien ha escrito el último, porque es quien recibirá la respuesta.
+
 Si se intenta responder fuera de ventana:
 
 - Meta devuelve el error `131047`.

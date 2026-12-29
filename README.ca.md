@@ -25,7 +25,7 @@ El mòdul connecta el FreeScout **directament amb la Cloud API de Meta**, amb el
      pàgina de tarifes i el changelog. El novembre del 2026 el changelog encara
      diu que les converses de servei són gratis des del novembre del 2024. -->
 
-> **Última versió: 3.10.1.** Les fotos enviades juntes ja no comencen amb una entrada "Missatge no compatible (album)". Vegeu les [versions](https://github.com/losimo/freescout-meta-whatsapp/releases) i el [registre de canvis](CHANGELOG.md) complet, en anglès.
+> **Última versió: 3.11.0.** La finestra de 24 hores ara té en compte els missatges del client en totes les converses amb el mateix número. Vegeu les [versions](https://github.com/losimo/freescout-meta-whatsapp/releases) i el [registre de canvis](CHANGELOG.md) complet, en anglès.
 
 ## Inici ràpid
 

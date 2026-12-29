@@ -199,9 +199,15 @@ class OutboundFailure
     /** Failed sends have no wamid from Meta, so the key is ours. */
     protected static function syntheticWamid(Thread $thread, ?int $attachmentId): string
     {
+        return self::failedWamid((int) $thread->id, $attachmentId);
+    }
+
+    /** The id of a failed row that never got one from Meta. ConversationCleanup recognises it by this. */
+    public static function failedWamid(int $threadId, ?int $attachmentId): string
+    {
         return $attachmentId
-            ? 'failed-thread-' . $thread->id . '-att-' . $attachmentId
-            : 'failed-thread-' . $thread->id;
+            ? 'failed-thread-' . $threadId . '-att-' . $attachmentId
+            : 'failed-thread-' . $threadId;
     }
 
     /**

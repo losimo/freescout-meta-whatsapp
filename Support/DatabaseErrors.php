@@ -2,6 +2,8 @@
 
 namespace Modules\MetaWhatsApp\Support;
 
+use Illuminate\Support\Facades\DB;
+
 /**
  * The module's doors, where a database error loses its values (3.8.0).
  *
@@ -105,6 +107,68 @@ class DatabaseErrors
             ini_set('zend.exception_ignore_args', $previous);
         } catch (\Throwable $e) {
             // Nothing to do: the setting stays on, which hides more, not less.
+        }
+    }
+
+    /**
+     * Whether $e left the transaction the caller is in undone, or one that
+     * cannot be trusted, so that going on would write outside it (#116).
+     *
+     * For code inside a transaction that swallows the error of a write it can
+     * do without. A deadlock (MySQL 1213, PostgreSQL 40P01) and a
+     * serialization failure (40001) end the whole transaction. A MySQL lock
+     * wait timeout (1205) undoes its own statement and the rest stands,
+     * unless innodb_rollback_on_timeout is on. The error is the same either
+     * way, so the server is asked (measured on MySQL 8.0, 2026-12-29).
+     *
+     * With no transaction open there is nothing to lose, and it is false.
+     */
+    public static function undidTransaction(\Throwable $e): bool
+    {
+        if (DB::transactionLevel() === 0
+            || !($e instanceof \Illuminate\Database\QueryException || $e instanceof \PDOException)
+        ) {
+            return false;
+        }
+
+        $info = is_array($e->errorInfo) ? $e->errorInfo : [];
+
+        if (in_array((string) ($info[0] ?? $e->getCode()), ['40001', '40P01'], true)) {
+            return true;
+        }
+
+        $driverCode = (int) ($info[1] ?? 0);
+
+        return $driverCode === 1213 || ($driverCode === 1205 && self::timeoutUndoesTransaction());
+    }
+
+    /**
+     * Asked only after a 1205. If it cannot be asked, the transaction is not
+     * trusted.
+     *
+     * Asking has a cost when the answer is yes. Until then PDO believes the
+     * transaction is open, and Laravel's rollBack() ends it. The answer of
+     * the server tells PDO (from PHP 8) that there is none, and then that
+     * rollBack() throws before it lowers Laravel's level, and the queue
+     * worker goes on at level 1 with no transaction. So it is given an empty
+     * one to roll back.
+     */
+    private static function timeoutUndoesTransaction(): bool
+    {
+        try {
+            $undoes = (bool) DB::selectOne('select @@innodb_rollback_on_timeout as undoes')->undoes;
+            $pdo    = DB::connection()->getPdo();
+            if (!$pdo->inTransaction()) {
+                // Do not remove: it looks idle, and it is what Laravel's
+                // rollBack() ends. Without it PDO has no transaction, that
+                // rollBack() throws, and the worker stays at level 1.
+                $pdo->beginTransaction();
+                $undoes = true;
+            }
+
+            return $undoes;
+        } catch (\Throwable $e) {
+            return true;
         }
     }
 

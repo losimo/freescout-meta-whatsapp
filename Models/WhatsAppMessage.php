@@ -99,6 +99,18 @@ class WhatsAppMessage extends Model
     }
 
     /**
+     * The id of a row whose conversation was deleted for good (#104), when
+     * the id it had was the module's own and says nothing worth keeping. By
+     * row, so it is unique and no send can ever carry it; with the prefix, so
+     * an answer from Meta that lands later is stored as a fingerprint
+     * (OutboundRecord::learnWamid()).
+     */
+    public static function retiredWamid(int $rowId): string
+    {
+        return self::ERASED_PREFIX . 'row-' . $rowId;
+    }
+
+    /**
      * Idempotency asks about a message, not about a string.
      *
      * After an erasure the same message is stored under its hashed id,
@@ -166,8 +178,8 @@ class WhatsAppMessage extends Model
      * shares code or state with it, so the two can diverge, or either can
      * be removed, without touching the other.
      *
-     * Negative once the real window has closed. Null when the account has
-     * no inbound message on record in the conversation.
+     * Negative once the real window has closed. Null when the person the
+     * conversation answers to has no message on record to the account.
      */
     public static function realWindowRemainingMinutes(int $conversationId, WhatsAppAccount $account): ?int
     {
@@ -200,9 +212,10 @@ class WhatsAppMessage extends Model
      *
      * Per account since 3.9.0 (#103): Meta counts the window per business
      * number and customer, so a message the customer sent to another of our
-     * numbers in the same conversation opens nothing for this one. The
-     * account is required on purpose; a default would let the next caller
-     * count the window of every account again.
+     * numbers in the same conversation opens nothing for this one, and since
+     * 3.11.0 (#117) one they sent to this number in another conversation
+     * does. The account is required on purpose; a default would let the next
+     * caller count the window of every account again.
      */
     public static function lastInboundAt(int $conversationId, int $accountId): ?string
     {
@@ -241,35 +254,83 @@ class WhatsAppMessage extends Model
      */
     public static function lastInbound(int $conversationId)
     {
-        return static::orderedInbound($conversationId)->first();
+        return static::orderedInbound(static::where('conversation_id', $conversationId))->first();
     }
 
     /**
-     * The last message the customer sent to one account in this
-     * conversation, which is what the window counts (#103): Meta keeps one
-     * window per business number and customer. lastInbound() stays for the
-     * recipient and the identity, which ask about the whole conversation
-     * ("what the customer wrote is the fact", #76).
+     * The message the window of a conversation counts from: the last one that
+     * the person the reply goes to sent to one account, in any conversation
+     * (#103, #117). Meta keeps one window per business number and customer
+     * and knows nothing of conversations. That person is whoever wrote last
+     * here, lastInbound(), the same row the recipient comes from
+     * (ReplyRecipient, #76), so another person's message in the conversation
+     * opens nothing.
+     *
+     * The same person means the same phone, or the same business-scoped ID on
+     * a row with no phone: Meta decides per business number whether a webhook
+     * carries the phone (business-scoped-user-ids.md:98, our copy of
+     * 2026-11-22), so one of our numbers can know them by the phone and
+     * another by the ID alone. The same ID with another phone does not count.
+     *
+     * With no identity on that last row, as the erasure screen leaves it,
+     * there is nobody to look for and the conversation's own rows answer.
      *
      * No null default for the account, on purpose: the window of "any
-     * account" is the defect this method exists to remove.
+     * account" is the defect #103 removed.
      */
     public static function lastInboundForWindow(int $conversationId, int $accountId)
     {
-        return static::orderedInbound($conversationId)
-            ->where('account_id', $accountId)
-            ->first();
+        $person = static::lastInbound($conversationId);
+        $phone  = $person ? (string) $person->contact_phone : '';
+        $bsuid  = $person ? (string) $person->contact_user_id : '';
+
+        // An ID made only of spaces is nobody, as in ReplyRecipient::choose().
+        if (trim($bsuid) === '') {
+            $bsuid = '';
+        }
+
+        if ($phone === '' && $bsuid === '') {
+            return static::orderedInbound(static::where('conversation_id', $conversationId))
+                ->where('account_id', $accountId)
+                ->first();
+        }
+
+        // One query per identity. Joined with OR, MySQL uses neither index
+        // well and reads tens of thousands of rows on a large table.
+        $byPhone = $phone === '' ? null
+            : static::orderedInbound(static::where('account_id', $accountId))
+                ->where('contact_phone', $phone)
+                ->first();
+
+        $byId = $bsuid === '' ? null
+            : static::orderedInbound(static::where('account_id', $accountId))
+                ->where('contact_user_id', $bsuid)
+                ->when($phone !== '', function ($query) {
+                    $query->where(function ($noPhone) {
+                        $noPhone->whereNull('contact_phone')->orWhere('contact_phone', '');
+                    });
+                })
+                ->first();
+
+        if (!$byPhone || !$byId) {
+            return $byPhone ?: $byId;
+        }
+
+        // The later of the two, by the same rule and not a second one in PHP.
+        return static::orderedInbound(static::whereIn('id', [$byPhone->id, $byId->id]))->first();
     }
 
     /**
-     * The one ordering both last-inbound methods share, so the time and the
-     * row, and the recipient and the window, cannot disagree about which
+     * The one ordering every last-inbound question shares, so the time and
+     * the row, and the recipient and the window, cannot disagree about which
      * message came last. RegressionGuardsTest allows this ordered query here
      * and nowhere else.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $rows which rows to look among
      */
-    private static function orderedInbound(int $conversationId)
+    private static function orderedInbound($rows)
     {
-        return static::where('conversation_id', $conversationId)
+        return $rows
             ->where('direction', static::DIRECTION_INBOUND)
             ->orderByDesc(\DB::raw('COALESCE(meta_sent_at, created_at)'))
             ->orderByDesc('id');

@@ -39,6 +39,8 @@ Meta Cloud API povoľuje voľné správy iba do 24 hodín od poslednej správy z
 
 Každé odoslanie, či už odpoveď, súbor alebo šablóna, odchádza z kanála WhatsApp mailboxu, v ktorom je konverzácia práve teraz, a od verzie 3.9.0 sa okno počíta od poslednej správy zákazníka do tohto kanála, tak ako ho počíta Meta.
 
+Okno patrí zákazníkovi a vášmu číslu, nie jednej konverzácii. Ak zákazník napísal na to isté číslo v inej konverzácii za posledných 24 hodín, aj táto ukazuje okno otvorené. Vtedy môžete odpovedať bežnou správou a šablóna sa odmietne. Ak sú v konverzácii správy od dvoch ľudí, platí okno toho, kto napísal ako posledný, pretože vaša odpoveď pôjde jemu.
+
 Ak sa pokúsite odpovedať mimo okna:
 
 - Meta vráti chybu `131047`.
